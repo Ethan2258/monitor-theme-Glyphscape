@@ -4,6 +4,8 @@
 export type Sky = {
   /** Re-reads the boxes the ghosts keep clear of (`[data-sky-avoid]`). */
   measure(): void
+  /** [patch] Synchronously resizes the canvas to its CSS box and paints immediately. */
+  resize(): void
   /** Draws a frame at once. */
   redraw(): void
   /** With a duration (ms) the scene blends to the new palette while the ghosts keep moving. */

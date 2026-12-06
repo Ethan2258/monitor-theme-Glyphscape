@@ -12,8 +12,13 @@ import { cn } from "@/lib/utils"
  * page's own first render, so it is usually there before the summary is; until
  * then an empty square of the globe's own size holds its place.
  */
-const globeFile = import("@/components/Globe")
-const Globe = lazy(() => globeFile.then((m) => ({ default: m.Globe })))
+type GlobeComponent = typeof import("@/components/Globe").Globe
+let globeReady: GlobeComponent | null = null
+const globeFile = import("@/components/Globe").then((m) => {
+  globeReady = m.Globe
+  return { default: m.Globe }
+})
+const LazyGlobe = lazy(() => globeFile)
 const GLOBE_BOX = "mx-auto aspect-square w-full max-w-[9.5rem] sm:max-w-[17rem] lg:max-w-[19rem]"
 
 /** How many countries are listed before the rest fold behind a count. */
@@ -78,10 +83,11 @@ export function Regions({ nodes, selected, onPick }: {
   const chip =
     "inline-flex h-9 items-center gap-1.5 rounded-full border sm:h-7 bg-card px-2.5 text-xs shadow-xs transition-colors outline-none hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
 
+  const ActiveGlobe = globeReady ?? LazyGlobe
   return (
     <div data-pond-avoid="" data-sky-ignore="" className="flex min-w-0 flex-col items-center gap-3 sm:gap-4 lg:w-[28.5rem]">
       <Suspense fallback={<div className={GLOBE_BOX} aria-hidden />}>
-        <Globe markers={markers} selected={selected} onPick={onPick} />
+        <ActiveGlobe markers={markers} selected={selected} onPick={onPick} />
       </Suspense>
       {regions.length > 0 && (
         // Below sm, one row that scrolls sideways (bleeding to the screen's

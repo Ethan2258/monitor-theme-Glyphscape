@@ -79,6 +79,34 @@ type Loaded = { node: number; hours: number; attempt: number; history: History; 
 
 const EMPTY: History = { metrics: [], ping: [], probes: {} }
 
+/**
+ * Small cross-visit LRU cache for node history windows (`nodeId:tab:hours`).
+ * Returning to a node or toggling between previously viewed ranges paints
+ * charts on frame 1 with zero skeleton flash while still refreshing quietly
+ * once stale.
+ */
+const HISTORY_CACHE = new Map<string, Loaded>()
+const HISTORY_CACHE_MAX = 8
+function readHistoryCache(nodeId: number, tab: TabKey, hours: number): Loaded | undefined {
+  const key = `${nodeId}:${tab}:${hours}`
+  const hit = HISTORY_CACHE.get(key)
+  if (!hit) return undefined
+  // Refresh LRU recency.
+  HISTORY_CACHE.delete(key)
+  HISTORY_CACHE.set(key, hit)
+  return hit
+}
+function writeHistoryCache(tab: TabKey, entry: Loaded) {
+  if (entry.failed) return
+  const key = `${entry.node}:${tab}:${entry.hours}`
+  HISTORY_CACHE.delete(key)
+  HISTORY_CACHE.set(key, entry)
+  if (HISTORY_CACHE.size > HISTORY_CACHE_MAX) {
+    const oldest = HISTORY_CACHE.keys().next().value
+    if (oldest !== undefined) HISTORY_CACHE.delete(oldest)
+  }
+}
+
 /** How many slices the availability strip is drawn in, at most: half on a phone, where 96 read as a barcode. */
 const UPTIME_SLICES = 96
 const UPTIME_SLICES_NARROW = 48
@@ -183,13 +211,6 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
     setLocalTab(next)
     onTab?.(next)
   }, [onTab])
-  // Defer mounting heavy Recharts trees until one frame after initial route
-  // commit so the facts card & cross-fade land without a long frame.
-  const [chartsMounted, setChartsMounted] = useState(false)
-  useEffect(() => {
-    const id = requestAnimationFrame(() => setChartsMounted(true))
-    return () => cancelAnimationFrame(id)
-  }, [])
   // Each tab keeps its own range: a 7-day trend and a 1-hour trace answer
   // different questions.
   const [picked, setPicked] = useState({ resources: 6, latency: 6 })
@@ -198,11 +219,15 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
   // Probes switched off. Hiding a slow one is what makes the fast ones readable,
   // as the axis rescales to what remains.
   const [hiddenProbes, setHiddenProbes] = useState<number[]>([])
-  // What has arrived, per tab. The ref is what the fetch reads, so a refresh
-  // does not have to list the state among its dependencies and run again on
-  // every answer; the state is what renders.
-  const cache = useRef<Partial<Record<TabKey, Loaded>>>({})
-  const [loaded, setLoaded] = useState<Partial<Record<TabKey, Loaded>>>({})
+  // What has arrived, per tab. Seeded from HISTORY_CACHE so revisiting a node
+  // draws immediately with zero skeleton flash.
+  const initialLoaded = (): Partial<Record<TabKey, Loaded>> => {
+    const res = readHistoryCache(node.id, "resources", 6)
+    const lat = readHistoryCache(node.id, "latency", 6)
+    return { ...(res ? { resources: res } : {}), ...(lat ? { latency: lat } : {}) }
+  }
+  const [loaded, setLoaded] = useState<Partial<Record<TabKey, Loaded>>>(initialLoaded)
+  const cache = useRef<Partial<Record<TabKey, Loaded>>>(loaded)
   const [attempt, setAttempt] = useState(0)
   // Counts the timed refreshes, each of which runs the fetch again.
   const [tick, setTick] = useState(0)
@@ -254,7 +279,21 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
   useEffect(() => {
     let active = true
     let timer: ReturnType<typeof setTimeout> | undefined
-    const cached = cache.current[tab]
+    const existing = cache.current[tab]
+    const hot =
+      existing?.node === node.id && existing.hours === hours
+        ? existing
+        : attempt === 0
+          ? readHistoryCache(node.id, tab, hours)
+          : undefined
+    // If another range/node was cached in memory, show it immediately without a
+    // skeleton or dim flash, then check below whether it also needs a refresh.
+    if (hot && hot !== existing) {
+      const next = { ...cache.current, [tab]: hot }
+      cache.current = next
+      startDrawing(() => setLoaded(next))
+    }
+    const cached = hot ?? existing
     const same = cached?.node === node.id && cached.hours === hours && cached.attempt === attempt
     // A refused window waits for the reader's retry rather than being asked for
     // again on a timer.
@@ -307,7 +346,9 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
       // rows the charts already hold: handed an equal copy, all five would
       // redraw for nothing.
       const history = refresh && cached && JSON.stringify(answer) === JSON.stringify(cached.history) ? cached.history : answer
-      const next = { ...cache.current, [tab]: { node: node.id, hours, attempt, history, failed, at: Date.now() } }
+      const entry: Loaded = { node: node.id, hours, attempt, history, failed, at: Date.now() }
+      writeHistoryCache(tab, entry)
+      const next = { ...cache.current, [tab]: entry }
       cache.current = next
       startDrawing(() => setLoaded(next))
       if (!failed) later(Math.max(60, history.step ?? 60) * 1_000)
@@ -340,29 +381,6 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
     return cleanup
   }, [node.id, hours, tab, attempt, tick])
 
-  // What the screen shows, and when it was last painted. The charts stay
-  // dimmed until a frame after the new ones are committed: a chart measures its
-  // box in a layout effect and draws in the render after, and undimmed at the
-  // first commit, the old picture would brighten for a frame before it changed.
-  const shownKey = current ? `${tab}:${current.node}:${current.hours}:${current.attempt}` : ""
-  const [painted, setPainted] = useState("")
-  useEffect(() => {
-    if (!shownKey) return
-    let second = 0
-    const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => setPainted(shownKey))
-    })
-    return () => {
-      cancelAnimationFrame(first)
-      cancelAnimationFrame(second)
-    }
-  }, [shownKey])
-  // The resource panels take a new answer one at a time, and report which
-  // once the last of them holds it; until then the picture is part old and
-  // part new, and stays dimmed. Reported by its key rather than its rows: a
-  // refresh brings new rows for the same window, which the panels take in the
-  // same way but which is no reason to dim -- it did, for 1-1.6 s a minute.
-  const [drawnStage, setDrawnStage] = useState("")
   // Where the latency chart puts its zoom's controls, in the row above.
   const [zoomSlot, setZoomSlot] = useState<HTMLElement | null>(null)
 
@@ -680,10 +698,9 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
   // The chips' swatches follow the lines: dashed only where the lines are.
   const denseProbes = useMemo(() => isDense(pingRows, latencyWindow, plot), [pingRows, latencyWindow, plot])
 
-  const staging = tab === "resources" && !failed && !!data && data.metrics.length > 0 && drawnStage !== shownKey
-  // Dimmed for a new node, range, tab or retry only: the key is the same
-  // across a refresh, which is redrawn in place.
-  const dim = !!data && (stale || painted !== shownKey || staging)
+  // Dimmed only while a different range or retry is in flight over existing
+  // charts; fresh charts render at full opacity right away with no double-fade.
+  const dim = !!data && stale
 
   const days = daysLeft(node)
   const worth = price ? remaining(node, days) : null
@@ -915,7 +932,7 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
         style={minHeight ? { minHeight } : undefined}
       >
       <div ref={content}>
-        {!data || !chartsMounted ? (
+        {!data ? (
           tab === "latency" ? (
             // The chart's height and a row of chips, so the chart lands in the
             // space it held.
@@ -1021,8 +1038,6 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
                 memTotal={node.mem_total}
                 swapTotal={node.swap_total}
                 diskTotal={node.disk_total}
-                stage={shownKey}
-                onDrawn={setDrawnStage}
               />
             )}
           </div>

@@ -1,19 +1,12 @@
-import { setPondTheme, stir } from "@/lib/pond"
-import { setRealmTheme } from "@/lib/realm"
+import { setPondTheme, stir, syncPond } from "@/lib/pond"
+import { setRealmTheme, syncRealm } from "@/lib/realm"
 import { hush } from "@/lib/still"
 
 /**
  * The page's palette, and how it changes: the page switches at once under a
- * snapshot of how it looked, and the snapshot fades away over FADE -- opacity
- * only, on the compositor (`.palette-swap`, index.css) -- while a few rings
- * spread on the water from the toggle.
- *
- * Measured against blending the colour tokens themselves (registered with
- * `@property`, see index.css), which restyles the whole page on every frame:
- * on a laptop with a discrete GPU the blend ran at 97-106 fps against 155 for
- * the snapshot, whose one longer frame comes before anything moves; on a phone
- * the blend ran at about 8 fps. The blend remains where view transitions do not
- * exist; there the pond cross-fades over the same time and ease (lib/pond.ts).
+ * snapshot of how it looked, and the snapshot dissolves cleanly into the new
+ * one over FADE -- opacity only, on the compositor (`.palette-swap`, index.css)
+ * -- while a few rings spread on the water from the toggle.
  *
  * With reduced motion it switches at once.
  */
@@ -27,7 +20,22 @@ export const FADE = 560
 type Point = { x: number; y: number }
 
 let fading: ReturnType<typeof setTimeout> | undefined
+let swapSeq = 0
+let globeSync: (() => void) | null = null
 
+/** Registers the mounted Globe's immediate repaint hook without eagerly bundling Globe.tsx. */
+export function registerGlobeSync(fn: (() => void) | null) {
+  globeSync = fn
+}
+
+export function syncGlobeTheme() {
+  globeSync?.()
+}
+
+/** Whether view-transition snapshots are available for scene/palette cross-fades. */
+export function canCrossFade(): boolean {
+  return typeof document.startViewTransition === "function" && !reduced.matches && !document.hidden
+}
 
 /** Switches `toggle` in at once, everything held still. */
 function atOnce(toggle: () => void) {
@@ -43,29 +51,51 @@ function atOnce(toggle: () => void) {
 
 /**
  * The snapshot way: `toggle` applied at once inside a view transition, so the
- * old page fades out over the new one. False where it does not apply, and the
- * caller blends instead.
+ * new page dissolves cleanly over the old snapshot (`mix-blend-mode: normal`).
+ * Sequence-guarded so rapid toggles never strip `.palette-swap` from a newer swap.
  */
-function crossFade(toggle: () => void): boolean {
-  if (typeof document.startViewTransition !== "function") return false
+function crossFade(toggle: () => void | Promise<void>): boolean {
+  if (!canCrossFade()) return false
+  const seq = ++swapSeq
   root.classList.add("palette-swap")
-  const swap = document.startViewTransition(() => atOnce(toggle))
-  void swap.finished.finally(() => root.classList.remove("palette-swap"))
+  const swap = document.startViewTransition(async () => {
+    const res = toggle()
+    if (res && typeof (res as Promise<void>).then === "function") await res
+  })
+  void swap.finished
+    .finally(() => {
+      if (swapSeq === seq) root.classList.remove("palette-swap")
+    })
+    .catch(() => {})
   return true
 }
 
 /** Switches the palette: blended over FADE when `animate`, otherwise at once. */
-export function applyPalette(dark: boolean, animate = false) {
+export function applyPalette(dark: boolean, animate = false, afterToggle?: () => void) {
   // Already there (the page following a change it has just made): nothing to do.
-  if (root.classList.contains("dark") === dark) return
+  if (root.classList.contains("dark") === dark) {
+    afterToggle?.()
+    return
+  }
   const blend = animate && !reduced.matches
-  const toggle = () => root.classList.toggle("dark", dark)
-  // The snapshot fades on its own; the scenes then switch at once beneath it.
-  if (blend && crossFade(() => {
-    setPondTheme(dark, 0)
-    setRealmTheme(dark, 0)
-    toggle()
-  })) return
+  const toggle = () => {
+    root.classList.toggle("dark", dark)
+    afterToggle?.()
+    syncGlobeTheme()
+  }
+  // The snapshot dissolves cleanly; the scenes and globe switch at once beneath it.
+  if (
+    blend &&
+    crossFade(() =>
+      atOnce(() => {
+        setPondTheme(dark, 0)
+        setRealmTheme(dark, 0)
+        toggle()
+      }),
+    )
+  ) {
+    return
+  }
   setPondTheme(dark, blend ? FADE : 0)
   setRealmTheme(dark, blend ? FADE : 0)
   if (!blend) {
@@ -76,6 +106,7 @@ export function applyPalette(dark: boolean, animate = false) {
   // The root's transition carries the tokens (index.css, `.palette-fade`).
   root.classList.add("palette-fade")
   root.classList.toggle("dark", dark)
+  afterToggle?.()
   clearTimeout(fading)
   fading = setTimeout(() => root.classList.remove("palette-fade"), FADE + 80)
 }
@@ -89,14 +120,48 @@ export function applyScene(wraith: boolean, animate = false) {
   if (root.classList.contains("wraith") === wraith) return
   if (!animate || reduced.matches) {
     root.classList.toggle("wraith", wraith)
+    syncGlobeTheme()
     return
   }
   hush(FADE + 80)
-  if (crossFade(() => root.classList.toggle("wraith", wraith))) return
+  if (
+    crossFade(() =>
+      atOnce(() => {
+        root.classList.toggle("wraith", wraith)
+        syncGlobeTheme()
+      }),
+    )
+  ) {
+    return
+  }
   root.classList.add("palette-fade")
   root.classList.toggle("wraith", wraith)
   clearTimeout(fading)
   fading = setTimeout(() => root.classList.remove("palette-fade"), FADE + 80)
+}
+
+/**
+ * Switches both the scene canvas and its palette inside one unified view
+ * transition, awaiting engine preload if needed so the new canvas is already
+ * sized and painted before the browser captures the incoming snapshot.
+ */
+export function transitionScene(wraith: boolean, prepare: () => Promise<unknown> | void, commit: () => void): boolean {
+  if (!canCrossFade()) return false
+  hush(FADE + 80)
+  return crossFade(async () => {
+    try {
+      await prepare()
+    } catch {
+      // Scene mount will handle any error cleanly on its own.
+    }
+    atOnce(() => {
+      root.classList.toggle("wraith", wraith)
+      commit()
+      syncPond()
+      syncRealm()
+      syncGlobeTheme()
+    })
+  })
 }
 
 /**
@@ -106,8 +171,6 @@ export function applyScene(wraith: boolean, animate = false) {
  */
 export function transitionPalette(dark: boolean, at: Point | undefined, update: () => void) {
   hush(FADE + 80)
-  // The blend first: the page then re-renders into a palette already on its way.
-  applyPalette(dark, true)
-  update()
+  applyPalette(dark, true, update)
   if (at && !reduced.matches) stir(at)
 }

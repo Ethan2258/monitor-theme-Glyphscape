@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react"
+import { useLayoutEffect, useRef } from "react"
 
 import { startRealm } from "@/lib/realm"
 
@@ -11,6 +11,6 @@ import { startRealm } from "@/lib/realm"
  */
 export function Realm({ hidden = false }: { hidden?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  useEffect(() => startRealm(canvas.current!), [])
+  useLayoutEffect(() => startRealm(canvas.current!), [])
   return <canvas ref={canvas} className="realm" aria-hidden hidden={hidden} />
 }

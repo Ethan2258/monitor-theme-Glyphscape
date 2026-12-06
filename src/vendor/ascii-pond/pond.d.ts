@@ -38,6 +38,7 @@ export class PondRenderer {
   cols: number
   rows: number
   setDimBoxes(boxes: Box[]): void
+  render(pond: Pond): void
 }
 
 export type Species = string | { type: string; count?: number | "auto"; young?: number | "auto" }
@@ -67,6 +68,8 @@ export type PondInstance = {
   canvas: HTMLCanvasElement
   feed(x: number, y: number): void
   measure(): void
+  /** [patch] Synchronously resizes the canvas to its CSS box and paints immediately. */
+  resize(): void
   setTheme(isLight: boolean, at?: { x: number; y: number }): void
   destroy(): void
 }

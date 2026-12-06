@@ -376,32 +376,44 @@
   animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Between the list and a node page (App.tsx, swapPage): the old page fades out
-   quickly while the new fades in and rises a few pixels. */
-@keyframes route-out {
-  to {
-    opacity: 0;
-  }
-}
-@keyframes route-in {
+/* Between the list and a node page (App.tsx, swapPage): use normal source-over
+   compositing instead of the UA default `plus-lighter`. Under `plus-lighter`,
+   asymmetric fade curves push `alpha_old + alpha_new > 1` mid-transition and
+   flash light scenes bright white; holding `old` opaque beneath `new` fading
+   0 -> 1 keeps total luminance strictly constant with zero header bounce. */
+@keyframes vt-fade-in {
   from {
     opacity: 0;
-    transform: translateY(8px);
   }
 }
-:root.route-swap::view-transition-old(root) {
-  animation: route-out 140ms ease-out both;
+@keyframes main-rise {
+  from {
+    transform: translateY(6px);
+  }
 }
-:root.route-swap::view-transition-new(root) {
-  animation: route-in 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+.route-main-enter {
+  animation: main-rise 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-
-/* The palette change (lib/palette.ts): the old page's snapshot fades
-   out over the new one in the blend's own time and ease. */
+:root.route-swap::view-transition-old(root),
+:root.route-swap::view-transition-new(root),
 :root.palette-swap::view-transition-old(root),
 :root.palette-swap::view-transition-new(root) {
-  animation-duration: 560ms;
-  animation-timing-function: cubic-bezier(0.37, 0, 0.63, 1);
+  mix-blend-mode: normal;
+}
+:root.route-swap::view-transition-old(root) {
+  animation: none;
+}
+:root.route-swap::view-transition-new(root) {
+  animation: vt-fade-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* The palette / scene change (lib/palette.ts): the new page dissolves cleanly
+   over the old snapshot in the blend's own time and ease. */
+:root.palette-swap::view-transition-old(root) {
+  animation: none;
+}
+:root.palette-swap::view-transition-new(root) {
+  animation: vt-fade-in 560ms cubic-bezier(0.37, 0, 0.63, 1) both;
 }
 
 @keyframes menu-in {
@@ -417,7 +429,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [role="menu"] {
+  [role="menu"],
+  .route-main-enter {
     animation: none;
   }
   ::view-transition-old(root),

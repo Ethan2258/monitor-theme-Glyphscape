@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react"
+import { useLayoutEffect, useRef } from "react"
 
 import { startPond, type Fish } from "@/lib/pond"
 
@@ -10,6 +10,6 @@ import { startPond, type Fish } from "@/lib/pond"
  */
 export function Pond({ feed, fish }: { feed: boolean; fish: Fish }) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  useEffect(() => startPond(canvas.current!, { feed, fish }), [feed, fish])
+  useLayoutEffect(() => startPond(canvas.current!, { feed, fish }), [feed, fish])
   return <canvas ref={canvas} className="pond" aria-hidden />
 }

@@ -22,13 +22,18 @@ export function setRealmTheme(dark: boolean, duration = 0) {
 }
 
 // One request for the engine, shared by the idle prefetch, the scene menu and
-// the realm itself. Let go of if it fails, so a later attempt tries again.
-let engine: Promise<typeof import("@/vendor/ascii-ghost/scene.js")> | null = null
-const loadEngine = () =>
-  (engine ??= import("@/vendor/ascii-ghost/scene.js").catch((e: unknown) => {
-    engine = null
-    throw e
-  }))
+// the realm itself. Keeping the resolved module lets a scene switch mount
+// synchronously in a layout effect before a view transition captures its frame.
+type RealmModule = typeof import("@/vendor/ascii-ghost/scene.js")
+let loaded: RealmModule | null = null
+let engine: Promise<RealmModule> | null = null
+export const loadRealmEngine = () =>
+  (engine ??= import("@/vendor/ascii-ghost/scene.js")
+    .then((m) => (loaded = m))
+    .catch((e: unknown) => {
+      engine = null
+      throw e
+    }))
 
 let warmed = false
 
@@ -67,7 +72,7 @@ function warmGlyphs() {
  * for the real start to report.
  */
 export function preloadRealm() {
-  loadEngine()
+  loadRealmEngine()
     .then(() => {
       if (warmed) return
       if (typeof requestIdleCallback === "function") requestIdleCallback(warmGlyphs, { timeout: 2000 })
@@ -77,31 +82,44 @@ export function preloadRealm() {
 }
 
 /**
- * Starts the realm on `canvas`. Returns what stops it. The engine is fetched
- * apart from the page (see preloadRealm): the ghosts can arrive a moment after
- * the figures.
- *
- * Put away by the visitor, it is only hidden: brought back, it carries on where
- * it was. It sizes itself to the canvas and pauses while scrolled out of sight.
+ * Synchronously resizes, re-measures and repaints the live realm canvas so a
+ * route or scene view transition captures the exact new size with zero flash.
+ */
+export function syncRealm() {
+  if (!sky) return
+  sky.resize()
+  sky.measure()
+  sky.redraw()
+}
+
+/**
+ * Starts the realm on `canvas`. Returns what stops it. Once preloaded, mounts
+ * synchronously so switching scenes never flashes a blank frame.
  */
 export function startRealm(canvas: HTMLCanvasElement): () => void {
   let stopped = false
   let unfollow = () => {}
-  void loadEngine().then(({ mount }) => {
+  let started: Sky | null = null
+  const init = ({ mount }: RealmModule) => {
     if (stopped) return
-    sky = mount(canvas, {
+    started = mount(canvas, {
       theme: root.classList.contains("dark") ? "dark" : "light",
       leftTree: false,
       fps: SCENE_FPS,
       maxDpr: sceneDpr,
     })
-    const started = sky
-    if (canvas.parentElement) unfollow = followLayout(canvas.parentElement, () => started.measure())
-  })
+    sky = started
+    if (canvas.parentElement) unfollow = followLayout(canvas.parentElement, () => started?.measure())
+  }
+  if (loaded) init(loaded)
+  else void loadRealmEngine().then(init)
   return () => {
     stopped = true
     unfollow()
-    sky?.destroy()
-    sky = null
+    if (started) {
+      if (sky === started) sky = null
+      started.destroy()
+      started = null
+    }
   }
 }

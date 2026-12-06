@@ -125,6 +125,10 @@ export function mount(canvas, opts = {}) {
   const ptr = { x: -1e5, y: -1e5, lastMove: -1e9, light: 0 };
   let time = 0, flash = 0, nextFlash = 20 + Math.random() * 20;
   let caches = {};
+  // [patch] Keep static ground/sky/vignette layers for up to 2 recent sizes (Home + Detail)
+  // so route swaps reuse them in <1 ms instead of rebuilding graves and dithering each time.
+  const sizeCaches = new Map();
+  let lastWidth = 0;
   const fogC = document.createElement("canvas"); // one pixel per fog node, scaled up smooth
   const fctx = fogC.getContext("2d", { willReadFrequently: true }); // CPU canvas: putImageData every frame is ~0.1 ms here vs ~9 ms on a GPU canvas
   let fogImg = null;
@@ -152,9 +156,20 @@ export function mount(canvas, opts = {}) {
     fogC.width = gcols; fogC.height = grows; fogImg = fctx.createImageData(gcols, grows);
     glowC.width = cols; glowC.height = rows;
     glowImg = gctx.createImageData(cols, rows);
-    buildGround();
-    caches = {};
-    prewarm();
+    const sizeKey = `${W}x${H}@${dpr}`;
+    const saved = sizeCaches.get(sizeKey);
+    if (saved) {
+      ground = saved.ground;
+      hillRow = saved.hillRow;
+      groundHi = saved.groundHi;
+      caches = saved.caches;
+    } else {
+      buildGround();
+      caches = {};
+      if (sizeCaches.size >= 2) sizeCaches.delete(sizeCaches.keys().next().value);
+      sizeCaches.set(sizeKey, { ground, hillRow, groundHi, caches });
+      prewarm();
+    }
 
     if (rec) ghosts = recordCast();
     else if (!ghosts.length) {
@@ -1195,25 +1210,46 @@ export function mount(canvas, opts = {}) {
 
   // Laid out to the canvas's own box, and again whenever that box changes size --
   // the window resizing, or the page around an embedded canvas reflowing.
+  // Out of sight -- scrolled away, or display:none -- it neither steps nor draws.
+  let inView = true;
   let sized = "";
+  let resizeTimer = 0;
+  let resizeFrame = 0;
   const resize = () => {
+    clearTimeout(resizeTimer);
+    cancelAnimationFrame(resizeFrame);
     // opts.maxDpr: a number, or a function read on each resize (say 1 on a phone)
     const cap = typeof opts.maxDpr === "function" ? opts.maxDpr() : opts.maxDpr ?? 2;
     const w = canvas.clientWidth, h = canvas.clientHeight, r = Math.min(cap, devicePixelRatio || 1);
+    // [patch] Keep visibility flag in sync immediately (e.g. after scrollTo(0, 0) on route swap)
+    // before IntersectionObserver delivers asynchronously.
+    const box = canvas.getBoundingClientRect();
+    inView = box.bottom > 0 && box.top < innerHeight && box.width > 0 && box.height > 0;
     if (w < 1 || h < 1 || `${w}x${h}@${r}` === sized) return;
     sized = `${w}x${h}@${r}`;
+    lastWidth = w;
     layout(w, h, r);
+    // [patch] Paint right away so resizing (route change, chip wrap, window drag) never leaves
+    // a blank cleared canvas until the next throttled tick.
+    drawScene(time);
+  };
+  const onResize = () => {
+    clearTimeout(resizeTimer);
+    cancelAnimationFrame(resizeFrame);
+    // [patch] Height-only reflows (filter chips, notice, route) resize on the next frame;
+    // width drags keep the 80 ms debounce so continuous window resizing stays light.
+    if (canvas.clientWidth === lastWidth && lastWidth > 0) {
+      resizeFrame = requestAnimationFrame(resize);
+    } else {
+      resizeTimer = setTimeout(resize, 80);
+    }
   };
   resize();
-  let resizeTimer = 0;
-  const onResize = () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(resize, 80); };
   const boxObserver = typeof ResizeObserver === "function" ? new ResizeObserver(onResize) : null;
   if (boxObserver) boxObserver.observe(canvas);
   addEventListener("resize", onResize); // devicePixelRatio changes (zoom) do not resize the box
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { caches = {}; prewarm(); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { sizeCaches.clear(); caches = {}; prewarm(); });
 
-  // Out of sight -- scrolled away, or display:none -- it neither steps nor draws.
-  let inView = true;
   const sight = typeof IntersectionObserver === "function"
     ? new IntersectionObserver(([e]) => { inView = e.isIntersecting; if (inView) measure(); })
     : null;
@@ -1293,6 +1329,8 @@ export function mount(canvas, opts = {}) {
     simulate(sec, dt = 1 / 60) { for (let t = 0; t < sec; t += dt) advance(dt, false); drawScene(time); },
     debug() { return ghosts.map((g) => ({ k: g.kind, x: g.x | 0, y: g.y | 0, mood: g.mood || "wander", vis: +g.vis.toFixed(2) })); },
     measure,
+    /** [patch] Synchronously match the canvas to its current CSS box and paint immediately. */
+    resize,
     /** Draw right now, so a view transition captures the new theme. */
     redraw() { drawScene(time); },
     /** setTheme(light, { duration }) → Promise: with a duration (ms) the scene itself blends to the new
@@ -1304,6 +1342,8 @@ export function mount(canvas, opts = {}) {
     destroy() {
       cancelAnimationFrame(raf);
       clearTimeout(resizeTimer);
+      cancelAnimationFrame(resizeFrame);
+      sizeCaches.clear();
       boxObserver?.disconnect();
       sight?.disconnect();
       removeEventListener("resize", onResize);

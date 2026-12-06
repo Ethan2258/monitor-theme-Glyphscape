@@ -15,9 +15,10 @@ import { openAdmin, preloadAdmin, readMeSnapshot, recordMeSnapshot } from "@/lib
 import { api, useNodes } from "@/lib/api"
 import { cachedConfig, DEFAULTS, loadConfig, type Config } from "@/lib/config"
 import { isSortKey, narrow, NO_FILTERS, type Filters } from "@/lib/filter"
-import { applyPalette, applyScene, transitionPalette } from "@/lib/palette"
-import { preloadPond } from "@/lib/pond"
-import { preloadRealm } from "@/lib/realm"
+import { applyPalette, applyScene, canCrossFade, transitionPalette, transitionScene } from "@/lib/palette"
+import { loadPondEngine, preloadPond, syncPond } from "@/lib/pond"
+import { loadRealmEngine, preloadRealm, syncRealm } from "@/lib/realm"
+import { hush } from "@/lib/still"
 import { useRates } from "@/lib/rates"
 import { PingConfig, usePingRanks } from "@/components/CardPing"
 import { cn } from "@/lib/utils"
@@ -114,13 +115,13 @@ function revealChartsSoon() {
 }
 
 function useNodeRoute() {
-  const read = (): { id: number | null; tab: DetailTab } => {
+  const read = (navigated = false): { id: number | null; tab: DetailTab; navigated: boolean } => {
     const match = location.pathname.match(/^\/node\/(\d+)/)
     const id = match ? Number(match[1]) : null
     const tab: DetailTab = id !== null && new URLSearchParams(location.search).get("tab") === "latency" ? "latency" : "resources"
-    return { id, tab }
+    return { id, tab, navigated }
   }
-  const [route, setRoute] = useState(read)
+  const [route, setRoute] = useState(() => read(false))
   const current = useRef(route)
   // Where the list was scrolled to when a node was opened, and which node it
   // was, so that coming back returns to the same card, focus and all.
@@ -132,7 +133,7 @@ function useNodeRoute() {
   const arrive = useRef<{ top: number; focus: number | null | "title"; charts?: boolean } | null>(null)
   useEffect(() => {
     const sync = () => {
-      const next = read()
+      const next = read(true)
       current.current = next
       swapPage(() => setRoute(next))
     }
@@ -140,30 +141,40 @@ function useNodeRoute() {
     return () => removeEventListener("popstate", sync)
   }, [])
   useLayoutEffect(() => {
-    // The new page has committed: a view transition waiting on it may now take
-    // its picture (see `swapPage`), once this effect has scrolled and focused.
+    const next = arrive.current
+    if (next) {
+      arrive.current = null
+      scrollTo(0, next.top)
+      if (next.charts && !revealCharts(false)) revealChartsSoon()
+      // Keyboard and screen-reader visitors land on the node's name, or back on
+      // the card they opened, rather than at the top of the document.
+      // Sent down to the charts, onto their latency tab instead, where the page now is.
+      const target =
+        next.focus === "title"
+          ? (next.charts && document.getElementById("node-tab-latency")) || document.querySelector<HTMLElement>("h1")
+          : next.focus === null
+            ? null
+            : document.querySelector<HTMLElement>(`[data-node="${next.focus}"]`)
+      if (target) {
+        // Guard against `content-visibility: auto` intrinsic-height drift when
+        // returning to a card far down the list.
+        if (next.focus !== "title" && next.focus !== null) {
+          const r = target.getBoundingClientRect()
+          if (r.bottom < 0 || r.top > innerHeight) target.scrollIntoView({ block: "center", behavior: "instant" })
+        }
+        if (target.tagName === "H1" && !target.hasAttribute("tabindex")) target.tabIndex = -1
+        target.focus({ preventScroll: true })
+      }
+    }
+    // Synchronously size, measure and paint the active header scene at the new
+    // layout & scroll position BEFORE the view transition captures the incoming
+    // snapshot (zero squished frames, zero blank frames).
+    syncPond()
+    syncRealm()
     if (landed) {
       const done = landed
       landed = null
       queueMicrotask(done)
-    }
-    const next = arrive.current
-    if (!next) return
-    arrive.current = null
-    scrollTo(0, next.top)
-    if (next.charts && !revealCharts(false)) revealChartsSoon()
-    // Keyboard and screen-reader visitors land on the node's name, or back on
-    // the card they opened, rather than at the top of the document.
-    // Sent down to the charts, onto their latency tab instead, where the page now is.
-    const target =
-      next.focus === "title"
-        ? (next.charts && document.getElementById("node-tab-latency")) || document.querySelector<HTMLElement>("h1")
-        : next.focus === null
-          ? null
-          : document.querySelector<HTMLElement>(`[data-node="${next.focus}"]`)
-    if (target) {
-      if (target.tagName === "H1" && !target.hasAttribute("tabindex")) target.tabIndex = -1
-      target.focus({ preventScroll: true })
     }
   }, [route.id])
   // Stable, so the list and its cards can skip re-rendering.
@@ -181,7 +192,7 @@ function useNodeRoute() {
       focus: next === null ? (back ? opened.current : null) : "title",
       charts: next !== null && tab === "latency",
     }
-    const target = { id: next, tab: next === null ? ("resources" as const) : tab }
+    const target = { id: next, tab: next === null ? ("resources" as const) : tab, navigated: true }
     current.current = target
     swapPage(() => setRoute(target))
   }, [])
@@ -190,7 +201,7 @@ function useNodeRoute() {
     if (id === null || current.current.tab === tab) return
     const path = tab === "latency" ? `/node/${id}?tab=latency` : `/node/${id}`
     if (location.pathname + location.search !== path) history.replaceState({}, "", path)
-    const next = { id, tab }
+    const next = { id, tab, navigated: current.current.navigated }
     current.current = next
     setRoute(next)
   }, [])
@@ -200,7 +211,7 @@ function useNodeRoute() {
     const opening = current.current
     if (opening.id !== null && opening.tab === "latency" && scrollY === 0) revealChartsSoon()
   }, [])
-  return [route.id, route.tab, go, setTab] as const
+  return [route.id, route.tab, route.navigated, go, setTab] as const
 }
 
 /**
@@ -212,18 +223,20 @@ function useNodeRoute() {
  * the next can render, with no fallback flashing in between.
  */
 const MOTION = matchMedia("(prefers-reduced-motion: reduce)")
+let routeSwapSeq = 0
 function swapPage(change: () => void) {
   if (typeof document.startViewTransition !== "function" || MOTION.matches || document.hidden) {
     startTransition(change)
     return
   }
+  hush(280)
+  const seq = ++routeSwapSeq
   const root = document.documentElement
   root.classList.add("route-swap")
   // The picture of the page in view stays up while React renders the next one
-  // in a transition, in slices that leave the main thread free -- rather than
-  // in one synchronous block, which on the first visit to a node page held it
-  // for 96 ms. The route commit resolves the wait (`landed`, in useNodeRoute);
-  // a second at most, should it never come.
+  // in a transition, in slices that leave the main thread free. The route
+  // commit resolves the wait (`landed`, in useNodeRoute) after scrolling and
+  // synchronously repainting the header scene canvas; a second at most.
   const swap = document.startViewTransition(
     () =>
       new Promise<void>((resolve) => {
@@ -232,7 +245,11 @@ function swapPage(change: () => void) {
         setTimeout(resolve, 1000)
       }),
   )
-  void swap.finished.finally(() => root.classList.remove("route-swap")).catch(() => {})
+  void swap.finished
+    .finally(() => {
+      if (routeSwapSeq === seq) root.classList.remove("route-swap")
+    })
+    .catch(() => {})
 }
 let landed: (() => void) | null = null
 
@@ -324,36 +341,45 @@ export default function App() {
     if (config) store("inkpond:scene-site", config.scene)
   }, [config])
   const pickScene = (choice: SceneChoice) => {
-    if (choice === "off") {
-      store("inkpond:pond", "off")
-      return setShown(false)
+    const commit = () => {
+      if (choice === "off") {
+        store("inkpond:pond", "off")
+        setShown(false)
+        return
+      }
+      store("inkpond:pond", "on")
+      store("inkpond:scene", choice)
+      setShown(true)
+      setPickedScene(choice)
     }
-    store("inkpond:pond", "on")
-    store("inkpond:scene", choice)
-    setShown(true)
-    setPickedScene(choice)
+    const nextWraith = choice === "wraith" && config?.pond !== false
+    const prepare = () =>
+      choice === "wraith" ? loadRealmEngine() : choice === "pond" ? loadPondEngine() : undefined
+    if (transitionScene(nextWraith, prepare, () => flushSync(commit))) return
+    commit()
   }
   const activeScene: SceneChoice = config?.pond === false || !shown ? "off" : scene
-  // The graveyard needs more room under the head of the page than the water
-  // does (`tall-scene`). Changing scene, the list and footer would jump by the
-  // difference; instead they are drawn at their old place and slide to the new
-  // over the palette's blend -- a transform, so no frame lays the page out.
+  const [open, detailTab, navigated, go, setDetailTab] = useNodeRoute()
+  // Fallback when View Transitions are unavailable: slide list and footer smoothly
+  // when `.tall-scene` changes header height. Scoped to `[activeScene, open]` so
+  // 2-second live metric pushes never trigger a synchronous layout read.
   const listRef = useRef<HTMLElement>(null)
   const footRef = useRef<HTMLElement>(null)
-  const listTop = useRef<{ scene: SceneChoice; top: number } | null>(null)
+  const listTop = useRef<{ scene: SceneChoice; open: number | null; top: number } | null>(null)
   useLayoutEffect(() => {
     const list = listRef.current
     if (!list) return
     const top = list.getBoundingClientRect().top + scrollY
     const was = listTop.current
-    listTop.current = { scene: activeScene, top }
-    if (!was || was.scene === activeScene || Math.abs(was.top - top) < 1) return
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return
+    listTop.current = { scene: activeScene, open, top }
+    if (canCrossFade()) return
+    if (!was || was.open !== open || was.scene === activeScene || Math.abs(was.top - top) < 1) return
+    if (MOTION.matches) return
     const from = `translateY(${was.top - top}px)`
     for (const el of [list, footRef.current]) {
       el?.animate([{ transform: from }, { transform: "none" }], { duration: 560, easing: "cubic-bezier(0.37, 0, 0.63, 1)" })
     }
-  })
+  }, [activeScene, open])
   // The first time at once (public/boot.js has painted it already); after that,
   // blended, as a change of light and dark is.
   const sceneSeen = useRef(false)
@@ -371,7 +397,6 @@ export default function App() {
   useEffect(() => syncFavicon(iconHref), [iconHref])
   const rates = useRates(settings.live_rates)
   const { nodes, error, closed } = useNodes()
-  const [open, detailTab, go, setDetailTab] = useNodeRoute()
   // What the list is narrowed to, held here so it survives a visit to a node's
   // page. The order is the visitor's preference and outlives the tab.
   const [filters, setFilters] = useState<Filters>(() => {
@@ -558,7 +583,8 @@ export default function App() {
       </div>
 
       {/* `nodes`: where the skip link lands; focusable by script only. */}
-      <main ref={listRef} id="nodes" tabIndex={-1} className="mx-auto w-full max-w-[1320px] flex-1 scroll-mt-4 space-y-5 px-4 pb-10 outline-none sm:px-6">
+      <main ref={listRef} id="nodes" tabIndex={-1} className="mx-auto w-full max-w-[1320px] flex-1 scroll-mt-4 px-4 pb-10 outline-none sm:px-6">
+        <div key={open === null ? "list" : "detail"} className={cn("space-y-5", navigated && "route-main-enter")}>
         {error && <p className="text-sm text-destructive">{error}</p>}
 
         {open !== null ? (
@@ -612,6 +638,7 @@ export default function App() {
             onView={setLayout}
           />
         )}
+        </div>
       </main>
 
       <footer ref={footRef} className="mx-auto w-full max-w-[1320px] px-4 pt-4 pb-10 text-center text-xs text-muted-foreground sm:px-6">

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 
 import { countryName } from "@/lib/countries"
 import {
@@ -10,6 +10,7 @@ import {
   wrapLon,
 } from "@/lib/globe"
 import { LAND_BITS, LAND_H, LAND_W } from "@/lib/land"
+import { registerGlobeSync } from "@/lib/palette"
 
 /** The nodes of one country, at the point that stands for it. */
 export type Marker = { code: string; lat: number; lon: number; count: number; online: number }
@@ -107,6 +108,9 @@ function phase(code: string): number {
  * country's nodes: hover names it, click filters the list to it, and the globe
  * turns to face whichever country is selected.
  */
+/** Last camera angle, kept across Home <-> Detail visits so returning does not snap back. */
+let savedView: { lon: number; lat: number; fleet: string } | null = null
+
 export function Globe({ markers, selected, onPick }: {
   markers: Marker[]
   /** The country the list is narrowed to, if any. */
@@ -124,20 +128,37 @@ export function Globe({ markers, selected, onPick }: {
     live.current = { markers, selected, onPick }
   })
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const canvas = canvasRef.current!
     const ctx = canvas.getContext("2d")
     if (!ctx) return
     const reduced = matchMedia("(prefers-reduced-motion: reduce)")
     const points = landDots()
 
-    // The view: the longitude and latitude at the centre of the disc. `fleet`
-    // is which countries it was last turned to face.
+    // The view: the longitude and latitude at the centre of the disc. Seed from
+    // the previous visit or the active fleet immediately so frame 0 draws right
+    // inside this layout effect (no blank frame in a route view transition).
+    const initialMarkers = live.current.markers
+    const initialSelected = live.current.selected
+    const initialFleet = initialMarkers.map((m) => `${m.code}${m.count}`).join()
+    let regions: Region[] = initialMarkers.length ? regionsOf(initialMarkers) : []
     const view = { lon: 105, lat: 20, size: 0, fleet: "" }
+    if (savedView && savedView.fleet === initialFleet && initialFleet) {
+      view.lon = savedView.lon
+      view.lat = savedView.lat
+      view.fleet = initialFleet
+    } else if (initialMarkers.length) {
+      const pick = initialSelected ? initialMarkers.find((m) => m.code === initialSelected) : undefined
+      const centre = pick ? { lon: wrapLon(pick.lon), lat: clamp(pick.lat, -50, 50) } : regions[0]
+      if (centre) {
+        view.lon = centre.lon
+        view.lat = centre.lat
+      }
+      view.fleet = initialFleet
+    }
     // Explicit target when turning towards a picked country or updated fleet.
     let goal: { lon: number; lat: number; omega: number } | null = null
-    let aimed: string | null = null
-    let regions: Region[] = []
+    let aimed: string | null = initialSelected
     let spin = { lon: 0, lat: 0 }
     let coasting = false
     let drag: { x: number; y: number; moved: number; lastAt: number } | null = null
@@ -162,11 +183,14 @@ export function Globe({ markers, selected, onPick }: {
       const size = Math.floor(canvas.clientWidth)
       if (size < 40) return
       const dpr = Math.min(devicePixelRatio || 1, 2)
+      const w = Math.round(size * dpr)
+      if (view.size === size && canvas.width === w && canvas.height === w) return
       view.size = size
-      canvas.width = Math.round(size * dpr)
-      canvas.height = Math.round(size * dpr)
+      canvas.width = w
+      canvas.height = w
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       cachedGrad = null
+      draw(performance.now())
     }
 
     /** A place on the Earth in the view's own frame: x right, y up, z towards the reader. */
@@ -605,10 +629,17 @@ export function Globe({ markers, selected, onPick }: {
     canvas.addEventListener("pointercancel", up)
     canvas.addEventListener("pointerenter", enter)
     canvas.addEventListener("pointerleave", leave)
+    registerGlobeSync(() => {
+      colors = readColors(canvas)
+      cachedGrad = null
+      if (view.size) draw(performance.now())
+    })
     resize()
     raf = requestAnimationFrame(tick)
 
     return () => {
+      savedView = view.fleet ? { lon: view.lon, lat: view.lat, fleet: view.fleet } : savedView
+      registerGlobeSync(null)
       cancelAnimationFrame(raf)
       sized.disconnect()
       seen.disconnect()

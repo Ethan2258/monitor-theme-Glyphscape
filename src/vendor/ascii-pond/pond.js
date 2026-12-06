@@ -668,14 +668,24 @@ export function mount(target, options = {}) {
     renderer.setDimBoxes(textBoxes(o.avoid).map(toCanvas));
   }
 
+  let sized = "";
   function resize() {
     const rect = canvas.getBoundingClientRect();
+    // [patch] Sync inView immediately (e.g. after scrollTo(0, 0) on route swap) so the loop resumes without waiting for IntersectionObserver.
+    inView = rect.bottom > 0 && rect.top < innerHeight && rect.width > 0 && rect.height > 0;
+    if (inView && running && !raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
     if (rect.width < 1 || rect.height < 1) return;
-    // [patch] The cap is an option: a phone draws the pond at 1x.
+    // [patch] The cap is an option: a phone draws the pond at 1x. Skip no-op resizes.
     const cap = typeof o.maxDpr === "function" ? o.maxDpr() : o.maxDpr;
-    renderer.resize(rect.width, rect.height, Math.min(window.devicePixelRatio || 1, cap));
+    const dpr = Math.min(window.devicePixelRatio || 1, cap);
+    const key = `${Math.round(rect.width)}x${Math.round(rect.height)}@${dpr}`;
+    if (key === sized) return;
+    sized = key;
+    renderer.resize(rect.width, rect.height, dpr);
     pond.resize(rect.width, rect.height);
     measure();
+    // [patch] Paint immediately so resizing never leaves a blank cleared canvas until the next 30fps tick.
+    renderer.render(pond);
   }
 
   function toLocal(e) {
@@ -732,11 +742,17 @@ export function mount(target, options = {}) {
     pond, renderer, canvas,
     feed: (x, y) => pond.feed(x, y),
     measure,
+    /** [patch] Synchronously match the canvas to its current CSS box and paint immediately. */
+    resize,
     /** Switch theme; with `at` ({ x, y } in canvas pixels) as a circular wipe from there. */
     setTheme(isLight, at) {
       themeMode = isLight ? "light" : "dark";
       if (at && !reducedMotion.matches) renderer.startReveal(at.x, at.y, isLight ? themes.light : themes.dark);
-      else renderer.setTheme(isLight);
+      else {
+        renderer.setTheme(isLight);
+        // [patch] Paint immediately so a view transition captures the new palette, not the old one.
+        renderer.render(pond);
+      }
     },
     destroy() {
       running = false;
@@ -795,7 +811,7 @@ export function mount(target, options = {}) {
   observer.observe(canvas);
   sight.observe(canvas);
   resize();
-  raf = requestAnimationFrame(frame); // [patch] kept, to cancel
+  if (!raf && inView) raf = requestAnimationFrame(frame); // [patch] kept, to cancel
   return instance;
 }
 

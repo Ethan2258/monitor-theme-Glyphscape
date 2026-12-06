@@ -64,13 +64,18 @@ export function followLayout(host: Element, measure: () => void): () => void {
 }
 
 // One request for the engine, shared by the idle prefetch, the scene menu and
-// the pond itself. Let go of if it fails, so a later attempt tries again.
-let engine: Promise<typeof import("@/vendor/ascii-pond/pond.js")> | null = null
-const loadEngine = () =>
-  (engine ??= import("@/vendor/ascii-pond/pond.js").catch((e: unknown) => {
-    engine = null
-    throw e
-  }))
+// the pond itself. Keeping the resolved module lets a scene switch mount
+// synchronously in a layout effect before a view transition captures its frame.
+type PondModule = typeof import("@/vendor/ascii-pond/pond.js")
+let loaded: PondModule | null = null
+let engine: Promise<PondModule> | null = null
+export const loadPondEngine = () =>
+  (engine ??= import("@/vendor/ascii-pond/pond.js")
+    .then((m) => (loaded = m))
+    .catch((e: unknown) => {
+      engine = null
+      throw e
+    }))
 
 /**
  * Fetches the pond's engine ahead of need: on idle after the page has loaded,
@@ -78,7 +83,18 @@ const loadEngine = () =>
  * network. A failure here is left for the real start to report.
  */
 export function preloadPond() {
-  loadEngine().catch(() => {})
+  loadPondEngine().catch(() => {})
+}
+
+/**
+ * Synchronously resizes, re-measures and repaints the live pond canvas so a
+ * route or scene view transition captures the exact new size with zero flash.
+ */
+export function syncPond() {
+  if (!instance) return
+  instance.resize()
+  instance.measure()
+  instance.renderer.render(instance.pond)
 }
 
 /**
@@ -170,7 +186,7 @@ export type Fish = "auto" | "few" | "many"
 export function startPond(canvas: HTMLCanvasElement, { feed, fish }: { feed: boolean; fish: Fish }): () => void {
   let stopped = false
   let stop = () => {}
-  void loadEngine().then(({ mount }) => {
+  const init = ({ mount }: PondModule) => {
     if (stopped) return
     const started = mount(canvas, {
       // The page decides, through setPondTheme; the pond does not follow the
@@ -191,6 +207,7 @@ export function startPond(canvas: HTMLCanvasElement, { feed, fish }: { feed: boo
     const dim = started.renderer.setDimBoxes.bind(started.renderer)
     started.renderer.setDimBoxes = (boxes) => dim([...boxes, ...dimBoxes(canvas)])
     started.measure()
+    started.renderer.render(started.pond)
     instance = started
     const unfollow = canvas.parentElement ? followLayout(canvas.parentElement, () => started.measure()) : () => {}
     stop = () => {
@@ -198,7 +215,9 @@ export function startPond(canvas: HTMLCanvasElement, { feed, fish }: { feed: boo
       unfollow()
       started.destroy()
     }
-  })
+  }
+  if (loaded) init(loaded)
+  else void loadPondEngine().then(init)
   return () => {
     stopped = true
     stop()

@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState, type PointerEvent } from "react"
+import { memo, useMemo, useState, type PointerEvent } from "react"
 
 import { Skeleton } from "@/components/ui/skeleton"
 import { axisBytes, bytes, clockFor, rate } from "@/lib/format"
@@ -123,8 +123,6 @@ type Draw = {
   // The time axis and dash decision for a last panel spanning both columns,
   // laid out across that width; null where the panels are one column.
   wide: { time: TimeAxis; dense: boolean } | null
-  // Which answer this is. A refresh of the same window keeps it.
-  stage: string
 }
 
 /** The time axis and dash decision a panel draws with: the full-width ones for a last panel that spans. */
@@ -132,59 +130,6 @@ const across = (d: Draw, last: boolean) => (last && d.wide ? d.wide : d)
 
 /** Whether `d`'s last panel spans both columns: the grid widens a last panel in an even place (see `RESOURCE_GRID`). */
 const lastSpans = (d: Draw) => d.wide !== null && ((d.availability ? 1 : 0) + 4 + (d.has.counts ? 1 : 0)) % 2 === 0
-
-/**
- * Runs `run` once the page is idle after the next frame, and returns how to
- * call it off. Where there is no idle callback (Safari), a frame and a task.
- */
-function afterIdle(run: () => void): () => void {
-  let idle = 0
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const frame = requestAnimationFrame(() => {
-    if (typeof requestIdleCallback === "function") idle = requestIdleCallback(run, { timeout: 300 })
-    else timer = setTimeout(run, 16)
-  })
-  return () => {
-    cancelAnimationFrame(frame)
-    if (idle) cancelIdleCallback(idle)
-    clearTimeout(timer)
-  }
-}
-
-/**
- * `value` for each of `count` later stages, each taking it once the one before
- * has drawn it, or undefined for a stage that has yet to draw anything.
- *
- * A panel's draw is a few paths of hundreds of points each. Handed on one at a
- * time, each when the page has gone idle after the last, every panel draws in
- * a frame of its own, and the page can answer a click between them.
- */
-function useStages<T>(value: T, count: number): (T | undefined)[] {
-  const [shown, setShown] = useState<(T | undefined)[]>(() => Array(count).fill(undefined))
-  const next = shown.findIndex((v) => v !== value)
-  useEffect(() => {
-    if (next < 0) return
-    const advance = () =>
-      setShown((all) => {
-        const copy = [...all]
-        copy[next] = value
-        return copy
-      })
-    // First chart lands on the very next frame so the top panel never waits on
-    // idle callbacks; subsequent panels yield to idle between draws.
-    if (next === 0) {
-      const id = requestAnimationFrame(advance)
-      return () => cancelAnimationFrame(id)
-    }
-    return afterIdle(advance)
-  }, [next, value])
-  return shown
-}
-
-/** What stands in a panel's place for the frames before its first draw: its title row and chart, at their height. */
-function PanelSkeleton() {
-  return <Skeleton className="h-[188px]" />
-}
 
 /**
  * The window as one strip, left to right: green where the node was reporting
@@ -415,43 +360,31 @@ const CountsPanel = memo(function CountsPanel({ d }: { d: Draw }) {
  * window keeps it, which is how the page knows not to dim for one.
  */
 export const ResourceCharts = memo(function ResourceCharts({
-  rows, window, plot, widePlot, narrow, solo, axes, peak, has, availability, hours, memTotal, swapTotal, diskTotal, stage,
-  onDrawn,
+  rows, window, plot, widePlot, narrow, solo, axes, peak, has, availability, hours, memTotal, swapTotal, diskTotal,
 }: Omit<Draw, "time" | "dense" | "wide"> & {
   window: [number, number]
   widePlot: number | null
-  onDrawn?: (stage: string) => void
 }) {
   const draw = useMemo(
     (): Draw => ({
-      rows, plot, narrow, solo, axes, peak, has, availability, hours, memTotal, swapTotal, diskTotal, stage,
+      rows, plot, narrow, solo, axes, peak, has, availability, hours, memTotal, swapTotal, diskTotal,
       time: timeAxis(window[0], window[1], hours, plot),
       dense: isDense(rows, window, plot),
       wide: widePlot === null
         ? null
         : { time: timeAxis(window[0], window[1], hours, widePlot), dense: isDense(rows, window, widePlot) },
     }),
-    [rows, window, plot, widePlot, narrow, solo, axes, peak, has, availability, hours, memTotal, swapTotal, diskTotal, stage],
+    [rows, window, plot, widePlot, narrow, solo, axes, peak, has, availability, hours, memTotal, swapTotal, diskTotal],
   )
-  const [cpu, memory, network, disk, counts] = useStages(draw, 5)
-
-  // A frame after the last stage's commit, by when it is on screen.
-  useEffect(() => {
-    if (counts !== draw || !onDrawn) return
-    const id = requestAnimationFrame(() => onDrawn(draw.stage))
-    return () => cancelAnimationFrame(id)
-  }, [counts, draw, onDrawn])
 
   return (
     <div className={RESOURCE_GRID}>
       {draw.availability && <UptimeStrip availability={draw.availability} hours={draw.hours} narrow={draw.narrow} />}
-      {cpu ? <CpuPanel d={cpu} /> : <PanelSkeleton />}
-      {memory ? <MemoryPanel d={memory} /> : <PanelSkeleton />}
-      {network ? <NetworkPanel d={network} /> : <PanelSkeleton />}
-      {disk ? <DiskPanel d={disk} /> : <PanelSkeleton />}
-      {/* Whether there is a fifth panel at all follows the answer it would
-          draw, so the grid does not change shape a stage early. */}
-      {(counts ?? draw).has.counts && (counts ? <CountsPanel d={counts} /> : <PanelSkeleton />)}
+      <CpuPanel d={draw} />
+      <MemoryPanel d={draw} />
+      <NetworkPanel d={draw} />
+      <DiskPanel d={draw} />
+      {draw.has.counts && <CountsPanel d={draw} />}
     </div>
   )
 })
