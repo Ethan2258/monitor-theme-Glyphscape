@@ -1,3 +1,4 @@
+import { countryName } from "@/lib/countries"
 import { cn } from "@/lib/utils"
 
 import CODES from "virtual:flag-codes"
@@ -8,16 +9,22 @@ import CODES from "virtual:flag-codes"
 // here, a difference invisible at 18 by 12 pixels.
 const HAVE = new Set(CODES.split(" "))
 
-/** A country's flag, or nothing for a code the set lacks; the caller decides what stands in. */
-export function Flag({ code, className }: { code: string; className?: string }) {
+/**
+ * A country's flag, or nothing for a code the set lacks; the caller decides
+ * what stands in. Named by the country, "日本" rather than "JP", for a screen
+ * reader and on hover; `named` where the name is written beside it already,
+ * which the flag then need not repeat.
+ */
+export function Flag({ code, className, named = false }: { code: string; className?: string; named?: boolean }) {
   const upper = code.toUpperCase()
   if (!HAVE.has(upper)) return null
   const src = `/flags/${upper}.svg`
+  const name = named ? undefined : countryName(upper)
   return (
     <img
       src={src}
-      alt={code}
-      data-tip={code}
+      alt={name ?? ""}
+      data-tip={name}
       // Size and corners as given, or a card's 18 by 12 (cn does not merge).
       className={cn("shrink-0 ring-1 ring-foreground/10", className ?? "h-3 w-4.5 rounded-[2px]")}
     />

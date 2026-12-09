@@ -1,5 +1,6 @@
 // The price figures: run with `npm test`, as format.test.ts is.
-import { convert, cycleMonths, monthly, remaining, sum } from "./cost.ts"
+import { convert, cycleMonths, monthly, remaining, sum, type Rates } from "./cost.ts"
+import { sameRates } from "./rates.ts"
 
 let failed = 0
 function eq(got: unknown, want: unknown, what: string) {
@@ -45,6 +46,15 @@ eq(convert(1, "CNY", { ...rates, cny: {} }), null, "没有美元汇率时什么�
 const items = [{ currency: "USD", amount: 10 }, { currency: "CNY", amount: 30 }, { currency: "GBP", amount: 2 }, { currency: "GBP", amount: 1 }]
 eq(sum(items, rates), { cny: 100, usd: 10 + 30 / 7, count: 2, missing: ["GBP"] }, "合计两种货币，换算不了的列出来")
 eq(sum([], rates), { cny: 0, usd: 0, count: 0, missing: [] }, "没有价格就没有合计")
+
+// The same day's rates read back keep the object in hand; a fuller set the
+// same day, or a changed value, replaces it.
+const day: Rates = { cny: { USD: 7.1, HKD: 0.91 }, date: "2026-12-09", live: true }
+eq(sameRates(day, { ...day, cny: { ...day.cny } }), true, "同一天同一组汇率")
+eq(sameRates(day, { ...day, cny: { ...day.cny, KRW: 0.005 } }), false, "同一天、币种更全")
+eq(sameRates(day, { ...day, cny: { USD: 7.2, HKD: 0.91 } }), false, "同一天、数值不同")
+eq(sameRates(day, { ...day, date: "2026-12-10" }), false, "换了一天")
+eq(sameRates(day, { ...day, live: false }), false, "实时与内置")
 
 if (failed) {
   console.error(`\n${failed} 项不通过`)

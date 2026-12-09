@@ -71,7 +71,7 @@ function valueAxis(axis: { domain: number[]; ticks: number[] }, format: (v: numb
 function useReadout(d: Draw, text: (r: Row) => string) {
   const [row, setRow] = useState<Row | null>(null)
   const clock = clockFor(d.hours)
-  return [row ? <ReadoutLine row={row} clock={clock} text={text} /> : null, setRow] as const
+  return [row ? <ReadoutLine row={row} clock={clock} text={text} /> : null, setRow, row && `${clock(row.ts)} ${text(row)}`] as const
 }
 
 // The resource panels' grid, so the placeholder can take its shape.
@@ -217,14 +217,14 @@ const UptimeStrip = memo(function UptimeStrip({ availability, hours, narrow }: {
  * get lost.
  */
 const CpuPanel = memo(function CpuPanel({ d }: { d: Draw }) {
-  const [readout, onActive] = useReadout(d, cpuText)
+  const [readout, onActive, said] = useReadout(d, cpuText)
   const value = useMemo(() => valueAxis(d.axes.cpu, percentTick, d.narrow), [d.axes.cpu, d.narrow])
   const series = useMemo((): Series[] => [
     band("cpu_band", "var(--color-ink)"),
     { kind: "line", key: "cpu", stroke: "var(--color-ink)", solo: d.solo.has("cpu") },
   ], [d.solo])
   return (
-    <Panel title={d.peak.cpu === null ? "CPU" : `CPU · 峰值 ${pct(d.peak.cpu.toFixed(1))}`} readout={readout}>
+    <Panel title={d.peak.cpu === null ? "CPU" : `CPU · 峰值 ${pct(d.peak.cpu.toFixed(1))}`} readout={readout} announce said={said}>
       <Plot rows={d.rows} time={d.time} value={value} series={series} sync={syncOf(d.narrow)} focusable onActive={onActive} label="CPU 使用率，左右方向键查看各时段" />
     </Panel>
   )

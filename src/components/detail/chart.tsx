@@ -1,4 +1,4 @@
-import { useSyncExternalStore, type ReactNode } from "react"
+import { useState, useSyncExternalStore, type ReactNode } from "react"
 
 import { tickClock, timeTicks } from "@/lib/format"
 import { MARGIN, type Row, type TimeAxis } from "./Plot"
@@ -215,8 +215,21 @@ export function Swatch({ color, dash }: { color: string; dash?: string }) {
  *
  * The row is also where `readout`, the hovered or touched minute's line
  * (`ReadoutLine`), is drawn, over the title, while the pointer is on the plot.
+ * `announce` is for the one panel that takes keyboard focus (the CPU's): its
+ * arrow keys move the cursor, and `said`, the same minute as words, is read out
+ * by a screen reader from a hidden live region. Only while its plot holds
+ * keyboard focus: the panels beside it share the cursor, and a mouse over any
+ * of them would otherwise have it talking.
  */
-export function Panel({ title, keys, readout, children }: { title: string; keys?: Key[]; readout?: ReactNode; children: ReactNode }) {
+export function Panel({ title, keys, readout, announce = false, said, children }: {
+  title: string
+  keys?: Key[]
+  readout?: ReactNode
+  announce?: boolean
+  said?: string | null
+  children: ReactNode
+}) {
+  const [keyed, setKeyed] = useState(false)
   return (
     <div className="min-w-0">
       <div className="relative mb-2 flex h-5 items-center justify-between gap-3">
@@ -233,7 +246,18 @@ export function Panel({ title, keys, readout, children }: { title: string; keys?
         )}
         {readout}
       </div>
-      <div className="h-40 w-full text-muted-foreground">{children}</div>
+      <div
+        className="h-40 w-full text-muted-foreground"
+        onFocus={announce ? (e) => setKeyed(e.target.matches(":focus-visible")) : undefined}
+        onBlur={announce ? () => setKeyed(false) : undefined}
+      >
+        {children}
+      </div>
+      {announce && (
+        <span className="sr-only" aria-live="polite" aria-atomic="true">
+          {keyed ? said : ""}
+        </span>
+      )}
     </div>
   )
 }
@@ -261,4 +285,4 @@ export function Placeholder({ className, tone = "muted", children }: {
 }
 
 /** The focus ring every control on the page draws, after the theme's own buttons. */
-export const RING = "outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+export const RING = "outline-none focus-visible:ring-[3px] focus-visible:ring-focus"

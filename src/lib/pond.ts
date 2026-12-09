@@ -38,9 +38,18 @@ export const sceneDpr = () => (COARSE.matches ? 1 : 2)
  * so a scroll of the page never moves the text against them and needs no
  * measuring; before, the pond re-measured on every frame of a scroll and the
  * realm forced a layout every second. Returns what stops it.
+ *
+ * A figure rolling to its new value (`data-roll`, Hero.tsx) rewrites its text
+ * on every frame for half a second after each push, which made a measure --
+ * every text box over the water, read back from layout -- of a quarter of all
+ * frames on the list page. Its changes are measured once it has settled
+ * instead: its digits are of one width, so the box it takes hardly moves while
+ * it rolls, and the push's other changes still measure at once.
  */
+const SETTLE_MS = 150
 export function followLayout(host: Element, measure: () => void): () => void {
   let frame = 0
+  let settle: ReturnType<typeof setTimeout> | undefined
   const soon = () => {
     if (!frame) frame = requestAnimationFrame(() => {
       frame = 0
@@ -49,7 +58,14 @@ export function followLayout(host: Element, measure: () => void): () => void {
   }
   const sized = new ResizeObserver(soon)
   sized.observe(host)
-  const changed = new MutationObserver(soon)
+  const changed = new MutationObserver((records) => {
+    for (const { target } of records) {
+      const el = target instanceof Element ? target : target.parentElement
+      if (!el?.closest("[data-roll]")) return soon()
+    }
+    clearTimeout(settle)
+    settle = setTimeout(soon, SETTLE_MS)
+  })
   changed.observe(host, { childList: true, subtree: true, characterData: true })
   // Capture: a scroll event does not bubble, but an ancestor still sees it on the way down.
   host.addEventListener("scroll", soon, { capture: true, passive: true })
@@ -59,6 +75,7 @@ export function followLayout(host: Element, measure: () => void): () => void {
     changed.disconnect()
     host.removeEventListener("scroll", soon, { capture: true })
     document.fonts?.removeEventListener("loadingdone", soon)
+    clearTimeout(settle)
     if (frame) cancelAnimationFrame(frame)
   }
 }

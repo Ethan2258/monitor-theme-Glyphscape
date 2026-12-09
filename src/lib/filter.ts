@@ -1,7 +1,28 @@
 import type { Node } from "./api.ts"
 import { countryName } from "./countries.ts"
-import { monthly } from "./cost.ts"
+import { convert, monthly, type Rates } from "./cost.ts"
 import { daysUntil, percent } from "./format.ts"
+
+/**
+ * This period's usage as the plan meters it. The hub computes it; the switch
+ * below serves only a hub from before `month_used`. One function for the card,
+ * the node page, the table, the traffic order and the traffic warning, so a
+ * node never reads 50 % on its card while the warning counts it at 90 %.
+ */
+export function monthUsage(node: Pick<Node, "month_used" | "month_rx" | "month_tx" | "traffic_mode">): number {
+  if (typeof node.month_used === "number") return node.month_used
+  const { month_rx: rx, month_tx: tx } = node
+  switch (node.traffic_mode) {
+    case "up":
+      return tx
+    case "down":
+      return rx
+    case "max":
+      return Math.max(rx, tx)
+    default:
+      return rx + tx
+  }
+}
 
 /** The orders the list can be put in. `default` is the operator's own. */
 export const SORTS = [
@@ -24,12 +45,12 @@ export const isSortKey = (v: unknown): v is SortKey => SORTS.some(([key]) => key
 // What a node is ranked by under each order, or null where it has nothing to be
 // ranked by -- no live metrics, no expiry date, no price -- which puts it after
 // every node that has. The largest first, except the date nearest first.
-const RANK: Record<Exclude<SortKey, "default" | "name" | "ping">, (n: Node) => number | null> = {
+const RANK: Record<Exclude<SortKey, "default" | "name" | "ping" | "price">, (n: Node) => number | null> = {
   cpu: (n) => n.metrics?.cpu ?? null,
   mem: (n) => (n.metrics ? percent(n.metrics.mem_used, n.metrics.mem_total) : null),
   disk: (n) => (n.metrics ? percent(n.metrics.disk_used, n.metrics.disk_total) : null),
   traffic: (n) => {
-    const used = typeof n.month_used === "number" ? n.month_used : n.month_rx + n.month_tx
+    const used = monthUsage(n)
     // Against the quota where there is one; a plan without one ranks by what it
     // has moved, after every plan that has.
     return n.traffic_limit > 0 ? 1e6 + percent(used, n.traffic_limit) : used / 2 ** 50
@@ -39,7 +60,18 @@ const RANK: Record<Exclude<SortKey, "default" | "name" | "ping">, (n: Node) => n
     const days = n.expires_in !== undefined ? n.expires_in : daysUntil(n.expires_at)
     return days === null ? null : -days
   },
-  price: (n) => monthly(n),
+}
+
+/**
+ * A month of the node's plan, in yuan: amounts in different currencies are
+ * compared once converted, or ₩2,500 would rank above $25. Without a rate for
+ * its currency a price cannot be placed among the others and ranks with the
+ * unpriced, after them. Without `rates` at all, the amounts as written.
+ */
+function priceRank(n: Node, rates?: Rates): number | null {
+  const amount = monthly(n)
+  if (amount === null || !rates) return amount
+  return convert(amount, n.currency, rates)?.cny ?? null
 }
 
 const collator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" })
@@ -47,7 +79,7 @@ const collator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base"
 /** The operator's order: `sort`, then the order the nodes were added in. */
 const byDefault = (a: Node, b: Node) => a.sort - b.sort || a.id - b.id
 
-export function sortNodes(nodes: Node[], key: SortKey, ping?: ReadonlyMap<number, number | null>): Node[] {
+export function sortNodes(nodes: Node[], key: SortKey, ping?: ReadonlyMap<number, number | null>, rates?: Rates): Node[] {
   if (key === "default") return [...nodes].sort(byDefault)
   if (key === "name") return [...nodes].sort((a, b) => collator.compare(a.name, b.name) || byDefault(a, b))
   const rank =
@@ -57,7 +89,9 @@ export function sortNodes(nodes: Node[], key: SortKey, ping?: ReadonlyMap<number
           if (ms === undefined || ms === null) return null
           return Number.isFinite(ms) ? -ms : -1e9
         }
-      : RANK[key]
+      : key === "price"
+        ? (n: Node) => priceRank(n, rates)
+        : RANK[key]
   // Ranked once a node rather than once a comparison.
   return nodes
     .map((node) => ({ node, value: rank(node) }))
@@ -117,11 +151,8 @@ export function hasStatus(n: Node, status: Status): boolean {
   switch (status) {
     case "offline":
       return !n.online && (n.cpu_cores > 0 || n.mem_total > 0)
-    case "traffic": {
-      if (!(n.traffic_limit > 0)) return false
-      const used = typeof n.month_used === "number" ? n.month_used : n.month_rx + n.month_tx
-      return percent(used, n.traffic_limit) >= TRAFFIC_WARN
-    }
+    case "traffic":
+      return n.traffic_limit > 0 && percent(monthUsage(n), n.traffic_limit) >= TRAFFIC_WARN
     case "expiring": {
       const days = n.expires_in !== undefined ? n.expires_in : daysUntil(n.expires_at)
       return days !== null && days <= EXPIRY_WARN
@@ -136,7 +167,7 @@ export function hasStatus(n: Node, status: Status): boolean {
  * has since emptied -- renamed, the node moved -- falls back to all of them
  * rather than to an empty page; the caller writes the corrected filters back.
  */
-export function narrow(nodes: Node[], filters: Filters, ping?: ReadonlyMap<number, number | null>) {
+export function narrow(nodes: Node[], filters: Filters, ping?: ReadonlyMap<number, number | null>, rates?: Rates) {
   const groups = [...new Set(nodes.map((n) => n.group ?? "").filter(Boolean))]
   const ungrouped = nodes.filter((n) => !n.group).length
   const group =
@@ -149,7 +180,7 @@ export function narrow(nodes: Node[], filters: Filters, ping?: ReadonlyMap<numbe
   const inRegion = region === null ? inGroup : inGroup.filter((n) => inCountry(n, region))
   const status = filters.status
   const inStatus = status === null ? inRegion : inRegion.filter((n) => hasStatus(n, status))
-  const shown = sortNodes(searchNodes(inStatus, filters.query), filters.sort, ping)
+  const shown = sortNodes(searchNodes(inStatus, filters.query), filters.sort, ping, rates)
   // How many of the nodes the group and country leave are in each state, for the chips.
   const counts = Object.fromEntries(STATUSES.map(([key]) => [key, inRegion.filter((n) => hasStatus(n, key)).length])) as Record<Status, number>
   return { groups, ungrouped, group, region, inGroup, shown, counts }

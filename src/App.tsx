@@ -14,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { openAdmin, preloadAdmin, readMeSnapshot, recordMeSnapshot } from "@/lib/admin"
 import { api, useNodes } from "@/lib/api"
 import { cachedConfig, DEFAULTS, loadConfig, type Config } from "@/lib/config"
-import { isSortKey, narrow, NO_FILTERS, type Filters } from "@/lib/filter"
+import { isSortKey, narrow, NO_FILTERS, searchNodes, type Filters } from "@/lib/filter"
 import { applyPalette, applyScene, canCrossFade, transitionPalette, transitionScene } from "@/lib/palette"
 import { loadPondEngine, preloadPond, syncPond } from "@/lib/pond"
 import { loadRealmEngine, preloadRealm, syncRealm } from "@/lib/realm"
@@ -103,7 +103,7 @@ function revealCharts(smooth: boolean) {
   const area = document.getElementById("node-charts")
   if (!area) return false
   const top = area.getBoundingClientRect().top
-  if (top > innerHeight * 0.45) area.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "instant" })
+  if (top > innerHeight * 0.45) area.scrollIntoView({ block: "start", behavior: smooth && !MOTION.matches ? "smooth" : "instant" })
   return true
 }
 function revealChartsSoon() {
@@ -112,6 +112,21 @@ function revealChartsSoon() {
     if (!revealCharts(true) && performance.now() < until) requestAnimationFrame(look)
   }
   requestAnimationFrame(look)
+}
+
+// Each visit to the list in the history is told apart by a key in its entry's
+// state, and the scroll it was left at is kept under that key: back or forward
+// to a list then returns to where that visit was left, even one left by back
+// or forward, whose entry can no longer be written to by then. A list left by a
+// click also writes its scroll into its own entry, which outlasts a reload.
+type EntryState = { k?: string; scroll?: number } | null
+const newKey = () => Math.random().toString(36).slice(2, 10)
+function entryKey() {
+  const state = history.state as EntryState
+  if (state?.k) return state.k
+  const k = newKey()
+  history.replaceState({ ...state, k }, "")
+  return k
 }
 
 function useNodeRoute() {
@@ -127,14 +142,34 @@ function useNodeRoute() {
   // was, so that coming back returns to the same card, focus and all.
   const listScroll = useRef(0)
   const opened = useRef<number | null>(null)
+  const scrolls = useRef(new Map<string, number>())
+  const entry = useRef("")
+  const leaveList = (scroll: number) => {
+    scrolls.current.set(entry.current, scroll)
+    listScroll.current = scroll
+  }
   // Where to scroll and what to focus once the new page is on screen: applied
   // in the commit that shows it, so neither page is ever seen at the other's
   // scroll position.
   const arrive = useRef<{ top: number; focus: number | null | "title"; charts?: boolean } | null>(null)
   useEffect(() => {
+    // Back and forward land as a click would: on the list where it was left,
+    // focus back on the card that was opened; on a node, at the top, focus on
+    // its name. Without this, focus fell to the body with the page it was on.
+    // Back on the list, focus goes to the card of the node just left.
+    entry.current = entryKey()
     const sync = () => {
+      const from = current.current.id
       const next = read(true)
       current.current = next
+      // Still the list's scroll: the browser restores the next entry's only
+      // once this handler has run.
+      if (from === null && next.id !== null) leaveList(scrollY)
+      entry.current = entryKey()
+      if (next.id === from) return setRoute(next)
+      const back = next.id === null
+      const top = back ? (scrolls.current.get(entry.current) ?? (history.state as EntryState)?.scroll ?? 0) : 0
+      arrive.current = { top, focus: back ? from : "title", charts: next.tab === "latency" }
       swapPage(() => setRoute(next))
     }
     addEventListener("popstate", sync)
@@ -162,7 +197,7 @@ function useNodeRoute() {
           const r = target.getBoundingClientRect()
           if (r.bottom < 0 || r.top > innerHeight) target.scrollIntoView({ block: "center", behavior: "instant" })
         }
-        if (target.tagName === "H1" && !target.hasAttribute("tabindex")) target.tabIndex = -1
+        if (target.tagName === "H1" && !target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1")
         target.focus({ preventScroll: true })
       }
     }
@@ -180,12 +215,32 @@ function useNodeRoute() {
   // Stable, so the list and its cards can skip re-rendering.
   const go = useCallback((next: number | null, tab: DetailTab = "resources") => {
     const from = current.current.id
+    // Already on that page -- the site name clicked on the list: no page
+    // change. A view transition started for it would wait on a route commit
+    // that never comes, holding a frozen picture of the page for its
+    // one-second fallback. To the top instead, or to the other tab in place.
+    if (next === from) {
+      if (next === null || tab === current.current.tab) {
+        scrollTo({ top: 0, behavior: MOTION.matches ? "instant" : "smooth" })
+        return
+      }
+      history.replaceState({}, "", tab === "latency" ? `/node/${next}?tab=latency` : `/node/${next}`)
+      const target = { id: next, tab, navigated: current.current.navigated }
+      current.current = target
+      setRoute(target)
+      if (tab === "latency") revealChartsSoon()
+      return
+    }
     const path = next === null ? "/" : tab === "latency" ? `/node/${next}?tab=latency` : `/node/${next}`
     if (next !== null && from === null) {
-      listScroll.current = scrollY
+      leaveList(scrollY)
       opened.current = next
+      history.replaceState({ ...(history.state as EntryState), scroll: scrollY }, "")
     }
-    if (location.pathname + location.search !== path) history.pushState({}, "", path)
+    if (location.pathname + location.search !== path) {
+      entry.current = newKey()
+      history.pushState({ k: entry.current }, "", path)
+    }
     const back = next === null && from !== null
     arrive.current = {
       top: back ? listScroll.current : 0,
@@ -455,18 +510,21 @@ export default function App() {
   const pingIds = useMemo(() => sorted.filter((n) => n.cpu_cores > 0 || n.mem_total > 0).map((n) => n.id), [sorted])
   const pingRanks = usePingRanks(pingIds, effectiveSort === "ping" && open === null, ping)
   // The search box answers each key at once; the list it narrows follows a beat
-  // behind when there is a lot to redraw.
+  // behind when there is a lot to redraw. Nothing below is keyed on the typed
+  // text itself, only on its deferred copy, so the render a key press makes at
+  // once narrows nothing and leaves the overview, the globe and the chips alone.
   const query = useDeferredValue(filters.query)
-  const view = useMemo(
-    () => narrow(sorted, { ...filters, sort: effectiveSort, query }, pingRanks),
-    [sorted, filters, effectiveSort, query, pingRanks],
+  const { group, region, status } = filters
+  // What the group, the country and the status leave, in order. The overview sums
+  // these, not what the search box has found: typing a name does not empty the
+  // figures.
+  const scoped = useMemo(
+    () => narrow(sorted, { group, region, status, sort: effectiveSort, query: "" }, pingRanks, rates),
+    [sorted, group, region, status, effectiveSort, pingRanks, rates],
   )
-  // The overview sums what the group, the country and the status leave, not
-  // what the search box has found: typing a name does not empty the figures.
-  const overview = useMemo(
-    () => (query ? narrow(sorted, { ...filters, sort: effectiveSort, query: "" }, pingRanks).shown : view.shown),
-    [sorted, filters, effectiveSort, query, pingRanks, view.shown],
-  )
+  const searched = useMemo(() => searchNodes(scoped.shown, query), [scoped.shown, query])
+  const view = useMemo(() => ({ ...scoped, shown: searched }), [scoped, searched])
+  const overview = scoped.shown
   const pickRegion = useCallback((region: string | null) => setFilters((f) => ({ ...f, region })), [])
   // A tab or a country that has emptied is let go of, so a later one of the
   // same name does not take the page over.
@@ -512,7 +570,7 @@ export default function App() {
             list?.focus({ preventScroll: true })
             list?.scrollIntoView({ block: "start" })
           }}
-          className="sr-only rounded-full border bg-popover px-4 py-2 text-sm shadow-sm outline-none focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="sr-only rounded-full border bg-popover px-4 py-2 text-sm shadow-sm outline-none focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus-visible:ring-[3px] focus-visible:ring-focus"
         >
           跳到节点列表
         </a>
@@ -584,8 +642,11 @@ export default function App() {
 
       {/* `nodes`: where the skip link lands; focusable by script only. */}
       <main ref={listRef} id="nodes" tabIndex={-1} className="mx-auto w-full max-w-[1320px] flex-1 scroll-mt-4 px-4 pb-10 outline-none sm:px-6">
+        {/* The list page's title, for a screen reader's outline; a node page
+            has the node's name (NodeHead). */}
+        {open === null && <h1 className="sr-only">{me.site_name || "Monitor"} · 节点列表</h1>}
         <div key={open === null ? "list" : "detail"} className={cn("space-y-5", navigated && "route-main-enter")}>
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 
         {open !== null ? (
           !nodes ? (

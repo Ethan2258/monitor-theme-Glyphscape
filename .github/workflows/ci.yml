@@ -40,3 +40,6 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+      # The checks a hub makes on install, which release.yml otherwise first runs
+      # after the tag is pushed -- and a v* tag can be neither moved nor deleted.
+      - run: node scripts/pack.mjs

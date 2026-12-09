@@ -1,5 +1,5 @@
-// The latency strip's colour and depth (latency.ts). Run with `npm test`.
-import { blockTier } from "./latency.ts"
+// The latency strip's colour and depth, and which probes it shows (latency.ts). Run with `npm test`.
+import { blockTier, pickProbes } from "./latency.ts"
 
 let failed = 0
 function eq(got: unknown, want: unknown, what: string) {
@@ -29,6 +29,17 @@ eq(blockTier(260, 255), { tone: "hot", depth: 0 }, "常态就在 250 ms 以上")
 eq(blockTier(null, 105), { tone: "timeout", depth: 2 }, "超时")
 eq(blockTier(undefined, 105), { tone: "none", depth: 0 }, "无数据")
 eq(blockTier(120, null), { tone: "warn", depth: 0 }, "没有常态可比")
+
+// Probes by name: the exact name before one that merely contains it, each probe once.
+const probes = { 1: "上海电信", 2: "电信", 3: "北京联通", 4: "广州移动" }
+eq(pickProbes(probes, "电信"), [[2, "电信"]], "同名优先于包含")
+eq(pickProbes(probes, "上海电信, 电信"), [[1, "上海电信"], [2, "电信"]], "两个名字各取各的")
+eq(pickProbes(probes, "电信，电信"), [[2, "电信"]], "重复的名字只显示一次")
+eq(pickProbes(probes, "联通,不存在"), [[3, "北京联通"]], "找不到的名字略过")
+// No list: one of each carrier, in carrier order, never the same probe twice.
+eq(pickProbes({ 5: "CMCC", 6: "CT", 7: "CU" }, ""), [[6, "CT"], [7, "CU"], [5, "CMCC"]], "三网按电信、联通、移动排")
+eq(pickProbes({ 1: "电信移动", 2: "移动" }, ""), [[1, "电信移动"], [2, "移动"]], "一个探测点只占一个运营商")
+eq(pickProbes({ 1: "a", 2: "b", 3: "c", 4: "d" }, ""), [[1, "a"], [2, "b"], [3, "c"]], "没有三网时取前三个")
 
 if (failed) {
   console.error(`

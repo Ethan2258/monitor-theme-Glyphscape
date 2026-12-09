@@ -1,7 +1,8 @@
 /// <reference types="node" />
 import assert from "node:assert/strict"
 import type { Node } from "./api.ts"
-import { isSortKey, sortNodes } from "./filter.ts"
+import type { Rates } from "./cost.ts"
+import { hasStatus, isSortKey, monthUsage, sortNodes } from "./filter.ts"
 
 const make = (id: number, sort = id): Node => ({ id, sort, name: `n${id}` } as Node)
 
@@ -21,4 +22,29 @@ assert.deepEqual(
   sortNodes(nodes, "ping", ranks).map((n) => n.id),
   [3, 4, 1, 2, 5],
 )
+
+// Price order: a month of each plan in yuan, not the amounts as written. ₩150,000
+// for five years is ¥12.5 a month and ranks below $4.17 (¥29.6); a currency
+// without a rate ranks with the unpriced, after every price that converts.
+const rates: Rates = { cny: { USD: 7.1, KRW: 0.005, HKD: 0.91 }, date: "2026-12-09", live: false }
+const priced = (id: number, price: number, currency: string, billing_cycle: string): Node =>
+  ({ ...make(id), price, currency, billing_cycle } as Node)
+const plans = [
+  priced(1, 150000, "KRW", "60m"),
+  priced(2, 50, "HKD", "monthly"),
+  priced(3, 30, "CNY", "monthly"),
+  priced(4, 49.99, "USD", "yearly"),
+  priced(5, 10, "XYZ", "monthly"),
+  priced(6, 0, "USD", "monthly"),
+]
+assert.deepEqual(sortNodes(plans, "price", undefined, rates).map((n) => n.id), [2, 3, 4, 1, 5, 6])
+
+// The traffic warning counts what the plan meters, as the card shows it: a
+// download-metered plan at 50 % of its quota is not warned about for its uploads.
+const metered = { ...make(7), traffic_limit: 100, traffic_mode: "down", month_rx: 50, month_tx: 40 } as Node
+assert.equal(monthUsage(metered), 50)
+assert.equal(hasStatus(metered, "traffic"), false)
+assert.equal(hasStatus({ ...metered, month_rx: 85 }, "traffic"), true)
+assert.equal(monthUsage({ ...metered, traffic_mode: "max", month_tx: 90 }), 90)
+assert.equal(monthUsage({ ...metered, month_used: 12 }), 12)
 console.log("filter 校验通过")

@@ -14,3 +14,4 @@
 - 暴露 `resize()` 并在每次 `resize()` 后立刻 `drawScene(time)`、同步刷新 `inView`：路由切换或高度变化时不再先拉伸 80 ms、清空变白再重绘。
 - 仅高度变化时下一帧立即重排，仅宽度变化时保留 80 ms 防抖。
 - 缓存最近 2 个尺寸的静态地形/天空/暗角层（首页与详情页），往返切换无需反复重建。
+- 画布离开视口时停掉 `requestAnimationFrame` 循环，回到视口（IntersectionObserver 或 `resize()` 判定）再启动；原来离屏时仍按屏幕刷新率空转。

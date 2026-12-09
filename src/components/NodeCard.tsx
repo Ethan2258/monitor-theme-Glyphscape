@@ -10,7 +10,7 @@ import { Card } from "@/components/ui/card"
 import { Flag, hasFlag } from "@/components/Flag"
 import { CardPing, type OpenNode } from "@/components/CardPing"
 import { Meter } from "@/components/Meter"
-import { TRAFFIC_WARN } from "@/lib/filter"
+import { monthUsage, TRAFFIC_WARN } from "@/lib/filter"
 import type { Node } from "@/lib/api"
 import { convert, remaining, type Rates } from "@/lib/cost"
 import { bytes, cycle, daysUntil, FOREVER, money, osName, pair, percent, rate, sinceSeen, uptime } from "@/lib/format"
@@ -25,25 +25,6 @@ const DISTROS: [string, SimpleIcon][] = [
   ["centos", siCentos], ["rocky", siRockylinux], ["almalinux", siAlmalinux], ["red hat", siRedhat],
   ["fedora", siFedora], ["arch", siArchlinux], ["opensuse", siOpensuse],
 ]
-
-/**
- * This period's usage as the plan meters it. The hub computes it; the switch
- * below serves only a hub from before `month_used`.
- */
-export function monthUsage(node: Node): number {
-  if (typeof node.month_used === "number") return node.month_used
-  const { month_rx: rx, month_tx: tx } = node
-  switch (node.traffic_mode) {
-    case "up":
-      return tx
-    case "down":
-      return rx
-    case "max":
-      return Math.max(rx, tx)
-    default:
-      return rx + tx
-  }
-}
 
 // A node that has reported once has told the hub its shape -- cores, memory,
 // disk -- and the hub retains its traffic totals whether connected or not. A node
@@ -305,7 +286,7 @@ export const NodeCard = memo(function NodeCard({ node, price, remarks, rates, pr
       // Focus is a ring rather than the 1px outline every element gets, which
       // was lost against the card's own border.
       className={cn(
-        "@container min-w-0 cursor-pointer flex-col p-4 transition-colors outline-none hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        "@container min-w-0 cursor-pointer flex-col p-4 transition-colors outline-none hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-focus",
         "[content-visibility:auto] [contain-intrinsic-block-size:auto_380px]",
         // Gone quiet: a red edge and a faint red wash, so it is found at a glance
         // in a grid of live ones.

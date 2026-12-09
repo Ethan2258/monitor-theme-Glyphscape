@@ -1212,6 +1212,11 @@ export function mount(canvas, opts = {}) {
   // the window resizing, or the page around an embedded canvas reflowing.
   // Out of sight -- scrolled away, or display:none -- it neither steps nor draws.
   let inView = true;
+  // [patch] The frame loop's handle, declared here so `resize` and the visibility observer can
+  // restart it (`wake`); `loopReady` once it has first been started, `stopped` once destroyed.
+  let raf = 0;
+  let loopReady = false;
+  let stopped = false;
   let sized = "";
   let resizeTimer = 0;
   let resizeFrame = 0;
@@ -1225,6 +1230,7 @@ export function mount(canvas, opts = {}) {
     // before IntersectionObserver delivers asynchronously.
     const box = canvas.getBoundingClientRect();
     inView = box.bottom > 0 && box.top < innerHeight && box.width > 0 && box.height > 0;
+    if (inView) wake();
     if (w < 1 || h < 1 || `${w}x${h}@${r}` === sized) return;
     sized = `${w}x${h}@${r}`;
     lastWidth = w;
@@ -1251,7 +1257,7 @@ export function mount(canvas, opts = {}) {
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { sizeCaches.clear(); caches = {}; prewarm(); });
 
   const sight = typeof IntersectionObserver === "function"
-    ? new IntersectionObserver(([e]) => { inView = e.isIntersecting; if (inView) measure(); })
+    ? new IntersectionObserver(([e]) => { inView = e.isIntersecting; if (inView) { measure(); wake(); } })
     : null;
   if (sight) sight.observe(canvas);
 
@@ -1314,15 +1320,22 @@ export function mount(canvas, opts = {}) {
   // opts.fps caps the frames drawn a second: one that comes too soon after the last drawn is
   // skipped, its time carried into the next step. 2 ms of slack keeps a 60 Hz display at an even 30.
   let drawnAt = 0;
-  let raf = 0;
   function tick(now) {
+    // [patch] Out of sight the loop stops, rather than waking at the display's rate to do nothing;
+    // `wake` starts it again once the canvas is back in view.
+    if (!inView) { raf = 0; return; }
     raf = requestAnimationFrame(tick);
-    if (!inView) { lastNow = now; return; } // and no catching up on return
     if (opts.fps > 0 && now - drawnAt < 1000 / opts.fps - 2) return;
     drawnAt = now;
     frame(now);
   }
+  function wake() {
+    if (!loopReady || stopped || raf || !inView) return;
+    lastNow = performance.now(); // and no catching up on return
+    raf = requestAnimationFrame(tick);
+  }
   raf = requestAnimationFrame(tick);
+  loopReady = true;
 
   return {
     /** Testing: run the live simulation for `sec` seconds at once (also when the tab is hidden). */
@@ -1340,6 +1353,7 @@ export function mount(canvas, opts = {}) {
     warm(light) { if (dens && !embed) cache(THEMES[light ? "light" : "dark"]); },
     /** Stop for good: the loop, the observers and every listener. */
     destroy() {
+      stopped = true;
       cancelAnimationFrame(raf);
       clearTimeout(resizeTimer);
       cancelAnimationFrame(resizeFrame);

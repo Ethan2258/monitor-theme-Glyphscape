@@ -1,7 +1,8 @@
 import { memo } from "react"
 
 import { PingCell, type OpenNode } from "@/components/CardPing"
-import { Country, daysLeft, deployed, monthUsage } from "@/components/NodeCard"
+import { Country, daysLeft, deployed } from "@/components/NodeCard"
+import { monthUsage } from "@/lib/filter"
 import { Card } from "@/components/ui/card"
 import type { Node } from "@/lib/api"
 import { convert, remaining, type Rates } from "@/lib/cost"
@@ -105,7 +106,7 @@ const Row = memo(function Row({ n, price, ping, rates, primary, onOpen }: {
       // was too faint to follow from row to row.
       className={cn(
         columns,
-        "cursor-pointer border-b px-5 py-3 transition-colors last:border-b-0 hover:bg-secondary/50 focus-visible:bg-secondary/50 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset",
+        "cursor-pointer border-b px-5 py-3 transition-colors last:border-b-0 hover:bg-secondary/50 focus-visible:bg-secondary/50 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-focus focus-visible:ring-inset",
         "[content-visibility:auto] [contain-intrinsic-block-size:auto_70px]",
         !n.online && "text-muted-foreground",
       )}

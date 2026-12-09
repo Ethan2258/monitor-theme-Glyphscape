@@ -111,8 +111,10 @@
   --accent-foreground: #151918;
   --border: rgb(16 20 19 / 16%);
   --ring: #6c7570;
-  --hot: #962f2f;
-  --destructive: #962f2f;
+  /* Darker than the #962f2f it was, which gave 4.1:1 on the grey sky (the
+     overview's offline count, the live-data notice); 4.9:1. */
+  --hot: #852626;
+  --destructive: #852626;
   /* Darker than the #6e5210 it was, which gave 3.9:1 on the grey sky; 4.8:1. */
   --warn: #5e450c;
   --online: #2f6a4c;
@@ -186,6 +188,10 @@
   --color-destructive: var(--destructive);
   --color-border: var(--border);
   --color-ring: var(--ring);
+  /* Keyboard focus: the ink at 60 %, at least 3.7:1 against every surface of
+     all four palettes, where the ring at half strength was 1.6:1 (WCAG 1.4.11
+     asks 3:1). Only focus takes it; hover borders keep the softer ring. */
+  --color-focus: color-mix(in srgb, var(--foreground) 60%, transparent);
   --color-hot: var(--hot);
   --color-warn: var(--warn);
   --color-online: var(--online);
@@ -202,7 +208,7 @@
 }
 
 @layer base {
-  * { @apply border-border outline-ring/50; }
+  * { @apply border-border outline-focus; }
   /* Reserve the scrollbar's width on every page: without it, leaving a route
      whose content exceeds the fold widens the page. */
   html { scrollbar-gutter: stable; }
@@ -226,7 +232,7 @@
   outline: none;
 }
 .plot:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--ring) 50%, transparent);
+  outline: 2px solid color-mix(in srgb, var(--foreground) 60%, transparent);
   outline-offset: 2px;
   border-radius: 4px;
 }

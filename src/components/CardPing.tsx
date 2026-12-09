@@ -1,7 +1,7 @@
 import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 
 import { history } from "@/lib/api"
-import { blockTier, MID_MS, SLOW_MS } from "@/lib/latency"
+import { blockTier, MID_MS, pickProbes, SLOW_MS } from "@/lib/latency"
 import { cn } from "@/lib/utils"
 
 /**
@@ -158,20 +158,6 @@ const median = (xs: number[]) => {
   return s.length % 2 ? s[s.length >> 1] : (s[(s.length >> 1) - 1] + s[s.length >> 1]) / 2
 }
 
-// The three carriers, under the names a hub's probes usually carry.
-const CARRIERS = [/电信|telecom|\bct\b|chinanet/i, /联通|unicom|\bcu\b/i, /移动|mobile|\bcm\b|cmcc/i]
-
-/** The probes to show: the operator's list by name, else the three carriers, else the first three. */
-export function pickProbes(probes: Record<string, string>, wanted: string): [number, string][] {
-  const all = Object.entries(probes).map(([id, name]) => [Number(id), name] as [number, string]).sort((a, b) => a[0] - b[0])
-  const names = wanted.split(/[,，\n]/).map((s) => s.trim()).filter(Boolean)
-  if (names.length) {
-    return names.flatMap((n) => all.filter(([, name]) => name === n || name.includes(n)).slice(0, 1))
-  }
-  const carriers = CARRIERS.flatMap((re) => all.filter(([, name]) => re.test(name)).slice(0, 1))
-  return (carriers.length ? carriers : all).slice(0, 3)
-}
-
 /** The chosen probes' lines over `hours`, ending now, in SLOTS blocks. */
 export function probeLines(data: PingData | null | undefined, wanted: string, hours: number): ProbeLine[] {
   if (!data?.probes || !data.ping) return []
@@ -312,7 +298,7 @@ export const CardPing = memo(function CardPing({ id, onOpen }: { id: number; onO
         } : undefined}
         className={cn(
           "space-y-1.5 rounded-md pt-1",
-          clickable && "group/ping -mx-1.5 -mb-1 cursor-pointer px-1.5 pb-1 transition-colors outline-none hover:bg-secondary/50 focus-visible:ring-[3px] focus-visible:ring-ring/50",
+          clickable && "group/ping -mx-1.5 -mb-1 cursor-pointer px-1.5 pb-1 transition-colors outline-none hover:bg-secondary/50 focus-visible:ring-[3px] focus-visible:ring-focus",
         )}
       >
         {lines.length
@@ -366,7 +352,7 @@ export const PingCell = memo(function PingCell({ id, onOpen }: { id: number; onO
       } : undefined}
       className={cn(
         "tnum min-w-0 text-xs",
-        clickable && "group/ping -mx-1.5 cursor-pointer rounded-md px-1.5 py-1 transition-colors outline-none hover:bg-secondary focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        clickable && "group/ping -mx-1.5 cursor-pointer rounded-md px-1.5 py-1 transition-colors outline-none hover:bg-secondary focus-visible:ring-[3px] focus-visible:ring-focus",
       )}
     >
       {!show ? null : lines.length ? (
@@ -407,7 +393,7 @@ export function PingSummaryLines({ lines, onClick }: { lines: ProbeLine[]; onCli
       type="button"
       onClick={onClick}
       data-tip="查看网络延迟图表"
-      className="cursor-pointer rounded-sm text-right outline-none hover:underline hover:decoration-border hover:underline-offset-4 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      className="cursor-pointer rounded-sm text-right outline-none hover:underline hover:decoration-border hover:underline-offset-4 focus-visible:ring-[3px] focus-visible:ring-focus"
     >
       {content}
     </button>

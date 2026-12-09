@@ -7,7 +7,7 @@ import { SORTS, type SortKey } from "@/lib/filter"
 
 // One look for both controls, at the height of the group tabs beside them.
 const FIELD =
-  "h-10 rounded-lg border bg-card text-base sm:h-[34px] outline-none transition-colors hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-xs"
+  "h-10 rounded-lg border bg-card text-base sm:h-[34px] outline-none transition-colors hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-focus md:text-xs"
 
 /**
  * Search and order, at the end of the row the group tabs are on. Deliberately
@@ -78,14 +78,14 @@ export function Toolbar({ query, sort, view, ping = true, onQuery, onSort, onVie
               onQuery("")
               inputRef.current?.focus()
             }}
-            className="absolute top-1/2 right-1.5 inline-flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+            className="absolute top-1/2 right-1.5 inline-flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-sm text-muted-foreground transition-colors before:absolute before:-inset-y-2.5 before:-right-2.5 before:-left-0.5 before:content-[''] hover:bg-secondary hover:text-foreground"
           >
             ×
           </button>
         ) : (
           <kbd
             aria-hidden
-            className="pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 rounded border bg-muted/60 px-1 font-mono text-[10px] leading-4 text-muted-foreground/80 group-focus-within/search:hidden sm:inline-block"
+            className="pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 rounded border bg-muted/60 px-1 font-mono text-[10px] leading-4 text-muted-foreground group-focus-within/search:hidden sm:inline-block"
           >
             /
           </kbd>

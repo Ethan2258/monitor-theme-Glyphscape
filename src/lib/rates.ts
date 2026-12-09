@@ -105,6 +105,13 @@ async function fetchRates(): Promise<Rates | null> {
   return got.reduce<Rates | null>((best, r) => (!best || r.date > best.date ? r : best), null)
 }
 
+/** Whether two sets of rates are the same day's, from the same kind of source, for the same currencies at the same values. */
+export function sameRates(a: Rates, b: Rates): boolean {
+  if (a.live !== b.live || a.date !== b.date) return false
+  const keys = Object.keys(a.cny)
+  return keys.length === Object.keys(b.cny).length && keys.every((k) => a.cny[k] === b.cny[k])
+}
+
 /**
  * The rates to count with: built in at first, then the newest this browser can
  * get. A page left open moves on by itself: it looks every hour, and again
@@ -113,6 +120,12 @@ async function fetchRates(): Promise<Rates | null> {
 export function useRates(live: boolean): Rates {
   const [rates, setRates] = useState<Rates>(() => (live && cached()) || BUILT_IN)
   useEffect(() => {
+    // The same day's rates again, read back from storage on every check, keep
+    // the object in hand: every card and the overview take it, and a new one
+    // each time the tab came back into view redrew them all for nothing. The
+    // currencies are compared too: a later check the same day can bring a
+    // fuller set from the second source than the first check had.
+    const adopt = (next: Rates) => setRates((prev) => (sameRates(prev, next) ? prev : next))
     if (!live) {
       // oxlint-disable-next-line react/set-state-in-effect
       setRates(BUILT_IN)
@@ -123,7 +136,7 @@ export function useRates(live: boolean): Rates {
     const refresh = async () => {
       const saved = cached()
       if (saved && current(saved)) {
-        if (active) setRates(saved)
+        if (active) adopt(saved)
         return
       }
       if (asking) return
@@ -133,7 +146,7 @@ export function useRates(live: boolean): Rates {
       if (!active || !next) return
       // A source answering with an older day than the one kept is ignored.
       const keep = saved && saved.date > next.date ? { ...saved, at: Date.now() } : { ...next, at: Date.now() }
-      setRates(keep)
+      adopt(keep)
       try {
         localStorage.setItem(KEY, JSON.stringify(keep))
       } catch {

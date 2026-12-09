@@ -81,7 +81,7 @@ export function Regions({ nodes, selected, onPick }: {
   const fold = !all && regions.length > SHOWN + 1
   const listed = fold ? regions.filter((r, i) => i < SHOWN || r.code === selected) : regions
   const chip =
-    "inline-flex h-9 items-center gap-1.5 rounded-full border sm:h-7 bg-card px-2.5 text-xs shadow-xs transition-colors outline-none hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+    "inline-flex h-9 items-center gap-1.5 rounded-full border sm:h-7 bg-card px-2.5 text-xs shadow-xs transition-colors outline-none hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-focus"
 
   const ActiveGlobe = globeReady ?? LazyGlobe
   return (
@@ -109,15 +109,21 @@ export function Regions({ nodes, selected, onPick }: {
                 onClick={() => onPick(on ? null : r.code)}
                 className={cn(chip, "shrink-0", on && "border-foreground/60 bg-secondary")}
               >
-                <Flag code={r.code} className="h-2.5 w-3.5 rounded-[2px]" />
+                <Flag code={r.code} named className="h-2.5 w-3.5 rounded-[2px]" />
                 {name}
                 <span className="tnum text-muted-foreground">{r.count}</span>
               </button>
             )
           })}
           {!phone && regions.length > SHOWN + 1 && (
-            <button onClick={() => setAll(!all)} className={cn(chip, "text-muted-foreground")}>
+            <button
+              onClick={() => setAll(!all)}
+              aria-expanded={all}
+              className={cn(chip, "text-muted-foreground")}
+            >
+              {/* Named by what it shows, "+3" first, so that saying it to voice control finds it. */}
               {all ? "收起" : `+${regions.length - listed.length}`}
+              <span className="sr-only">{all ? "地区" : " 个地区"}</span>
             </button>
           )}
         </div>
