@@ -157,8 +157,8 @@ const OsIcon = memo(function OsIcon({ os }: { os: string }) {
 // node is billed against.
 function trafficFoot(node: Node) {
   return node.traffic_limit > 0
-    ? pair(monthUsage(node), node.traffic_limit)
-    : `${bytes(monthUsage(node))} · ${FOREVER}`
+    ? pair(monthUsage(node), node.traffic_limit, node.traffic_base)
+    : `${bytes(monthUsage(node), undefined, node.traffic_base)} · ${FOREVER}`
 }
 
 // No date means nothing expires: a permanent host, or one with no renewal set. A
@@ -391,11 +391,11 @@ export const NodeCard = memo(function NodeCard({ node, price, remarks, rates, pr
             </span>
             <span className="tnum inline-flex items-center gap-1.5 text-muted-foreground">
               <InIcon className="size-3" />
-              累计 {bytes(node.total_rx)}
+              累计 {bytes(node.total_rx, undefined, node.traffic_base)}
             </span>
             <span className="tnum inline-flex items-center gap-1.5 text-muted-foreground">
               <OutIcon className="size-3" />
-              累计 {bytes(node.total_tx)}
+              累计 {bytes(node.total_tx, undefined, node.traffic_base)}
             </span>
           </div>
           <CardPing id={node.id} onOpen={onOpen} />

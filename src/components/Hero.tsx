@@ -209,6 +209,8 @@ function Overview({ nodes, cost, rates, primary, onOpen }: {
   const online = nodes.filter((n) => n.online)
   const offline = nodes.filter((n) => !n.online && deployed(n))
   const add = (pick: (n: Node) => number) => nodes.reduce((total, n) => total + pick(n), 0)
+  // Mixed providers have no shared base. Keep the existing 1024 display for their sum.
+  const trafficBase = nodes.every((n) => n.traffic_base === 1000) ? 1000 : 1024
   const history = throughput(nodes.map((n) => n.id))
   const now = history.at(-1) ?? { rx: 0, tx: 0 }
   const busiest = online.reduce<Node | null>(
@@ -285,9 +287,9 @@ function Overview({ nodes, cost, rates, primary, onOpen }: {
       {/* Tighter on a phone, where the overview, the globe and the chips all
           come before the first card. */}
       <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-4 border-t pt-5 sm:mt-6 sm:flex sm:flex-wrap sm:gap-y-6 sm:pt-6 lg:max-xl:grid lg:max-xl:grid-cols-2 lg:max-xl:gap-x-8 [&>*]:lg:max-xl:col-span-1 [&>*]:lg:max-xl:border-l-0 [&>*]:lg:max-xl:pl-0">
-        <Stat wide label="今日流量" foot={`累计 ↓${bytes(add((n) => n.total_rx))} ↑${bytes(add((n) => n.total_tx))}`}>
-          <span className="tnum whitespace-nowrap">↓ {bytes(add((n) => n.day_rx))}</span>
-          <span className="tnum ml-3 whitespace-nowrap text-muted-foreground">↑ {bytes(add((n) => n.day_tx))}</span>
+        <Stat wide label="今日流量" foot={`累计 ↓${bytes(add((n) => n.total_rx), undefined, trafficBase)} ↑${bytes(add((n) => n.total_tx), undefined, trafficBase)}`}>
+          <span className="tnum whitespace-nowrap">↓ {bytes(add((n) => n.day_rx), undefined, trafficBase)}</span>
+          <span className="tnum ml-3 whitespace-nowrap text-muted-foreground">↑ {bytes(add((n) => n.day_tx), undefined, trafficBase)}</span>
         </Stat>
         {cost && (
           <Stat label="月均支出" foot={spend.count ? spent.second : "还没有填写价格"}>

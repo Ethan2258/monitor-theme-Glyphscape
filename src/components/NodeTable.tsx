@@ -138,10 +138,10 @@ const Row = memo(function Row({ n, price, ping, rates, primary, onOpen }: {
       {ping && <PingCell id={n.id} onOpen={onOpen} />}
       <div className="min-w-0">
         {n.traffic_limit > 0 ? (
-          <Bar pct={percent(used, n.traffic_limit)} foot={`${bytes(used)} / ${bytes(n.traffic_limit)}`} />
+          <Bar pct={percent(used, n.traffic_limit)} foot={`${bytes(used, undefined, n.traffic_base)} / ${bytes(n.traffic_limit, undefined, n.traffic_base)}`} />
         ) : (
           <div className="tnum text-xs">
-            {bytes(used)} <span className="text-muted-foreground">· {FOREVER}</span>
+            {bytes(used, undefined, n.traffic_base)} <span className="text-muted-foreground">· {FOREVER}</span>
           </div>
         )}
       </div>

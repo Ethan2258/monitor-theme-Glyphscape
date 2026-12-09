@@ -781,15 +781,17 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
       </Facts>
       <div className="min-w-0 space-y-6">
       <Facts title="流量">
-        <Fact label="今日流量" value={`↓ ${bytes(node.day_rx)} · ↑ ${bytes(node.day_tx)}`} />
+        <Fact label="今日流量" value={`↓ ${bytes(node.day_rx, undefined, node.traffic_base)} · ↑ ${bytes(node.day_tx, undefined, node.traffic_base)}`} />
         <Fact
           label="本期流量"
           value={[
-            node.traffic_limit > 0 ? pair(used, node.traffic_limit) : `${bytes(used)} · ${FOREVER}`,
+            node.traffic_limit > 0
+              ? pair(used, node.traffic_limit, node.traffic_base)
+              : `${bytes(used, undefined, node.traffic_base)} · ${FOREVER}`,
             node.traffic_limit > 0 ? (TRAFFIC_MODES[node.traffic_mode] ?? "") : "",
           ].filter(Boolean).join(" · ")}
         />
-        <Fact label="累计流量" value={`↓ ${bytes(node.total_rx)} · ↑ ${bytes(node.total_tx)}`} />
+        <Fact label="累计流量" value={`↓ ${bytes(node.total_rx, undefined, node.traffic_base)} · ↑ ${bytes(node.total_tx, undefined, node.traffic_base)}`} />
         <Fact label="延迟" value={pingNow} />
       </Facts>
       <Facts title={price ? "费用" : "到期"}>

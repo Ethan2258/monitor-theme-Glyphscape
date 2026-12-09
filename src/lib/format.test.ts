@@ -27,10 +27,15 @@ eq(bytes(1024), "1.00 KB", "bytes(1 KiB)")
 eq(bytes(10 * 1024), "10.0 KB", "两位数留一位小数")
 eq(bytes(100 * 1024), "100 KB", "三位数不留小数")
 eq(bytes(1024, 1), "1.0 KB", "digits 覆盖默认档位")
+eq(bytes(1000, undefined, 1000), "1.00 KB", "十进制流量的 KB 边界")
+eq(bytes(1000 ** 3, undefined, 1000), "1.00 GB", "十进制流量的 GB 边界")
+eq(bytes(1024 ** 3, undefined, 1024), "1.00 GB", "二进制流量的 GB 边界")
 
 // pair: one unit when both sides share it, two when they do not.
 eq(pair(300 * 1024 ** 2, 900 * 1024 ** 2), "300.00 / 900.00 MB", "同单位只写一次")
 eq(pair(300 * 1024 ** 2, 3 * 1024 ** 3), "300 MB / 3.00 GB", "跨单位各写各的")
+eq(pair(1000 ** 3, 2 * 1000 ** 3, 1000), "1.00 / 2.00 GB", "十进制流量额度共用单位")
+eq(pair(500 * 1000 ** 2, 1000 ** 3, 1000), "500 MB / 1.00 GB", "十进制流量额度跨单位")
 
 // axisBytes: ticks under three digits keep one decimal, or a narrow axis repeats
 // a label; a trailing .0 adds nothing.
