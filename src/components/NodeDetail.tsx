@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react"
 
 import { Skeleton } from "@/components/ui/skeleton"
-import { daysLeft, monthUsage } from "@/components/NodeCard"
+import { daysLeft } from "@/components/NodeCard"
 import { LatencyChart, type PingRow } from "@/components/detail/LatencyChart"
 import { ResourceCharts, ResourceSkeleton } from "@/components/detail/ResourceCharts"
 import {
@@ -12,8 +12,9 @@ import { PingConfig, PingSummaryLines, probeLines, useNodePing } from "@/compone
 import { convert, remaining, type Rates } from "@/lib/cost"
 import {
   axisTop, bytes, cycle, despike, quarters, rollingMean, cpuName, FOREVER, money, osName, pair,
-  RATE_FLOOR, sinceSeen, snugRateAxis, windows, withGaps,
+  RATE_FLOOR, sinceSeen, snugRateAxis, trafficBytes, windows, withGaps,
 } from "@/lib/format"
+import { monthUsage } from "@/lib/traffic"
 
 type Point = {
   ts: number
@@ -781,15 +782,17 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
       </Facts>
       <div className="min-w-0 space-y-6">
       <Facts title="流量">
-        <Fact label="今日流量" value={`↓ ${bytes(node.day_rx)} · ↑ ${bytes(node.day_tx)}`} />
+        <Fact label="今日流量" value={`↓ ${trafficBytes(node.day_rx, node.traffic_base)} · ↑ ${trafficBytes(node.day_tx, node.traffic_base)}`} />
         <Fact
           label="本期流量"
           value={[
-            node.traffic_limit > 0 ? pair(used, node.traffic_limit) : `${bytes(used)} · ${FOREVER}`,
+            node.traffic_limit > 0
+              ? pair(used, node.traffic_limit, node.traffic_base)
+              : `${trafficBytes(used, node.traffic_base)} · ${FOREVER}`,
             node.traffic_limit > 0 ? (TRAFFIC_MODES[node.traffic_mode] ?? "") : "",
           ].filter(Boolean).join(" · ")}
         />
-        <Fact label="累计流量" value={`↓ ${bytes(node.total_rx)} · ↑ ${bytes(node.total_tx)}`} />
+        <Fact label="累计流量" value={`↓ ${trafficBytes(node.total_rx, node.traffic_base)} · ↑ ${trafficBytes(node.total_tx, node.traffic_base)}`} />
         <Fact label="延迟" value={pingNow} />
       </Facts>
       <Facts title={price ? "费用" : "到期"}>

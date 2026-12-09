@@ -2,6 +2,7 @@ import type { Node } from "./api.ts"
 import { countryName } from "./countries.ts"
 import { monthly } from "./cost.ts"
 import { daysUntil, percent } from "./format.ts"
+import { monthUsage } from "./traffic.ts"
 
 /** The orders the list can be put in. `default` is the operator's own. */
 export const SORTS = [
@@ -29,7 +30,7 @@ const RANK: Record<Exclude<SortKey, "default" | "name" | "ping">, (n: Node) => n
   mem: (n) => (n.metrics ? percent(n.metrics.mem_used, n.metrics.mem_total) : null),
   disk: (n) => (n.metrics ? percent(n.metrics.disk_used, n.metrics.disk_total) : null),
   traffic: (n) => {
-    const used = typeof n.month_used === "number" ? n.month_used : n.month_rx + n.month_tx
+    const used = monthUsage(n)
     // Against the quota where there is one; a plan without one ranks by what it
     // has moved, after every plan that has.
     return n.traffic_limit > 0 ? 1e6 + percent(used, n.traffic_limit) : used / 2 ** 50
@@ -119,8 +120,7 @@ export function hasStatus(n: Node, status: Status): boolean {
       return !n.online && (n.cpu_cores > 0 || n.mem_total > 0)
     case "traffic": {
       if (!(n.traffic_limit > 0)) return false
-      const used = typeof n.month_used === "number" ? n.month_used : n.month_rx + n.month_tx
-      return percent(used, n.traffic_limit) >= TRAFFIC_WARN
+      return percent(monthUsage(n), n.traffic_limit) >= TRAFFIC_WARN
     }
     case "expiring": {
       const days = n.expires_in !== undefined ? n.expires_in : daysUntil(n.expires_at)

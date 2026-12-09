@@ -13,7 +13,8 @@ import { Meter } from "@/components/Meter"
 import { TRAFFIC_WARN } from "@/lib/filter"
 import type { Node } from "@/lib/api"
 import { convert, remaining, type Rates } from "@/lib/cost"
-import { bytes, cycle, daysUntil, FOREVER, money, osName, pair, percent, rate, sinceSeen, uptime } from "@/lib/format"
+import { bytes, cycle, daysUntil, FOREVER, money, osName, pair, percent, rate, sinceSeen, trafficBytes, uptime } from "@/lib/format"
+import { monthUsage } from "@/lib/traffic"
 import { cn } from "@/lib/utils"
 
 // Matched against the whole release name, since "Red Hat Enterprise Linux" and
@@ -25,25 +26,6 @@ const DISTROS: [string, SimpleIcon][] = [
   ["centos", siCentos], ["rocky", siRockylinux], ["almalinux", siAlmalinux], ["red hat", siRedhat],
   ["fedora", siFedora], ["arch", siArchlinux], ["opensuse", siOpensuse],
 ]
-
-/**
- * This period's usage as the plan meters it. The hub computes it; the switch
- * below serves only a hub from before `month_used`.
- */
-export function monthUsage(node: Node): number {
-  if (typeof node.month_used === "number") return node.month_used
-  const { month_rx: rx, month_tx: tx } = node
-  switch (node.traffic_mode) {
-    case "up":
-      return tx
-    case "down":
-      return rx
-    case "max":
-      return Math.max(rx, tx)
-    default:
-      return rx + tx
-  }
-}
 
 // A node that has reported once has told the hub its shape -- cores, memory,
 // disk -- and the hub retains its traffic totals whether connected or not. A node
@@ -152,14 +134,6 @@ const OsIcon = memo(function OsIcon({ os }: { os: string }) {
     </svg>
   )
 })
-
-// Traffic uses the plan's own counting rule, so the bar matches the quota the
-// node is billed against.
-function trafficFoot(node: Node) {
-  return node.traffic_limit > 0
-    ? pair(monthUsage(node), node.traffic_limit)
-    : `${bytes(monthUsage(node))} · ${FOREVER}`
-}
 
 // No date means nothing expires: a permanent host, or one with no renewal set. A
 // blank corner asserts neither. Past the date is the page's red; within a week
@@ -285,6 +259,10 @@ export const NodeCard = memo(function NodeCard({ node, price, remarks, rates, pr
 }) {
   const m = node.metrics
   const days = daysLeft(node)
+  const used = monthUsage(node)
+  const traffic = node.traffic_limit > 0
+    ? pair(used, node.traffic_limit, node.traffic_base)
+    : `${trafficBytes(used, node.traffic_base)} · ${FOREVER}`
 
   return (
     <Card
@@ -373,10 +351,10 @@ export const NodeCard = memo(function NodeCard({ node, price, remarks, rates, pr
             />
             <Meter
               label="流量"
-              pct={node.traffic_limit > 0 ? percent(monthUsage(node), node.traffic_limit) : null}
+              pct={node.traffic_limit > 0 ? percent(used, node.traffic_limit) : null}
               empty={FOREVER}
               warn={TRAFFIC_WARN}
-              foot={trafficFoot(node)}
+              foot={traffic}
             />
           </div>
 
@@ -391,11 +369,11 @@ export const NodeCard = memo(function NodeCard({ node, price, remarks, rates, pr
             </span>
             <span className="tnum inline-flex items-center gap-1.5 text-muted-foreground">
               <InIcon className="size-3" />
-              累计 {bytes(node.total_rx)}
+              累计 {trafficBytes(node.total_rx, node.traffic_base)}
             </span>
             <span className="tnum inline-flex items-center gap-1.5 text-muted-foreground">
               <OutIcon className="size-3" />
-              累计 {bytes(node.total_tx)}
+              累计 {trafficBytes(node.total_tx, node.traffic_base)}
             </span>
           </div>
           <CardPing id={node.id} onOpen={onOpen} />

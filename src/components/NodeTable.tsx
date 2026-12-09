@@ -1,11 +1,12 @@
 import { memo } from "react"
 
 import { PingCell, type OpenNode } from "@/components/CardPing"
-import { Country, daysLeft, deployed, monthUsage } from "@/components/NodeCard"
+import { Country, daysLeft, deployed } from "@/components/NodeCard"
 import { Card } from "@/components/ui/card"
 import type { Node } from "@/lib/api"
 import { convert, remaining, type Rates } from "@/lib/cost"
-import { bytes, cycle, FOREVER, money, pct as formatPct, percent, rate, sinceSeen, uptime } from "@/lib/format"
+import { bytes, cycle, FOREVER, money, pct as formatPct, percent, rate, sinceSeen, trafficBytes, uptime } from "@/lib/format"
+import { monthUsage } from "@/lib/traffic"
 import { cn } from "@/lib/utils"
 
 // One grid for the heading and every row, so the columns line up. Each
@@ -85,6 +86,7 @@ const Row = memo(function Row({ n, price, ping, rates, primary, onOpen }: {
   const pick = (both: { cny: number; usd: number }) => (primary === "CNY" ? money(both.cny, "CNY") : money(both.usd, "USD"))
   const m = n.metrics
   const used = monthUsage(n)
+  const usedLabel = trafficBytes(used, n.traffic_base)
   const days = daysLeft(n)
   const left = remaining(n, days)
   const worth = left === null ? null : convert(left, n.currency, rates)
@@ -138,10 +140,10 @@ const Row = memo(function Row({ n, price, ping, rates, primary, onOpen }: {
       {ping && <PingCell id={n.id} onOpen={onOpen} />}
       <div className="min-w-0">
         {n.traffic_limit > 0 ? (
-          <Bar pct={percent(used, n.traffic_limit)} foot={`${bytes(used)} / ${bytes(n.traffic_limit)}`} />
+          <Bar pct={percent(used, n.traffic_limit)} foot={`${usedLabel} / ${trafficBytes(n.traffic_limit, n.traffic_base)}`} />
         ) : (
           <div className="tnum text-xs">
-            {bytes(used)} <span className="text-muted-foreground">· {FOREVER}</span>
+            {usedLabel} <span className="text-muted-foreground">· {FOREVER}</span>
           </div>
         )}
       </div>
