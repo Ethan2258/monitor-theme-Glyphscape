@@ -9,22 +9,44 @@ function unitOf(n: number, base = 1024): number {
 const trafficUnitBase = (base?: number) => base === 1000 ? 1000 : 1024
 
 /**
- * Three significant digits by default. Two decimals throughout would end the
- * card's lines in an ellipsis on a four-column grid; a pair sharing a unit
- * recovers them through pair() below.
+ * The unit `n` is written in, and the figure. Three significant digits by
+ * default. Two decimals throughout would end the card's lines in an ellipsis on
+ * a four-column grid; a pair sharing a unit recovers them through pair() below.
+ *
+ * The unit is picked by the count, then moved up one where the rounded figure
+ * reaches the next: 999,999,999 bytes counted in 1000s is "1.00 GB", not
+ * "1000 MB", and 1023.9 KB is "1.00 MB".
  */
-function formatBytes(n: number, base: number, digits?: number): string {
-  if (!Number.isFinite(n) || n < 1) return "0 B"
-  const i = unitOf(n, base)
-  const v = n / base ** i
-  return `${v.toFixed(i === 0 ? 0 : (digits ?? (v >= 100 ? 0 : v >= 10 ? 1 : 2)))} ${UNITS[i]}`
+function scaled(n: number, base: number, digits?: number): { i: number; figure: string } {
+  const at = (i: number) => {
+    const v = n / base ** i
+    return v.toFixed(i === 0 ? 0 : (digits ?? (v >= 100 ? 0 : v >= 10 ? 1 : 2)))
+  }
+  let i = unitOf(n, base)
+  let figure = at(i)
+  if (Number(figure) >= base && i < UNITS.length - 1) figure = at(++i)
+  return { i, figure }
 }
 
+function formatBytes(n: number, base: number, digits?: number): string {
+  if (!Number.isFinite(n) || n < 1) return "0 B"
+  const { i, figure } = scaled(n, base, digits)
+  return `${figure} ${UNITS[i]}`
+}
+
+/**
+ * 1024-based, as VPS dashboards and `df` report bytes, but labelled MB/GB the way
+ * `df -h` and hosting plans write them: no plan is sold as "1000 GiB", and the two
+ * extra letters push the memory and traffic lines past their column.
+ */
 export function bytes(n: number, digits?: number): string {
   return formatBytes(n, 1024, digits)
 }
 
-/** Older hubs omit the provider's base and use 1024. */
+/**
+ * Traffic in the base its provider counts in (`traffic_base`): 1000 where 1 GB
+ * is sold as 1000 MB. Older hubs omit the base and use 1024.
+ */
 export function trafficBytes(n: number, base?: number): string {
   return formatBytes(n, trafficUnitBase(base))
 }
@@ -37,10 +59,13 @@ export function trafficBytes(n: number, base?: number): string {
  */
 export function pair(used: number, total: number, base?: number): string {
   const radix = trafficUnitBase(base)
-  const i = unitOf(total, radix)
-  if (used >= 1 && total >= 1 && Number.isFinite(used) && Number.isFinite(total) && unitOf(used, radix) === i) {
-    const f = (n: number) => (n / radix ** i).toFixed(i === 0 ? 0 : 2)
-    return `${f(used)} / ${f(total)} ${UNITS[i]}`
+  if (used >= 1 && total >= 1 && Number.isFinite(used) && Number.isFinite(total)) {
+    // The units each side would be written in alone, after rounding.
+    const { i } = scaled(total, radix)
+    if (scaled(used, radix).i === i) {
+      const f = (n: number) => (n / radix ** i).toFixed(i === 0 ? 0 : 2)
+      return `${f(used)} / ${f(total)} ${UNITS[i]}`
+    }
   }
   return `${formatBytes(used, radix)} / ${formatBytes(total, radix)}`
 }

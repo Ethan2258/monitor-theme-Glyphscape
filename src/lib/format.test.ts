@@ -32,7 +32,13 @@ eq(trafficBytes(1000 ** 3, 1000), "1.00 GB", "十进制流量的 GB 边界")
 eq(trafficBytes(1024 ** 3, 1024), "1.00 GB", "二进制流量的 GB 边界")
 eq(trafficBytes(1000 ** 3), "954 MB", "旧版 Hub 使用二进制")
 eq(trafficBytes(1000 ** 3, 1), "954 MB", "未知计量方式使用二进制")
-eq(trafficBytes(1000 ** 5 - 1, 1000), "1000 TB", "单位按原始字节数过档")
+eq(trafficBytes(1000 ** 5 - 1, 1000), "1.00 PB", "四舍五入到 1000 时进到下一档")
+eq(trafficBytes(999_999_999, 1000), "1.00 GB", "十进制 GB 边界下方进位")
+eq(trafficBytes(999_499_999, 1000), "999 MB", "未到进位点仍用 MB")
+eq(trafficBytes(999.6, 1000), "1.00 KB", "字节数四舍五入到 1000 时进到 KB")
+eq(bytes(1023.9 * 1024), "1.00 MB", "二进制 MB 边界下方进位")
+eq(axisBytes(1023.7 * 1024 ** 2), "1 GB", "坐标轴标签同样进位")
+eq(bytes(1024 ** 6), "1024 PB", "最大单位不再进位")
 
 // pair: one unit when both sides share it, two when they do not.
 eq(pair(300 * 1024 ** 2, 900 * 1024 ** 2), "300.00 / 900.00 MB", "同单位只写一次")
@@ -40,6 +46,8 @@ eq(pair(300 * 1024 ** 2, 3 * 1024 ** 3), "300 MB / 3.00 GB", "跨单位各写各
 eq(pair(1000 ** 3, 2 * 1000 ** 3, 1000), "1.00 / 2.00 GB", "十进制流量额度共用单位")
 eq(pair(500 * 1000 ** 2, 1000 ** 3, 1000), "500 MB / 1.00 GB", "十进制流量额度跨单位")
 eq(pair(0.5, 0.75, 1000), "0 B / 0 B", "不足一个字节时仍有有效单位")
+eq(pair(999_996_000_000, 1000 ** 4, 1000), "1.00 / 1.00 TB", "进位后两边同单位")
+eq(pair(999_400_000_000, 1000 ** 4, 1000), "999 GB / 1.00 TB", "未到进位点各写各的")
 
 // axisBytes: ticks under three digits keep one decimal, or a narrow axis repeats
 // a label; a trailing .0 adds nothing.
