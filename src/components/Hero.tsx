@@ -5,7 +5,7 @@ import { daysLeft, deployed } from "@/components/NodeCard"
 import { Regions } from "@/components/Regions"
 import { SPEED_WINDOW, throughput, type Node } from "@/lib/api"
 import { monthly, remaining, sum, type Rates } from "@/lib/cost"
-import { bytes, money, pct, rate } from "@/lib/format"
+import { money, pct, rate, trafficBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
 /** A figure and its unit, set apart: "24.2 KB/s" as 24.2 and KB/s. */
@@ -287,9 +287,9 @@ function Overview({ nodes, cost, rates, primary, onOpen }: {
       {/* Tighter on a phone, where the overview, the globe and the chips all
           come before the first card. */}
       <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-4 border-t pt-5 sm:mt-6 sm:flex sm:flex-wrap sm:gap-y-6 sm:pt-6 lg:max-xl:grid lg:max-xl:grid-cols-2 lg:max-xl:gap-x-8 [&>*]:lg:max-xl:col-span-1 [&>*]:lg:max-xl:border-l-0 [&>*]:lg:max-xl:pl-0">
-        <Stat wide label="今日流量" foot={`累计 ↓${bytes(add((n) => n.total_rx), undefined, trafficBase)} ↑${bytes(add((n) => n.total_tx), undefined, trafficBase)}`}>
-          <span className="tnum whitespace-nowrap">↓ {bytes(add((n) => n.day_rx), undefined, trafficBase)}</span>
-          <span className="tnum ml-3 whitespace-nowrap text-muted-foreground">↑ {bytes(add((n) => n.day_tx), undefined, trafficBase)}</span>
+        <Stat wide label="今日流量" foot={`累计 ↓${trafficBytes(add((n) => n.total_rx), trafficBase)} ↑${trafficBytes(add((n) => n.total_tx), trafficBase)}`}>
+          <span className="tnum whitespace-nowrap">↓ {trafficBytes(add((n) => n.day_rx), trafficBase)}</span>
+          <span className="tnum ml-3 whitespace-nowrap text-muted-foreground">↑ {trafficBytes(add((n) => n.day_tx), trafficBase)}</span>
         </Stat>
         {cost && (
           <Stat label="月均支出" foot={spend.count ? spent.second : "还没有填写价格"}>
