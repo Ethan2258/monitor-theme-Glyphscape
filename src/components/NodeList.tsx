@@ -117,7 +117,7 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
             data-tip="清除地区筛选"
             className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-foreground/50 bg-secondary px-2.5 text-xs text-foreground transition-colors hover:border-foreground/70 max-sm:h-9 max-sm:px-3"
           >
-            <Flag code={filters.region} className="h-2.5 w-3.5 rounded-[2px]" />
+            <Flag code={filters.region} named className="h-2.5 w-3.5 rounded-[2px]" />
             {countryName(filters.region)}
             <span className="ml-0.5 text-muted-foreground" aria-hidden>×</span>
           </button>

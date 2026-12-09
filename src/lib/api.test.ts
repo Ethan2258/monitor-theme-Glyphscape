@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import assert from "node:assert/strict"
-import { api, groupsOf, history, safeNodes, sample, speedHistory, throughput, type Node } from "./api.ts"
+import { api, groupsOf, history, reuseNodes, safeNodes, sample, speedHistory, throughput, type Node } from "./api.ts"
 
 const node = { id: 1, metrics: { uptime: 100, cpu: 1, load: [0.1, 0.2, 0.3],
   mem_total: 1024, mem_used: 512, swap_total: 0, swap_used: 0, disk_total: 2048, disk_used: 1024,
@@ -14,6 +14,25 @@ for (const patch of [{ load: null }, { load: [1, "bad", 3] }, { cpu: "bad" }, { 
   assert.equal(result[1], node)
 }
 console.log("invalid live reports are isolated")
+
+// A report that says what the last one said keeps the last one's object, load
+// averages and all, so its card can skip drawing; a quiet node's count of
+// seconds since it was seen does too until it crosses a minute.
+{
+  const copy = () => structuredClone(node)
+  const previous = new Map([[1, node]])
+  assert.equal(reuseNodes(previous, [copy()])[0], node)
+  const moved = { ...copy(), metrics: { ...copy().metrics!, load: [0.1, 0.2, 0.4] } } as Node
+  assert.equal(reuseNodes(previous, [moved])[0], moved)
+  const quiet = { ...copy(), metrics: null, online: false, last_seen_ago: 125 } as Node
+  const quietBefore = new Map([[1, quiet]])
+  assert.equal(reuseNodes(quietBefore, [{ ...quiet, last_seen_ago: 179 }])[0], quiet)
+  const minuteLater = { ...quiet, last_seen_ago: 180 }
+  assert.equal(reuseNodes(quietBefore, [minuteLater])[0], minuteLater)
+  const neverSeen = { ...quiet, last_seen_ago: null }
+  assert.equal(reuseNodes(quietBefore, [neverSeen])[0], neverSeen)
+}
+console.log("unchanged reports keep their objects")
 
 // Tabs follow the node order; ungrouped nodes and a hub without the field add none.
 assert.deepEqual(groupsOf([{ group: "东京" }, { group: "" }, {}, { group: "香港" }, { group: "东京" }]), ["东京", "香港"])

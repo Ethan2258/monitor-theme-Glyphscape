@@ -34,7 +34,7 @@ export function EmptyState({ icon: Icon, title, children, action, alert = false 
         <button
           type="button"
           onClick={action.onClick}
-          className="mt-2 inline-flex h-9 items-center gap-1.5 rounded-lg border bg-card px-3 text-sm transition-colors outline-none hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:h-8 sm:text-xs"
+          className="mt-2 inline-flex h-9 items-center gap-1.5 rounded-lg border bg-card px-3 text-sm transition-colors outline-none hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-focus sm:h-8 sm:text-xs"
         >
           {ActionIcon && <ActionIcon className="size-3.5" />}
           {action.label}

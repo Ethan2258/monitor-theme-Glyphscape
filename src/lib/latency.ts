@@ -33,3 +33,31 @@ export function blockTier(v: number | null | undefined, typical: number | null):
   if (v >= MID_MS) return share >= 1.5 && over >= 50 ? { tone: "hot", depth: 2 } : { tone: "warn", depth }
   return share >= 1.8 && over >= 30 ? { tone: "warn", depth: 2 } : { tone: "ok", depth }
 }
+
+// The three carriers, under the names a hub's probes usually carry.
+const CARRIERS = [/电信|telecom|\bct\b|chinanet/i, /联通|unicom|\bcu\b/i, /移动|mobile|\bcm\b|cmcc/i]
+
+/**
+ * The probes to show: the operator's list by name, else the three carriers,
+ * else the first three. A name picks the probe called exactly that, else the
+ * first whose name contains it -- "电信" is 电信 itself beside 上海电信 -- and
+ * a probe two names lead to is shown once.
+ */
+export function pickProbes(probes: Record<string, string>, wanted: string): [number, string][] {
+  const all = Object.entries(probes).map(([id, name]) => [Number(id), name] as [number, string]).sort((a, b) => a[0] - b[0])
+  const names = wanted.split(/[,，\n]/).map((s) => s.trim()).filter(Boolean)
+  if (names.length) {
+    const picked = new Map<number, string>()
+    for (const n of names) {
+      const hit = all.find(([, name]) => name === n) ?? all.find(([, name]) => name.includes(n))
+      if (hit && !picked.has(hit[0])) picked.set(hit[0], hit[1])
+    }
+    return [...picked]
+  }
+  const carriers: [number, string][] = []
+  for (const re of CARRIERS) {
+    const hit = all.find(([id, name]) => re.test(name) && !carriers.some(([taken]) => taken === id))
+    if (hit) carriers.push(hit)
+  }
+  return (carriers.length ? carriers : all).slice(0, 3)
+}

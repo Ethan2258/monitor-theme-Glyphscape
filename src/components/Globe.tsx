@@ -124,8 +124,12 @@ export function Globe({ markers, selected, onPick }: {
   // The loop below lives as long as the component and reads these each frame:
   // restarting it on every push of node data would reset the view.
   const live = useRef({ markers, selected, onPick })
+  // Restarts the loop if it has come to rest (`tick`): new markers or a new
+  // selection may move the view or start the rings pulsing.
+  const wakeRef = useRef<(() => void) | null>(null)
   useEffect(() => {
     live.current = { markers, selected, onPick }
+    wakeRef.current?.()
   })
 
   useLayoutEffect(() => {
@@ -172,6 +176,9 @@ export function Globe({ markers, selected, onPick }: {
     let raf = 0
     let last = performance.now()
     let inView = true
+    // Whether the last frame drew a pulsing ring, the one thing that moves on a
+    // globe whose view is still.
+    let pulsing = false
 
     const BUCKETS = 16
     const maxDots = points.length / 3
@@ -226,6 +233,7 @@ export function Globe({ markers, selected, onPick }: {
       const r = size / 2 - PAD
       const cx = size / 2, cy = size / 2
       ctx.clearRect(0, 0, size, size)
+      pulsing = false
 
       // A faint halo round the sphere, then the sphere: paper, a little lighter
       // where the light falls and a little darker towards the rim.
@@ -324,6 +332,7 @@ export function Globe({ markers, selected, onPick }: {
         const color = m.online > 0 ? colors.marker : colors.offline
 
         if (m.online > 0 && !reduced.matches) {
+          pulsing = true
           const t = (now / 2800 + phase(m.code)) % 1
           ctx.globalAlpha = (1 - t) * (1 - t) * 0.65 * near
           ctx.strokeStyle = color
@@ -420,6 +429,9 @@ export function Globe({ markers, selected, onPick }: {
       last = now
       if (!inView || !view.size) return
       const { markers, selected } = live.current
+      // Set where the view is braked to a halt and nothing will start it moving
+      // again without an event that wakes the loop.
+      let settled = false
 
       // Cluster the fleet eastward and anchor on the largest group; on first load
       // face it (or the initially selected country) without an intro whip.
@@ -499,6 +511,9 @@ export function Globe({ markers, selected, onPick }: {
           lon: Math.abs(spin.lon * brake) < 0.05 ? 0 : spin.lon * brake,
           lat: Math.abs(spin.lat * brake) < 0.05 ? 0 : spin.lat * brake,
         }
+        // A rest after a drag runs out by the clock, and the cruise then
+        // resumes, so only the other reasons to hold still can settle it.
+        settled = spin.lon === 0 && spin.lat === 0 && (pointerInside || reduced.matches || selected !== null)
       } else {
         // Brisk, uninterrupted eastward cruise, gently tilting latitude towards
         // whichever fleet cluster faces front.
@@ -523,7 +538,20 @@ export function Globe({ markers, selected, onPick }: {
         colors = readColors(canvas)
       }
       draw(now)
+      // Still, with no ring pulsing and no blend under way -- reduced motion, or
+      // a country picked whose nodes are all offline: each further frame would
+      // draw the same picture, so the loop stops until `wake`.
+      if (settled && !pulsing && !blending) {
+        cancelAnimationFrame(raf)
+        raf = 0
+      }
     }
+    const wake = () => {
+      if (raf || !inView) return
+      last = performance.now()
+      raf = requestAnimationFrame(tick)
+    }
+    wakeRef.current = wake
 
     const at = (e: PointerEvent) => {
       const box = canvas.getBoundingClientRect()
@@ -531,6 +559,7 @@ export function Globe({ markers, selected, onPick }: {
     }
 
     const down = (e: PointerEvent) => {
+      wake()
       const p = at(e)
       const t = performance.now()
       drag = { ...p, moved: 0, lastAt: t }
@@ -543,6 +572,7 @@ export function Globe({ markers, selected, onPick }: {
       canvas.style.cursor = "grabbing"
     }
     const move = (e: PointerEvent) => {
+      wake()
       const p = at(e)
       if (e.pointerType !== "touch") cursor = p
       if (!drag) {
@@ -577,6 +607,7 @@ export function Globe({ markers, selected, onPick }: {
       if (drag.moved > 4) point(null)
     }
     const up = (e: PointerEvent) => {
+      wake()
       if (!drag) return
       const p = at(e)
       const age = (performance.now() - drag.lastAt) / 1000
@@ -598,9 +629,11 @@ export function Globe({ markers, selected, onPick }: {
       canvas.style.cursor = hover ? "pointer" : "grab"
     }
     const enter = (e: PointerEvent) => {
+      wake()
       if (e.pointerType !== "touch") pointerInside = true
     }
     const leave = () => {
+      wake()
       pointerInside = false
       cursor = null
       if (!drag) point(null)
@@ -633,13 +666,18 @@ export function Globe({ markers, selected, onPick }: {
       colors = readColors(canvas)
       cachedGrad = null
       if (view.size) draw(performance.now())
+      // A palette blend is drawn frame by frame (`tick`).
+      wake()
     })
+    reduced.addEventListener("change", wake)
     resize()
     raf = requestAnimationFrame(tick)
 
     return () => {
       savedView = view.fleet ? { lon: view.lon, lat: view.lat, fleet: view.fleet } : savedView
       registerGlobeSync(null)
+      wakeRef.current = null
+      reduced.removeEventListener("change", wake)
       cancelAnimationFrame(raf)
       sized.disconnect()
       seen.disconnect()

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { memo, useEffect, useRef, useState } from "react"
 import { InIcon, OutIcon } from "@/components/icons"
 
 import { daysLeft, deployed } from "@/components/NodeCard"
@@ -49,10 +49,12 @@ function RollingFigure({ value, format, className }: { value: number; format: (n
   return <Figure text={format(useRoll(value))} className={className} />
 }
 
+// `data-roll`: the scenes behind the head of the page re-measure what lies over
+// them once the figure settles, not on each of its frames (lib/pond.ts).
 function Figure({ text, className }: { text: string; className?: string }) {
   const at = text.lastIndexOf(" ")
   return (
-    <span className={cn("tnum whitespace-nowrap", className)}>
+    <span data-roll="" className={cn("tnum whitespace-nowrap", className)}>
       {at < 0 ? text : text.slice(0, at)}
       {at >= 0 && <span className="ml-1 text-[0.5em] font-normal text-muted-foreground">{text.slice(at + 1)}</span>}
     </span>
@@ -100,8 +102,8 @@ function evenGrain(history: { at: number; rx: number; tx: number }[]) {
   return out
 }
 
-function Wake({ ids }: { ids: number[] }) {
-  const history = evenGrain(throughput(ids))
+function Wake({ series }: { series: { at: number; rx: number; tx: number }[] }) {
+  const history = evenGrain(series)
   // A line needs two points. The hub's history usually gives them at once; a
   // hub without it, the second push, four seconds in. Until then a dotted
   // level line says the line is being recorded.
@@ -211,6 +213,7 @@ function Overview({ nodes, cost, rates, primary, onOpen }: {
   const add = (pick: (n: Node) => number) => nodes.reduce((total, n) => total + pick(n), 0)
   // Mixed providers have no shared base. Keep the existing 1024 display for their sum.
   const trafficBase = nodes.every((n) => n.traffic_base === 1000) ? 1000 : 1024
+  // Summed once, for the live figures and for the line beneath them.
   const history = throughput(nodes.map((n) => n.id))
   const now = history.at(-1) ?? { rx: 0, tx: 0 }
   const busiest = online.reduce<Node | null>(
@@ -282,7 +285,7 @@ function Overview({ nodes, cost, rates, primary, onOpen }: {
           </div>
         ))}
       </div>
-      <Wake ids={nodes.map((n) => n.id)} />
+      <Wake series={history} />
 
       {/* Tighter on a phone, where the overview, the globe and the chips all
           come before the first card. */}
@@ -344,7 +347,10 @@ function Overview({ nodes, cost, rates, primary, onOpen }: {
  * the group tab narrows but the country does not, so another country is always
  * a click away.
  */
-export function Hero({ nodes, scope, region, onRegion, onOpen, summary, globe, cost, rates, primary }: {
+// Memoised: every prop is stable while the list is only being searched or a
+// card hovered, so the overview and the globe redraw only when a push or a
+// filter changes what they show.
+export const Hero = memo(function Hero({ nodes, scope, region, onRegion, onOpen, summary, globe, cost, rates, primary }: {
   nodes: Node[]
   scope: Node[]
   region: string | null
@@ -379,4 +385,4 @@ export function Hero({ nodes, scope, region, onRegion, onOpen, summary, globe, c
       {showGlobe && <Regions nodes={scope} selected={region} onPick={onRegion} />}
     </section>
   )
-}
+})

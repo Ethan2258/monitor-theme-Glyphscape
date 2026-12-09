@@ -229,7 +229,10 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
   }
   const [loaded, setLoaded] = useState<Partial<Record<TabKey, Loaded>>>(initialLoaded)
   const cache = useRef<Partial<Record<TabKey, Loaded>>>(loaded)
-  const [attempt, setAttempt] = useState(0)
+  // Retries, per tab: a retry on one tab does not mark the other's good
+  // history as stale, nor stop either from painting a range from the cache.
+  const [attempts, setAttempts] = useState({ resources: 0, latency: 0 })
+  const attempt = attempts[tab]
   // Counts the timed refreshes, each of which runs the fetch again.
   const [tick, setTick] = useState(0)
   // New history is drawn in a transition: five charts of several hundred points
@@ -725,7 +728,7 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
   )
   const openLatencyTab = useCallback(() => {
     setTab("latency")
-    area.current?.scrollIntoView({ behavior: "smooth", block: "nearest" })
+    area.current?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "nearest" })
   }, [setTab])
   const pingNow = pingLines.length ? <PingSummaryLines lines={pingLines} onClick={openLatencyTab} /> : null
   const expired = days !== null && days < 0
@@ -956,7 +959,7 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
                 <button
                   type="button"
                   className={`rounded-md border px-2.5 py-1 text-xs text-foreground hover:bg-muted ${RING}`}
-                  onClick={() => setAttempt((n) => n + 1)}
+                  onClick={() => setAttempts((a) => ({ ...a, [tab]: a[tab] + 1 }))}
                 >
                   重试
                 </button>
@@ -1012,7 +1015,7 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
                             {/* The line is only what answered, so a probe dropping
                                 half its packets draws like a healthy one. */}
                             {s.loss > 0 && (
-                              <span className="tnum opacity-60">
+                              <span className="tnum text-muted-foreground">
                                 丢 {pct(s.loss < 1 ? "<1" : Math.round(s.loss))}
                               </span>
                             )}

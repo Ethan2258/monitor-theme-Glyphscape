@@ -1,6 +1,6 @@
 import type { Node } from "./api.ts"
 import { countryName } from "./countries.ts"
-import { monthly } from "./cost.ts"
+import { convert, monthly, type Rates } from "./cost.ts"
 import { daysUntil, percent } from "./format.ts"
 import { monthUsage } from "./traffic.ts"
 
@@ -25,7 +25,7 @@ export const isSortKey = (v: unknown): v is SortKey => SORTS.some(([key]) => key
 // What a node is ranked by under each order, or null where it has nothing to be
 // ranked by -- no live metrics, no expiry date, no price -- which puts it after
 // every node that has. The largest first, except the date nearest first.
-const RANK: Record<Exclude<SortKey, "default" | "name" | "ping">, (n: Node) => number | null> = {
+const RANK: Record<Exclude<SortKey, "default" | "name" | "ping" | "price">, (n: Node) => number | null> = {
   cpu: (n) => n.metrics?.cpu ?? null,
   mem: (n) => (n.metrics ? percent(n.metrics.mem_used, n.metrics.mem_total) : null),
   disk: (n) => (n.metrics ? percent(n.metrics.disk_used, n.metrics.disk_total) : null),
@@ -40,7 +40,18 @@ const RANK: Record<Exclude<SortKey, "default" | "name" | "ping">, (n: Node) => n
     const days = n.expires_in !== undefined ? n.expires_in : daysUntil(n.expires_at)
     return days === null ? null : -days
   },
-  price: (n) => monthly(n),
+}
+
+/**
+ * A month of the node's plan, in yuan: amounts in different currencies are
+ * compared once converted, or ₩2,500 would rank above $25. Without a rate for
+ * its currency a price cannot be placed among the others and ranks with the
+ * unpriced, after them. Without `rates` at all, the amounts as written.
+ */
+function priceRank(n: Node, rates?: Rates): number | null {
+  const amount = monthly(n)
+  if (amount === null || !rates) return amount
+  return convert(amount, n.currency, rates)?.cny ?? null
 }
 
 const collator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" })
@@ -48,7 +59,7 @@ const collator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base"
 /** The operator's order: `sort`, then the order the nodes were added in. */
 const byDefault = (a: Node, b: Node) => a.sort - b.sort || a.id - b.id
 
-export function sortNodes(nodes: Node[], key: SortKey, ping?: ReadonlyMap<number, number | null>): Node[] {
+export function sortNodes(nodes: Node[], key: SortKey, ping?: ReadonlyMap<number, number | null>, rates?: Rates): Node[] {
   if (key === "default") return [...nodes].sort(byDefault)
   if (key === "name") return [...nodes].sort((a, b) => collator.compare(a.name, b.name) || byDefault(a, b))
   const rank =
@@ -58,7 +69,9 @@ export function sortNodes(nodes: Node[], key: SortKey, ping?: ReadonlyMap<number
           if (ms === undefined || ms === null) return null
           return Number.isFinite(ms) ? -ms : -1e9
         }
-      : RANK[key]
+      : key === "price"
+        ? (n: Node) => priceRank(n, rates)
+        : RANK[key]
   // Ranked once a node rather than once a comparison.
   return nodes
     .map((node) => ({ node, value: rank(node) }))
@@ -136,7 +149,7 @@ export function hasStatus(n: Node, status: Status): boolean {
  * has since emptied -- renamed, the node moved -- falls back to all of them
  * rather than to an empty page; the caller writes the corrected filters back.
  */
-export function narrow(nodes: Node[], filters: Filters, ping?: ReadonlyMap<number, number | null>) {
+export function narrow(nodes: Node[], filters: Filters, ping?: ReadonlyMap<number, number | null>, rates?: Rates) {
   const groups = [...new Set(nodes.map((n) => n.group ?? "").filter(Boolean))]
   const ungrouped = nodes.filter((n) => !n.group).length
   const group =
@@ -149,7 +162,7 @@ export function narrow(nodes: Node[], filters: Filters, ping?: ReadonlyMap<numbe
   const inRegion = region === null ? inGroup : inGroup.filter((n) => inCountry(n, region))
   const status = filters.status
   const inStatus = status === null ? inRegion : inRegion.filter((n) => hasStatus(n, status))
-  const shown = sortNodes(searchNodes(inStatus, filters.query), filters.sort, ping)
+  const shown = sortNodes(searchNodes(inStatus, filters.query), filters.sort, ping, rates)
   // How many of the nodes the group and country leave are in each state, for the chips.
   const counts = Object.fromEntries(STATUSES.map(([key]) => [key, inRegion.filter((n) => hasStatus(n, key)).length])) as Record<Status, number>
   return { groups, ungrouped, group, region, inGroup, shown, counts }

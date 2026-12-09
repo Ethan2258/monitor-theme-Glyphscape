@@ -283,7 +283,7 @@ export const NodeCard = memo(function NodeCard({ node, price, remarks, rates, pr
       // Focus is a ring rather than the 1px outline every element gets, which
       // was lost against the card's own border.
       className={cn(
-        "@container min-w-0 cursor-pointer flex-col p-4 transition-colors outline-none hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        "@container min-w-0 cursor-pointer flex-col p-4 transition-colors outline-none hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-focus",
         "[content-visibility:auto] [contain-intrinsic-block-size:auto_380px]",
         // Gone quiet: a red edge and a faint red wash, so it is found at a glance
         // in a grid of live ones.

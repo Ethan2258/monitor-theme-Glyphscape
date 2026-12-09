@@ -293,16 +293,25 @@ export function safeNodes(nodes: Node[]): Node[] {
 
 /**
  * Whether two reports of a node say the same thing: every field equal, the
- * metrics and their load averages compared field by field. Two levels deep is
- * all a node has.
+ * metrics and their load averages compared field by field. Three levels deep
+ * is all a node has: the node, its metrics, their load averages.
+ *
+ * `last_seen_ago` alone is compared by the minute: the hub counts it up on
+ * every push for a node that has gone quiet, and the page shows it in minutes
+ * at its finest (`uptime`), so a count that has not crossed a minute changes
+ * nothing on screen and the offline card is left as drawn.
  */
-function same(a: unknown, b: unknown, depth = 2): boolean {
+function same(a: unknown, b: unknown, depth = 3): boolean {
   if (Object.is(a, b)) return true
   if (!depth || typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false
   if (Array.isArray(a) !== Array.isArray(b)) return false
   const keys = Object.keys(a)
   if (keys.length !== Object.keys(b).length) return false
-  return keys.every((k) => same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], depth - 1))
+  return keys.every((k) => {
+    const x = (a as Record<string, unknown>)[k], y = (b as Record<string, unknown>)[k]
+    if (k === "last_seen_ago" && typeof x === "number" && typeof y === "number") return Math.floor(x / 60) === Math.floor(y / 60)
+    return same(x, y, depth - 1)
+  })
 }
 
 /**

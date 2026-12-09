@@ -107,6 +107,9 @@ export function applyPalette(dark: boolean, animate = false, afterToggle?: () =>
   root.classList.add("palette-fade")
   root.classList.toggle("dark", dark)
   afterToggle?.()
+  // The globe follows the blend frame by frame, and is woken for it if its
+  // loop had come to rest.
+  syncGlobeTheme()
   clearTimeout(fading)
   fading = setTimeout(() => root.classList.remove("palette-fade"), FADE + 80)
 }
@@ -136,6 +139,7 @@ export function applyScene(wraith: boolean, animate = false) {
   }
   root.classList.add("palette-fade")
   root.classList.toggle("wraith", wraith)
+  syncGlobeTheme()
   clearTimeout(fading)
   fading = setTimeout(() => root.classList.remove("palette-fade"), FADE + 80)
 }
