@@ -2,27 +2,7 @@ import type { Node } from "./api.ts"
 import { countryName } from "./countries.ts"
 import { convert, monthly, type Rates } from "./cost.ts"
 import { daysUntil, percent } from "./format.ts"
-
-/**
- * This period's usage as the plan meters it. The hub computes it; the switch
- * below serves only a hub from before `month_used`. One function for the card,
- * the node page, the table, the traffic order and the traffic warning, so a
- * node never reads 50 % on its card while the warning counts it at 90 %.
- */
-export function monthUsage(node: Pick<Node, "month_used" | "month_rx" | "month_tx" | "traffic_mode">): number {
-  if (typeof node.month_used === "number") return node.month_used
-  const { month_rx: rx, month_tx: tx } = node
-  switch (node.traffic_mode) {
-    case "up":
-      return tx
-    case "down":
-      return rx
-    case "max":
-      return Math.max(rx, tx)
-    default:
-      return rx + tx
-  }
-}
+import { monthUsage } from "./traffic.ts"
 
 /** The orders the list can be put in. `default` is the operator's own. */
 export const SORTS = [
@@ -151,8 +131,10 @@ export function hasStatus(n: Node, status: Status): boolean {
   switch (status) {
     case "offline":
       return !n.online && (n.cpu_cores > 0 || n.mem_total > 0)
-    case "traffic":
-      return n.traffic_limit > 0 && percent(monthUsage(n), n.traffic_limit) >= TRAFFIC_WARN
+    case "traffic": {
+      if (!(n.traffic_limit > 0)) return false
+      return percent(monthUsage(n), n.traffic_limit) >= TRAFFIC_WARN
+    }
     case "expiring": {
       const days = n.expires_in !== undefined ? n.expires_in : daysUntil(n.expires_at)
       return days !== null && days <= EXPIRY_WARN

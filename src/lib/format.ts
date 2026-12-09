@@ -1,38 +1,48 @@
 const UNITS = ["B", "KB", "MB", "GB", "TB", "PB"]
 
-const unitOf = (n: number) => Math.min(Math.floor(Math.log(n) / Math.log(1024)), UNITS.length - 1)
+function unitOf(n: number, base = 1024): number {
+  let i = 0
+  for (let threshold = base; i < UNITS.length - 1 && n >= threshold; threshold *= base) i++
+  return i
+}
+
+const trafficUnitBase = (base?: number) => base === 1000 ? 1000 : 1024
 
 /**
- * 1024-based, as VPS dashboards and `df` report bytes, but labelled MB/GB the way
- * `df -h` and hosting plans write them: no plan is sold as "1000 GiB", and the two
- * extra letters push the memory and traffic lines past their column.
- *
  * Three significant digits by default. Two decimals throughout would end the
  * card's lines in an ellipsis on a four-column grid; a pair sharing a unit
  * recovers them through pair() below.
  */
-export function bytes(n: number, digits?: number): string {
-  // `< 1` rather than `< 0`: a fraction of a byte puts `unitOf` at -1 and prints
-  // "512 undefined".
-  if (!n || n < 1) return "0 B"
-  const i = unitOf(n)
-  const v = n / 1024 ** i
+function formatBytes(n: number, base: number, digits?: number): string {
+  if (!Number.isFinite(n) || n < 1) return "0 B"
+  const i = unitOf(n, base)
+  const v = n / base ** i
   return `${v.toFixed(i === 0 ? 0 : (digits ?? (v >= 100 ? 0 : v >= 10 ? 1 : 2)))} ${UNITS[i]}`
+}
+
+export function bytes(n: number, digits?: number): string {
+  return formatBytes(n, 1024, digits)
+}
+
+/** Older hubs omit the provider's base and use 1024. */
+export function trafficBytes(n: number, base?: number): string {
+  return formatBytes(n, trafficUnitBase(base))
 }
 
 /**
  * A "used / total" pair. Sharing a unit means writing it once, and those four
  * characters are what allow the two decimals: 111px against the 122px a card in
  * the four-column grid provides, where separate units require 132px. A pair
- * spanning two units has nothing to save and falls back to bytes().
+ * spanning two units formats each side separately.
  */
-export function pair(used: number, total: number): string {
-  if (used > 0 && total > 0 && unitOf(used) === unitOf(total)) {
-    const i = unitOf(total)
-    const f = (n: number) => (n / 1024 ** i).toFixed(i === 0 ? 0 : 2)
+export function pair(used: number, total: number, base?: number): string {
+  const radix = trafficUnitBase(base)
+  const i = unitOf(total, radix)
+  if (used >= 1 && total >= 1 && Number.isFinite(used) && Number.isFinite(total) && unitOf(used, radix) === i) {
+    const f = (n: number) => (n / radix ** i).toFixed(i === 0 ? 0 : 2)
     return `${f(used)} / ${f(total)} ${UNITS[i]}`
   }
-  return `${bytes(used)} / ${bytes(total)}`
+  return `${formatBytes(used, radix)} / ${formatBytes(total, radix)}`
 }
 
 /**
