@@ -375,7 +375,9 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
     const per = tab === "resources" && hours >= 24 ? 2 : 1
     const points = Math.min(1440, Math.max(60, Math.round(panel / per)))
     const series = tab === "latency" ? "ping" : "metrics"
-    history<History>(`/nodes/${node.id}/metrics?hours=${hours}&points=${points}&series=${series}`, { rank: "high" })
+    // Dropped at its turn if the range, tab or node has moved on by then: the
+    // queue serves each rank in order, so a quick 1 h, 24 h, 7 d ran all three.
+    history<History>(`/nodes/${node.id}/metrics?hours=${hours}&points=${points}&series=${series}`, { rank: "high", wanted: () => active })
       .then((next) => settle(next))
       .catch((e: Error) => {
         if (!active) return

@@ -115,7 +115,7 @@ const StatusBadge = memo(function StatusBadge({ word, label, full, tone }: { wor
       <span className={cn(label && tone === "online" && "@max-[22rem]:sr-only")}>{word}</span>
       {label && <span>{label}</span>}
       {/* The exact figure, shown on hover, read out with the badge. */}
-      {full && <span className="sr-only">，{full}</span>}
+      {full && full !== word && <span className="sr-only">，{full}</span>}
     </Badge>
   )
 })

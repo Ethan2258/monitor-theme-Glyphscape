@@ -100,7 +100,18 @@ async function ask(source: (typeof SOURCES)[number]): Promise<Rates> {
  */
 async function fetchRates(): Promise<Rates | null> {
   const answers = await Promise.allSettled(SOURCES.map(ask))
-  return mergeRates(answers.flatMap((a) => (a.status === "fulfilled" ? [a.value] : [])), BUILT_IN.cny)
+  return mergeRates(answers.flatMap((a) => (a.status === "fulfilled" ? [a.value] : [])))
+}
+
+/**
+ * The rates to keep after a check: the answers, then what was kept from an
+ * earlier check where it is newer or the answers lack it, then the built-in
+ * table under both. The table as a layer of the answers instead, dated with
+ * them, won over a live rate kept from yesterday: with the mirror blocked,
+ * TWD fell back from yesterday's live rate to the built-in one.
+ */
+export function keepRates(next: Rates, saved: Rates | null): Rates {
+  return mergeRates(saved ? [next, saved] : [next], BUILT_IN.cny) ?? next
 }
 
 /**
@@ -164,7 +175,7 @@ export function useRates(live: boolean | null): Rates {
       asking = false
       if (!active || !next) return
       // What was kept fills in what the answers lack, and wins where it is newer.
-      const keep = { ...(mergeRates(saved ? [next, saved] : [next]) ?? next), at: Date.now() }
+      const keep = { ...keepRates(next, saved), at: Date.now() }
       adopt(keep)
       try {
         localStorage.setItem(KEY, JSON.stringify(keep))

@@ -271,15 +271,26 @@ export async function backfill(ids: number[], from: number, to: number) {
   // Only where a minute is missing, which a tab hidden for a few seconds
   // leaves none of: each return to the page asked for every node's history,
   // to add nothing. And one fill at a time.
-  if (filling || widestGap(from, to) <= 60_000) return
+  // A fill asked for while one runs -- the page hidden and shown again
+  // before the first had its answers -- runs after it, or the stretch hidden
+  // the second time stayed a hole in the line.
+  if (filling) {
+    again = [ids, from, to]
+    return
+  }
+  if (widestGap(from, to) <= 60_000) return
   filling = true
   try {
     await fill(ids, from, to)
   } finally {
     filling = false
+    const next = again
+    again = null
+    if (next) await backfill(...next)
   }
 }
 let filling = false
+let again: [number[], number, number] | null = null
 
 /** The longest stretch of the line between `from` and `to` (ms) with no entry on it. */
 export function widestGap(from: number, to: number): number {

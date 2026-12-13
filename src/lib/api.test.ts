@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import assert from "node:assert/strict"
-import { api, groupsOf, history, reuseNodes, safeNodes, sample, speedHistory, throughput, Unwanted, widestGap, type Node } from "./api.ts"
+import { api, backfill, groupsOf, history, reuseNodes, safeNodes, sample, speedHistory, throughput, Unwanted, widestGap, type Node } from "./api.ts"
 
 const node = { id: 1, metrics: { uptime: 100, cpu: 1, load: [0.1, 0.2, 0.3],
   mem_total: 1024, mem_used: 512, swap_total: 0, swap_used: 0, disk_total: 2048, disk_used: 1024,
@@ -140,4 +140,30 @@ console.log("throughput is kept per node")
   speedHistory.length = 0
   assert.equal(widestGap(t0, t0 + 600_000), 600_000, "an empty line is all gap")
   console.log("the fill looks for gaps first")
+}
+
+// A fill asked for while one runs runs after it, not never.
+{
+  speedHistory.length = 0
+  const started: string[] = []
+  const gates: (() => void)[] = []
+  globalThis.fetch = (async (url: string) => {
+    started.push(url)
+    await new Promise<void>((r) => gates.push(r))
+    return { ok: true, status: 200, json: async () => ({ metrics: [] }) }
+  }) as unknown as typeof fetch
+  const now = Date.now()
+  const first = backfill([1], now - 600_000, now)
+  const second = backfill([2], now - 300_000, now)
+  while (gates.length < 1) await new Promise((r) => setTimeout(r, 1))
+  assert.equal(started.length, 1, "one fill at a time")
+  gates.shift()!()
+  for (let i = 0; gates.length < 1; i++) {
+    assert.ok(i < 500, "the second fill never started")
+    await new Promise((r) => setTimeout(r, 1))
+  }
+  gates.shift()!()
+  await Promise.all([first, second])
+  assert.deepEqual(started.map((u) => u.split("?")[0]), ["/api/nodes/1/metrics", "/api/nodes/2/metrics"])
+  console.log("a fill asked for during another runs after it")
 }

@@ -1,6 +1,6 @@
 // The price figures: run with `npm test`, as format.test.ts is.
 import { convert, cycleMonths, monthly, remaining, sum, type Rates } from "./cost.ts"
-import { mergeRates, sameRates } from "./rates.ts"
+import { keepRates, mergeRates, sameRates } from "./rates.ts"
 
 let failed = 0
 function eq(got: unknown, want: unknown, what: string) {
@@ -64,6 +64,14 @@ eq(merged?.date, "2026-12-13", "日期取最新")
 eq(merged?.cny, { AED: 1.96, USD: 7.2, EUR: 7.8, TWD: 0.22, VND: 0.00028 }, "每个币种取最新，缺的由旧数据和内置表补上")
 eq(mergeRates([{ ...ecb, cny: { USD: 7.3 } }, ecb])?.cny.USD, 7.3, "同一天以排在前面的来源为准")
 eq(mergeRates([]), null, "没有来源")
+
+// A live rate kept from yesterday outranks the built-in table; the table fills
+// only what neither has.
+const kept = keepRates(ecb, { ...mirror, cny: { ...mirror.cny, TWD: 0.25 } })
+eq(kept.cny.TWD, 0.25, "昨天的实时汇率优先于内置表")
+eq(kept.cny.USD, 7.2, "今天的答复优先于昨天的")
+eq(kept.cny.AED, 1.817, "都没有的由内置表补上")
+eq(keepRates(ecb, null).cny.TWD, 0.2033, "没有保存过时用内置表")
 
 if (failed) {
   console.error(`\n${failed} 项不通过`)
