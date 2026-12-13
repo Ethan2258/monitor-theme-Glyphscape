@@ -233,7 +233,7 @@ export function Panel({ title, keys, readout, announce = false, said, children }
   return (
     <div className="min-w-0">
       <div className="relative mb-2 flex h-5 items-center justify-between gap-3">
-        <h4 className="truncate text-xs leading-4 font-medium text-muted-foreground">{title}</h4>
+        <h3 className="truncate text-xs leading-4 font-medium text-muted-foreground">{title}</h3>
         {keys && (
           <div className="flex shrink-0 items-center gap-3 text-[11px] leading-4 text-muted-foreground">
             {keys.map((k) => (

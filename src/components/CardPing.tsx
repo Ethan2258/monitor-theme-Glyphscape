@@ -253,6 +253,9 @@ function lossTone(loss: number): string {
   return "text-muted-foreground"
 }
 
+/** The strip in words, for a screen reader: what the colours show at a glance. */
+const spoken = (lines: ProbeLine[]) =>
+  lines.map((l) => `${l.name} ${ms(l.latest)}${l.typical !== null ? `，常态 ${ms(l.typical)}` : ""}${l.loss >= 1 ? `，丢包 ${l.loss.toFixed(1)} %` : ""}`).join("；")
 const ms = (v: number | null | undefined) => (v === undefined ? "—" : v === null ? "超时" : v < 1 ? "<1 ms" : `${Math.round(v)} ms`)
 
 function hhmm(sec: number): string {
@@ -322,7 +325,7 @@ export const CardPing = memo(function CardPing({ id, onOpen }: { id: number; onO
       <div
         role={clickable ? "button" : undefined}
         tabIndex={clickable ? 0 : undefined}
-        aria-label={clickable ? "查看网络延迟图表" : undefined}
+        aria-label={clickable ? `网络延迟：${spoken(lines)}。查看延迟图表` : undefined}
         onClick={clickable ? (e) => { e.stopPropagation(); onOpen(id, "latency") } : undefined}
         onKeyDown={clickable ? (e) => {
           if (e.key === "Enter" || e.key === " ") {
@@ -375,7 +378,7 @@ export const PingCell = memo(function PingCell({ id, onOpen }: { id: number; onO
       ref={box}
       role={clickable ? "button" : undefined}
       tabIndex={clickable ? 0 : undefined}
-      aria-label={clickable ? "查看网络延迟图表" : undefined}
+      aria-label={clickable ? `网络延迟：${spoken(lines)}。查看延迟图表` : undefined}
       data-tip={cellTip}
       onClick={clickable ? (e) => { e.stopPropagation(); onOpen(id, "latency") } : undefined}
       onKeyDown={clickable ? (e) => {

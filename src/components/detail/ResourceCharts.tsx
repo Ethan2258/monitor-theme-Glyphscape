@@ -163,7 +163,7 @@ const UptimeStrip = memo(function UptimeStrip({ availability, hours, narrow }: {
   }
   return (
     <div className="lg:col-span-2">
-      <h4 className="mb-2 flex h-5 items-center justify-between gap-3 text-xs leading-4 font-medium text-muted-foreground">
+      <h3 className="mb-2 flex h-5 items-center justify-between gap-3 text-xs leading-4 font-medium text-muted-foreground">
         <span className="shrink-0">在线率</span>
         {shown ? (
           <span className="tnum truncate text-foreground">
@@ -176,7 +176,7 @@ const UptimeStrip = memo(function UptimeStrip({ availability, hours, narrow }: {
             {pct((Math.floor(availability.up * 10000) / 100).toFixed(2))}
           </span>
         )}
-      </h4>
+      </h3>
       <div
         className="flex h-6 gap-px"
         style={{ marginLeft: CHART_MARGIN.left + axisWidth(narrow), marginRight: CHART_MARGIN.right }}

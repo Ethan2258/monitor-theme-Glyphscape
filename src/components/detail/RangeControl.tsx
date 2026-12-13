@@ -134,8 +134,10 @@ export function RangeControl({ window, value, onChange, label, inset }: {
       onKeyUp={settle}
       onBlur={settle}
       // Centred on its edge of the window, 14 px wide: wide enough to find
-      // with a pointer, and its grip lines say it can be taken.
-      className={`absolute inset-y-0 z-10 -ml-[7px] flex w-3.5 cursor-ew-resize touch-none items-center justify-center gap-[3px] rounded-[3px] bg-primary ${RING}`}
+      // with a pointer, and its grip lines say it can be taken. It takes a
+      // pointer 5 px further each side, 24 px in all, the least a target
+      // should be; the two handles side by side were 14 px each.
+      className={`absolute inset-y-0 z-10 -ml-[7px] flex w-3.5 cursor-ew-resize touch-none items-center justify-center gap-[3px] rounded-[3px] bg-primary before:absolute before:-inset-x-[5px] before:-inset-y-0.5 before:content-[''] ${RING}`}
       style={{ left: at(ts) }}
     >
       <span className="h-2 w-px bg-primary-foreground/80" />

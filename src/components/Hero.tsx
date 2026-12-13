@@ -366,6 +366,8 @@ export const Hero = memo(function Hero({ nodes, scope, region, onRegion, onOpen,
   if (!summary && !showGlobe) return <div className="h-24" />
   return (
     <section
+      // A landmark, so the overview is found and skipped like the list below it.
+      aria-label="概览"
       className={cn(
         // One bottom padding for both scenes: room for the realm's graveyard
         // under the globe, and open water below the figures for the pond.
