@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { startTransition, useEffect, useState } from "react"
 
 import { readNodesSnapshot, recordNodesSnapshot } from "./admin.ts"
 import { whenStill } from "./still.ts"
@@ -429,7 +429,11 @@ export function useNodes() {
       sample(safe, now)
       // Not mid-way through a palette change, where a full re-render would stall it.
       whenStill("nodes", () => {
-        setNodes(safe)
+        // In a transition, so the list is rendered in slices between the
+        // scenes' frames rather than as one long task: the first, at 1 ms a card
+        // on a desktop and several times that on a phone, took 77 ms for 30
+        // nodes and 147 ms for 100; then each push.
+        startTransition(() => setNodes(safe))
         setError(null)
         setClosed(false)
       })

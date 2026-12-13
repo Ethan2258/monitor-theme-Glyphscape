@@ -44,7 +44,13 @@ export const sceneDpr = () => (COARSE.matches ? 1 : 2)
  * every text box over the water, read back from layout -- of a quarter of all
  * frames on the list page. Its changes are measured once it has settled
  * instead: its digits are of one width, so the box it takes hardly moves while
- * it rolls, and the push's other changes still measure at once.
+ * it rolls.
+ *
+ * So is any other change of text alone, which is what a push otherwise is (the
+ * CPU peak, the traffic sums, the count online): measured at once, they made
+ * two or three measures of each push, as long as React's own work on it. Text
+ * a few pixels wider or narrower is a fraction of a second late on the water;
+ * elements added or removed, which can move whole lines, still measure at once.
  */
 const SETTLE_MS = 150
 export function followLayout(host: Element, measure: () => void): () => void {
@@ -59,7 +65,8 @@ export function followLayout(host: Element, measure: () => void): () => void {
   const sized = new ResizeObserver(soon)
   sized.observe(host)
   const changed = new MutationObserver((records) => {
-    for (const { target } of records) {
+    for (const { type, target } of records) {
+      if (type === "characterData") continue
       const el = target instanceof Element ? target : target.parentElement
       if (!el?.closest("[data-roll]")) return soon()
     }

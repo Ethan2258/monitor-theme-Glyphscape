@@ -175,6 +175,11 @@ export function Globe({ markers, selected, onPick }: {
     let hits: { code: string; x: number; y: number; reach: number }[] = []
     let raf = 0
     let last = performance.now()
+    // Cruising on its own, the globe is drawn at 30 frames a second, as the
+    // scenes are: some 1,050 dots a frame, and the turn too slow for the eye to
+    // tell from 60. A drag, a flick or an aim runs at the display's rate.
+    let cruising = false
+    let drawnAt = 0
     let inView = true
     // Whether the last frame drew a pulsing ring, the one thing that moves on a
     // globe whose view is still.
@@ -425,6 +430,7 @@ export function Globe({ markers, selected, onPick }: {
       // cancelled outright (see `seen` below) rather than woken every frame to
       // return at once.
       raf = inView ? requestAnimationFrame(tick) : 0
+      if (cruising && now - drawnAt < 1000 / 30 - 2) return
       const dt = Math.min(0.05, Math.max(0, (now - last) / 1000))
       last = now
       if (!inView || !view.size) return
@@ -432,6 +438,7 @@ export function Globe({ markers, selected, onPick }: {
       // Set where the view is braked to a halt and nothing will start it moving
       // again without an event that wakes the loop.
       let settled = false
+      cruising = false
 
       // Cluster the fleet eastward and anchor on the largest group; on first load
       // face it (or the initially selected country) without an intro whip.
@@ -515,6 +522,7 @@ export function Globe({ markers, selected, onPick }: {
         // resumes, so only the other reasons to hold still can settle it.
         settled = spin.lon === 0 && spin.lat === 0 && (pointerInside || reduced.matches || selected !== null)
       } else {
+        cruising = true
         // Brisk, uninterrupted eastward cruise, gently tilting latitude towards
         // whichever fleet cluster faces front.
         spin.lon += (CRUISE_SPEED - spin.lon) * (1 - Math.exp(-dt * 2.4))
@@ -538,6 +546,7 @@ export function Globe({ markers, selected, onPick }: {
         colors = readColors(canvas)
       }
       draw(now)
+      drawnAt = now
       // Still, with no ring pulsing and no blend under way -- reduced motion, or
       // a country picked whose nodes are all offline: each further frame would
       // draw the same picture, so the loop stops until `wake`.
