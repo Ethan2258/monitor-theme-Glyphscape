@@ -450,7 +450,7 @@ export default function App() {
         ? DEFAULT_ICON
         : INITIAL_ICON
   useEffect(() => syncFavicon(iconHref), [iconHref])
-  const rates = useRates(settings.live_rates)
+  const rates = useRates(config ? config.live_rates : null)
   const { nodes, error, closed } = useNodes()
   // What the list is narrowed to, held here so it survives a visit to a node's
   // page. The order is the visitor's preference and outlives the tab.

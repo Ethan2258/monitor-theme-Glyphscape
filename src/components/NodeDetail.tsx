@@ -375,7 +375,7 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
     const per = tab === "resources" && hours >= 24 ? 2 : 1
     const points = Math.min(1440, Math.max(60, Math.round(panel / per)))
     const series = tab === "latency" ? "ping" : "metrics"
-    history<History>(`/nodes/${node.id}/metrics?hours=${hours}&points=${points}&series=${series}`, true)
+    history<History>(`/nodes/${node.id}/metrics?hours=${hours}&points=${points}&series=${series}`, { rank: "high" })
       .then((next) => settle(next))
       .catch((e: Error) => {
         if (!active) return

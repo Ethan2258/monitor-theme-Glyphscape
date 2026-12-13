@@ -161,7 +161,8 @@ const Row = memo(function Row({ n, price, ping, rates, primary, onOpen }: {
           </div>
         )}
         <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
-          {price && worth ? `剩余 ${pick(worth)} · ` : ""}
+          {/* In the plan's own currency where it has no rate, as the card shows it. */}
+          {price && left !== null ? `剩余 ${worth ? pick(worth) : money(left, code)} · ` : ""}
           <span className={days !== null && days < 0 ? "text-hot" : days !== null && days <= 7 ? "text-warn" : undefined}>
             {days === null ? "长期" : days < 0 ? `已过期 ${-days} 天` : days === 0 ? "今天到期" : `${days} 天到期`}
           </span>

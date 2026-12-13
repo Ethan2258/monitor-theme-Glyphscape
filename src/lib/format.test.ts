@@ -172,6 +172,14 @@ eq(Math.round(sinceSeen({ last_seen: Date.now() / 1000 - 300 })), 300, "旧 hub 
   eq(daysUntil(at(-3)), -3, "已过期为负")
   eq(daysUntil(null), null, "无到期日")
   eq(daysUntil("不是日期"), null, "无法解析的日期")
+  // Across a daylight-saving change, still the calendar days.
+  const zone = process.env.TZ
+  process.env.TZ = "America/New_York"
+  eq(daysUntil("2027-03-15", new Date(2027, 2, 13, 23, 30).getTime()), 2, "夏令时开始前夜")
+  eq(daysUntil("2027-11-08", new Date(2027, 10, 6, 0, 30).getTime()), 2, "夏令时结束前")
+  eq(daysUntil("2027-03-13", new Date(2027, 2, 13, 23, 59).getTime()), 0, "当天")
+  if (zone === undefined) delete process.env.TZ
+  else process.env.TZ = zone
 }
 
 eq(uptime(0), "—", "没上报过就不写时长")
