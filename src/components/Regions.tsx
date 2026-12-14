@@ -1,9 +1,8 @@
 import { lazy, Suspense, useMemo, useState, useSyncExternalStore } from "react"
 
 import { Flag } from "@/components/Flag"
-import type { Marker } from "@/components/Globe"
 import type { Node } from "@/lib/api"
-import { countryName, placeOf } from "@/lib/countries"
+import { countryName } from "@/lib/countries"
 import { cn } from "@/lib/utils"
 
 /**
@@ -64,16 +63,6 @@ export function Regions({ nodes, selected, onPick }: {
     return [...by.values()].sort((a, b) => b.count - a.count)
   }, [nodes])
 
-  // A country this theme has no place for still has its chip; it only lacks a marker.
-  const markers = useMemo(
-    () =>
-      regions.flatMap<Marker>((r) => {
-        const place = placeOf(r.code)
-        return place ? [{ ...r, lat: place[0], lon: place[1] }] : []
-      }),
-    [regions],
-  )
-
   // One more than the limit is listed whole: a chip saying "+1" would take the
   // room of the country it stands for.
   // A phone lists every country in one row that scrolls sideways, so nothing
@@ -87,7 +76,7 @@ export function Regions({ nodes, selected, onPick }: {
   return (
     <div data-pond-avoid="" data-sky-ignore="" className="flex min-w-0 flex-col items-center gap-3 sm:gap-4 lg:w-[28.5rem]">
       <Suspense fallback={<div className={GLOBE_BOX} aria-hidden />}>
-        <ActiveGlobe markers={markers} selected={selected} onPick={onPick} />
+        <ActiveGlobe countries={regions} selected={selected} onPick={onPick} />
       </Suspense>
       {regions.length > 0 && (
         // Below sm, one row that scrolls sideways (bleeding to the screen's

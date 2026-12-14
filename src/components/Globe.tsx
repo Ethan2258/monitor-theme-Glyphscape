@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 
 import { countryName } from "@/lib/countries"
+import { placeOf } from "@/lib/places"
 import {
   cruiseLat,
   type Region,
@@ -111,12 +112,26 @@ function phase(code: string): number {
 /** Last camera angle, kept across Home <-> Detail visits so returning does not snap back. */
 let savedView: { lon: number; lat: number; fleet: string } | null = null
 
-export function Globe({ markers, selected, onPick }: {
-  markers: Marker[]
+export type Country = { code: string; count: number; online: number }
+
+export function Globe({ countries, selected, onPick }: {
+  /** The countries with nodes; each this theme has a place for gets a marker. */
+  countries: Country[]
   /** The country the list is narrowed to, if any. */
   selected: string | null
   onPick: (code: string | null) => void
 }) {
+  // A country with no place in the table still has its chip; it only lacks a
+  // marker. The table is here, in the globe's own file, rather than in the
+  // page's: a site without the globe never fetches it.
+  const markers = useMemo(
+    () =>
+      countries.flatMap<Marker>((r) => {
+        const place = placeOf(r.code)
+        return place ? [{ ...r, lat: place[0], lon: place[1] }] : []
+      }),
+    [countries],
+  )
   const canvasRef = useRef<HTMLCanvasElement>(null)
   // What the pointer is on, for the label beside it; `width` is the globe's own.
   const [tip, setTip] = useState<{ code: string; x: number; y: number; width: number } | null>(null)
