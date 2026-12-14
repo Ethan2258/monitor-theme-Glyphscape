@@ -104,28 +104,33 @@ async function fetchRates(): Promise<Rates | null> {
 }
 
 /**
- * The rates to keep after a check: the answers, then what was kept from an
- * earlier check where it is newer or the answers lack it, then the built-in
- * table under both. The table as a layer of the answers instead, dated with
- * them, won over a live rate kept from yesterday: with the mirror blocked,
- * TWD fell back from yesterday's live rate to the built-in one.
+ * The rates to store after a check: the answers, then what was stored from an
+ * earlier check where it is newer or the answers lack it. Live rates only:
+ * the built-in table stored with them took their date, and then won over a
+ * genuine rate from a source a day behind -- ECB's answer stored on the 13th
+ * carried the table's TWD, which beat the mirror's own TWD of the 12th.
  */
 export function keepRates(next: Rates, saved: Rates | null): Rates {
-  return mergeRates(saved ? [next, saved] : [next], BUILT_IN.cny) ?? next
+  return mergeRates(saved ? [next, saved] : [next]) ?? next
+}
+
+/** Live rates to count with: the built-in table fills what no source had. */
+export function withBuiltIn(live: Rates): Rates {
+  return { ...live, cny: { ...BUILT_IN.cny, ...live.cny } }
 }
 
 /**
  * Sets of rates as one: each currency at the newest rate any of them has for
- * it, over `base`, dated by the newest. On a tie the earlier set wins, the
+ * it, dated by the newest. On a tie the earlier set wins, the
  * first source, which carries the most currencies. Taking the newest set whole
  * dropped every currency only the others had: with the mirror blocked, as it
  * often is in mainland China, the ECB's 30 alone won, and nodes priced in TWD,
  * RUB, VND or AED left the totals as "无汇率".
  */
-export function mergeRates(sets: Rates[], base: Record<string, number> = {}): Rates | null {
+export function mergeRates(sets: Rates[]): Rates | null {
   if (!sets.length) return null
   const order = sets.map((r, i) => ({ r, i })).sort((a, b) => a.r.date.localeCompare(b.r.date) || b.i - a.i)
-  const cny = { ...base }
+  const cny: Record<string, number> = {}
   for (const { r } of order) Object.assign(cny, r.cny)
   return { cny, date: order[order.length - 1].r.date, live: true }
 }
@@ -147,7 +152,10 @@ export function sameRates(a: Rates, b: Rates): boolean {
  * off still called three third-party hosts.
  */
 export function useRates(live: boolean | null): Rates {
-  const [rates, setRates] = useState<Rates>(() => (live !== false && cached()) || BUILT_IN)
+  const [rates, setRates] = useState<Rates>(() => {
+    const saved = live !== false && cached()
+    return saved ? withBuiltIn(saved) : BUILT_IN
+  })
   useEffect(() => {
     // The same day's rates again, read back from storage on every check, keep
     // the object in hand: every card and the overview take it, and a new one
@@ -166,7 +174,7 @@ export function useRates(live: boolean | null): Rates {
     const refresh = async () => {
       const saved = cached()
       if (saved && current(saved)) {
-        if (active) adopt(saved)
+        if (active) adopt(withBuiltIn(saved))
         return
       }
       if (asking) return
@@ -176,7 +184,7 @@ export function useRates(live: boolean | null): Rates {
       if (!active || !next) return
       // What was kept fills in what the answers lack, and wins where it is newer.
       const keep = { ...keepRates(next, saved), at: Date.now() }
-      adopt(keep)
+      adopt(withBuiltIn(keep))
       try {
         localStorage.setItem(KEY, JSON.stringify(keep))
       } catch {
