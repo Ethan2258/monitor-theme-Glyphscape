@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 
 import { countryName } from "@/lib/countries"
+import { placeOf } from "@/lib/places"
 import {
   cruiseLat,
   type Region,
@@ -111,12 +112,26 @@ function phase(code: string): number {
 /** Last camera angle, kept across Home <-> Detail visits so returning does not snap back. */
 let savedView: { lon: number; lat: number; fleet: string } | null = null
 
-export function Globe({ markers, selected, onPick }: {
-  markers: Marker[]
+export type Country = { code: string; count: number; online: number }
+
+export function Globe({ countries, selected, onPick }: {
+  /** The countries with nodes; each this theme has a place for gets a marker. */
+  countries: Country[]
   /** The country the list is narrowed to, if any. */
   selected: string | null
   onPick: (code: string | null) => void
 }) {
+  // A country with no place in the table still has its chip; it only lacks a
+  // marker. The table is here, in the globe's own file, rather than in the
+  // page's: a site without the globe never fetches it.
+  const markers = useMemo(
+    () =>
+      countries.flatMap<Marker>((r) => {
+        const place = placeOf(r.code)
+        return place ? [{ ...r, lat: place[0], lon: place[1] }] : []
+      }),
+    [countries],
+  )
   const canvasRef = useRef<HTMLCanvasElement>(null)
   // What the pointer is on, for the label beside it; `width` is the globe's own.
   const [tip, setTip] = useState<{ code: string; x: number; y: number; width: number } | null>(null)
@@ -175,6 +190,11 @@ export function Globe({ markers, selected, onPick }: {
     let hits: { code: string; x: number; y: number; reach: number }[] = []
     let raf = 0
     let last = performance.now()
+    // Cruising on its own, the globe is drawn at 30 frames a second, as the
+    // scenes are: some 1,050 dots a frame, and the turn too slow for the eye to
+    // tell from 60. A drag, a flick or an aim runs at the display's rate.
+    let cruising = false
+    let drawnAt = 0
     let inView = true
     // Whether the last frame drew a pulsing ring, the one thing that moves on a
     // globe whose view is still.
@@ -425,6 +445,7 @@ export function Globe({ markers, selected, onPick }: {
       // cancelled outright (see `seen` below) rather than woken every frame to
       // return at once.
       raf = inView ? requestAnimationFrame(tick) : 0
+      if (cruising && now - drawnAt < 1000 / 30 - 2) return
       const dt = Math.min(0.05, Math.max(0, (now - last) / 1000))
       last = now
       if (!inView || !view.size) return
@@ -432,6 +453,7 @@ export function Globe({ markers, selected, onPick }: {
       // Set where the view is braked to a halt and nothing will start it moving
       // again without an event that wakes the loop.
       let settled = false
+      cruising = false
 
       // Cluster the fleet eastward and anchor on the largest group; on first load
       // face it (or the initially selected country) without an intro whip.
@@ -515,6 +537,7 @@ export function Globe({ markers, selected, onPick }: {
         // resumes, so only the other reasons to hold still can settle it.
         settled = spin.lon === 0 && spin.lat === 0 && (pointerInside || reduced.matches || selected !== null)
       } else {
+        cruising = true
         // Brisk, uninterrupted eastward cruise, gently tilting latitude towards
         // whichever fleet cluster faces front.
         spin.lon += (CRUISE_SPEED - spin.lon) * (1 - Math.exp(-dt * 2.4))
@@ -538,6 +561,7 @@ export function Globe({ markers, selected, onPick }: {
         colors = readColors(canvas)
       }
       draw(now)
+      drawnAt = now
       // Still, with no ring pulsing and no blend under way -- reduced motion, or
       // a country picked whose nodes are all offline: each further frame would
       // draw the same picture, so the loop stops until `wake`.

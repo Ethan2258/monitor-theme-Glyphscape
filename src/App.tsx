@@ -189,7 +189,8 @@ function useNodeRoute() {
           ? (next.charts && document.getElementById("node-tab-latency")) || document.querySelector<HTMLElement>("h1")
           : next.focus === null
             ? null
-            : document.querySelector<HTMLElement>(`[data-node="${next.focus}"]`)
+            // The card's link, its keyboard way in (NodeLink).
+            : document.querySelector<HTMLElement>(`[data-node="${next.focus}"] a[href]`)
       if (target) {
         // Guard against `content-visibility: auto` intrinsic-height drift when
         // returning to a card far down the list.
@@ -450,7 +451,7 @@ export default function App() {
         ? DEFAULT_ICON
         : INITIAL_ICON
   useEffect(() => syncFavicon(iconHref), [iconHref])
-  const rates = useRates(settings.live_rates)
+  const rates = useRates(config ? config.live_rates : null)
   const { nodes, error, closed } = useNodes()
   // What the list is narrowed to, held here so it survives a visit to a node's
   // page. The order is the visitor's preference and outlives the tab.

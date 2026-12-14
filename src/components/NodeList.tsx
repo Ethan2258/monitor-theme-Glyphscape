@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 
 import type { OpenNode } from "@/components/CardPing"
 import { EmptyState } from "@/components/EmptyState"
@@ -75,6 +75,7 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
   // any shown has one, so the rows line up, and on none otherwise.
   const remarks = shown.some((n) => n.public_remark)
   const wide = useWide()
+  const said = useSettled(shown.length === nodes.length ? `共 ${nodes.length} 台` : `显示 ${shown.length} / ${nodes.length} 台`)
 
   return (
     <>
@@ -85,6 +86,8 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
             {shown.length === nodes.length ? nodes.length : `${shown.length} / ${nodes.length}`}
           </span>
         </h2>
+        {/* What a filter or a search leaves, read out once typing has paused. */}
+        <p role="status" className="sr-only">{said}</p>
         {/* Group tabs appear only once the operator has grouped something, so
             a hub without groups keeps the page it always had. There may be
             dozens: the strip scrolls within itself. */}
@@ -190,4 +193,20 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
       )}
     </>
   )
+}
+
+/**
+ * `text` once it has held for half a second, and nothing until it first
+ * changes: for a live region, which then speaks once after a burst of typing
+ * rather than at every letter, and says nothing as the page loads.
+ */
+function useSettled(text: string): string {
+  const first = useRef(text)
+  const [settled, setSettled] = useState("")
+  useEffect(() => {
+    if (text === first.current && !settled) return
+    const timer = setTimeout(() => setSettled(text), 500)
+    return () => clearTimeout(timer)
+  }, [text, settled])
+  return settled
 }

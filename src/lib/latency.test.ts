@@ -1,5 +1,5 @@
 // The latency strip's colour and depth, and which probes it shows (latency.ts). Run with `npm test`.
-import { blockTier, pickProbes } from "./latency.ts"
+import { blockTier, pickProbes, recent } from "./latency.ts"
 
 let failed = 0
 function eq(got: unknown, want: unknown, what: string) {
@@ -40,6 +40,14 @@ eq(pickProbes(probes, "联通,不存在"), [[3, "北京联通"]], "找不到的�
 eq(pickProbes({ 5: "CMCC", 6: "CT", 7: "CU" }, ""), [[6, "CT"], [7, "CU"], [5, "CMCC"]], "三网按电信、联通、移动排")
 eq(pickProbes({ 1: "电信移动", 2: "移动" }, ""), [[1, "电信移动"], [2, "移动"]], "一个探测点只占一个运营商")
 eq(pickProbes({ 1: "a", 2: "b", 3: "c", 4: "d" }, ""), [[1, "a"], [2, "b"], [3, "c"]], "没有三网时取前三个")
+
+// The current reading only while it is recent: an hour's strip has 2-minute
+// blocks, so 5 minutes; a day's has 48-minute blocks, so 96.
+const end = 1_800_000_000
+eq(recent({ ts: end - 120 }, end, 120)?.ts, end - 120, "两分钟前的读数算当前")
+eq(recent({ ts: end - 3000 }, end, 120), undefined, "离线 50 分钟不算当前")
+eq(recent({ ts: end - 3000 }, end, 2880)?.ts, end - 3000, "一天的窗口里 50 分钟前仍算当前")
+eq(recent(undefined, end, 120), undefined, "没有样本")
 
 if (failed) {
   console.error(`

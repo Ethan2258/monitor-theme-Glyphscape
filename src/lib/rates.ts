@@ -100,9 +100,39 @@ async function ask(source: (typeof SOURCES)[number]): Promise<Rates> {
  */
 async function fetchRates(): Promise<Rates | null> {
   const answers = await Promise.allSettled(SOURCES.map(ask))
-  const got = answers.flatMap((a) => (a.status === "fulfilled" ? [a.value] : []))
-  // The newest date; on a tie, the first source, which carries the most currencies.
-  return got.reduce<Rates | null>((best, r) => (!best || r.date > best.date ? r : best), null)
+  return mergeRates(answers.flatMap((a) => (a.status === "fulfilled" ? [a.value] : [])))
+}
+
+/**
+ * The rates to store after a check: the answers, then what was stored from an
+ * earlier check where it is newer or the answers lack it. Live rates only:
+ * the built-in table stored with them took their date, and then won over a
+ * genuine rate from a source a day behind -- ECB's answer stored on the 13th
+ * carried the table's TWD, which beat the mirror's own TWD of the 12th.
+ */
+export function keepRates(next: Rates, saved: Rates | null): Rates {
+  return mergeRates(saved ? [next, saved] : [next]) ?? next
+}
+
+/** Live rates to count with: the built-in table fills what no source had. */
+export function withBuiltIn(live: Rates): Rates {
+  return { ...live, cny: { ...BUILT_IN.cny, ...live.cny } }
+}
+
+/**
+ * Sets of rates as one: each currency at the newest rate any of them has for
+ * it, dated by the newest. On a tie the earlier set wins, the
+ * first source, which carries the most currencies. Taking the newest set whole
+ * dropped every currency only the others had: with the mirror blocked, as it
+ * often is in mainland China, the ECB's 30 alone won, and nodes priced in TWD,
+ * RUB, VND or AED left the totals as "无汇率".
+ */
+export function mergeRates(sets: Rates[]): Rates | null {
+  if (!sets.length) return null
+  const order = sets.map((r, i) => ({ r, i })).sort((a, b) => a.r.date.localeCompare(b.r.date) || b.i - a.i)
+  const cny: Record<string, number> = {}
+  for (const { r } of order) Object.assign(cny, r.cny)
+  return { cny, date: order[order.length - 1].r.date, live: true }
 }
 
 /** Whether two sets of rates are the same day's, from the same kind of source, for the same currencies at the same values. */
@@ -116,9 +146,16 @@ export function sameRates(a: Rates, b: Rates): boolean {
  * The rates to count with: built in at first, then the newest this browser can
  * get. A page left open moves on by itself: it looks every hour, and again
  * when it comes back into view, whether a newer day's rates are out.
+ *
+ * `live` is null until the operator's settings are known: nothing is asked of
+ * the sources before then, or a first visit to a site with live rates turned
+ * off still called three third-party hosts.
  */
-export function useRates(live: boolean): Rates {
-  const [rates, setRates] = useState<Rates>(() => (live && cached()) || BUILT_IN)
+export function useRates(live: boolean | null): Rates {
+  const [rates, setRates] = useState<Rates>(() => {
+    const saved = live !== false && cached()
+    return saved ? withBuiltIn(saved) : BUILT_IN
+  })
   useEffect(() => {
     // The same day's rates again, read back from storage on every check, keep
     // the object in hand: every card and the overview take it, and a new one
@@ -126,6 +163,7 @@ export function useRates(live: boolean): Rates {
     // currencies are compared too: a later check the same day can bring a
     // fuller set from the second source than the first check had.
     const adopt = (next: Rates) => setRates((prev) => (sameRates(prev, next) ? prev : next))
+    if (live === null) return
     if (!live) {
       // oxlint-disable-next-line react/set-state-in-effect
       setRates(BUILT_IN)
@@ -136,7 +174,7 @@ export function useRates(live: boolean): Rates {
     const refresh = async () => {
       const saved = cached()
       if (saved && current(saved)) {
-        if (active) adopt(saved)
+        if (active) adopt(withBuiltIn(saved))
         return
       }
       if (asking) return
@@ -144,9 +182,9 @@ export function useRates(live: boolean): Rates {
       const next = await fetchRates()
       asking = false
       if (!active || !next) return
-      // A source answering with an older day than the one kept is ignored.
-      const keep = saved && saved.date > next.date ? { ...saved, at: Date.now() } : { ...next, at: Date.now() }
-      adopt(keep)
+      // What was kept fills in what the answers lack, and wins where it is newer.
+      const keep = { ...keepRates(next, saved), at: Date.now() }
+      adopt(withBuiltIn(keep))
       try {
         localStorage.setItem(KEY, JSON.stringify(keep))
       } catch {
@@ -157,7 +195,8 @@ export function useRates(live: boolean): Rates {
       if (!document.hidden) void refresh()
     }
     void refresh()
-    const timer = setInterval(refresh, CHECK)
+    // Hourly while in view; a hidden tab asks again when it comes back.
+    const timer = setInterval(onVisible, CHECK)
     document.addEventListener("visibilitychange", onVisible)
     return () => {
       active = false

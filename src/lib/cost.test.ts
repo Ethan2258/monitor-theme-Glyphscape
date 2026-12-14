@@ -1,6 +1,6 @@
 // The price figures: run with `npm test`, as format.test.ts is.
 import { convert, cycleMonths, monthly, remaining, sum, type Rates } from "./cost.ts"
-import { sameRates } from "./rates.ts"
+import { keepRates, mergeRates, sameRates, withBuiltIn } from "./rates.ts"
 
 let failed = 0
 function eq(got: unknown, want: unknown, what: string) {
@@ -55,6 +55,26 @@ eq(sameRates(day, { ...day, cny: { ...day.cny, KRW: 0.005 } }), false, "同一�
 eq(sameRates(day, { ...day, cny: { USD: 7.2, HKD: 0.91 } }), false, "同一天、数值不同")
 eq(sameRates(day, { ...day, date: "2026-12-10" }), false, "换了一天")
 eq(sameRates(day, { ...day, live: false }), false, "实时与内置")
+
+// Sources merged per currency: the newest rate of each, the rest kept.
+const ecb: Rates = { cny: { USD: 7.2, EUR: 7.8 }, date: "2026-12-13", live: true }
+const mirror: Rates = { cny: { USD: 7.1, EUR: 7.7, TWD: 0.22, VND: 0.00028 }, date: "2026-12-12", live: true }
+const merged = mergeRates([mirror, ecb])
+eq(merged?.date, "2026-12-13", "日期取最新")
+eq(merged?.cny, { USD: 7.2, EUR: 7.8, TWD: 0.22, VND: 0.00028 }, "每个币种取最新，缺的由旧数据补上")
+eq(mergeRates([{ ...ecb, cny: { USD: 7.3 } }, ecb])?.cny.USD, 7.3, "同一天以排在前面的来源为准")
+eq(mergeRates([]), null, "没有来源")
+
+// Only live rates are stored; the built-in table fills in at use. Stored with
+// them, it took their date and beat a source a day behind.
+const kept = keepRates(ecb, { ...mirror, cny: { ...mirror.cny, TWD: 0.25 } })
+eq(kept.cny.TWD, 0.25, "昨天的实时汇率保留")
+eq(kept.cny.USD, 7.2, "今天的答复优先于昨天的")
+eq(kept.cny.AED, undefined, "内置表不进存储")
+const ecbOnly = keepRates(ecb, null)
+eq(withBuiltIn(ecbOnly).cny.TWD, 0.2033, "用的时候由内置表补上")
+eq(keepRates({ ...mirror, cny: { ...mirror.cny, TWD: 0.25 } }, ecbOnly).cny.TWD, 0.25, "晚一天的来源补上真实汇率，不被内置值挡住")
+eq(withBuiltIn(kept).cny.USD, 7.2, "实时汇率优先于内置表")
 
 if (failed) {
   console.error(`\n${failed} 项不通过`)

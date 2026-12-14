@@ -10,7 +10,9 @@ import { useEffect } from "react"
  * One box for the whole page, moved and refilled by hand on each hint, so a
  * hover redraws nothing in React. Shown after a short pause, or at once while
  * moving from one hinted thing to the next, as along a latency strip; hidden
- * on leaving, pressing, scrolling or a key. A mouse or pen only: a touch has no
+ * on leaving, pressing, scrolling or a key. The pointer can move onto the hint
+ * and it stays, for a reader who magnifies the screen and has to take the
+ * pointer to the text to read it. A mouse or pen only: a touch has no
  * hover, and the hinted things there either do something on a tap or repeat
  * what is already on screen. Keyboard focus shows it too.
  */
@@ -29,7 +31,7 @@ export function TipLayer() {
     box.setAttribute("role", "tooltip")
     box.id = "page-tip"
     box.className =
-      "pointer-events-none fixed top-0 left-0 z-50 max-w-80 rounded-md border bg-popover px-2 py-1 text-xs text-foreground shadow-sm whitespace-pre-line"
+      "fixed top-0 left-0 z-50 max-w-80 rounded-md border bg-popover px-2 py-1 text-xs text-foreground shadow-sm whitespace-pre-line"
     box.hidden = true
     document.body.append(box)
 
@@ -100,6 +102,11 @@ export function TipLayer() {
 
     const over = (e: PointerEvent) => {
       if (e.pointerType === "touch") return
+      // Onto the hint itself, across the gap within LINGER: it stays.
+      if (target && box.contains(e.target as Node)) {
+        clearTimeout(timer)
+        return
+      }
       const el = tipOf(e.target as Element | null)
       if (el) want(el)
       else if (target) {

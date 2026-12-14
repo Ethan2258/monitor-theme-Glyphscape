@@ -1,7 +1,7 @@
 import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 
-import { history } from "@/lib/api"
-import { blockTier, MID_MS, pickProbes, SLOW_MS } from "@/lib/latency"
+import { history, Unwanted } from "@/lib/api"
+import { blockTier, MID_MS, pickProbes, recent, SLOW_MS } from "@/lib/latency"
 import { cn } from "@/lib/utils"
 
 /**
@@ -34,6 +34,33 @@ const inflight = new Set<string>()
 let cacheVersion = 0
 const EMPTY_RANKS: ReadonlyMap<number, number | null> = new Map()
 
+// How many cards near the screen, and sorts by latency, want each key now. A
+// query queued for a key no one wants by its turn is dropped (`history`), and
+// asked for again if its card comes back.
+const wanting = new Map<string, number>()
+function want(key: string) {
+  wanting.set(key, (wanting.get(key) ?? 0) + 1)
+  return () => {
+    const n = (wanting.get(key) ?? 1) - 1
+    if (n > 0) wanting.set(key, n)
+    else wanting.delete(key)
+  }
+}
+
+// The latency order follows the answers once a second at most: sorting by
+// latency asks for every node, and each answer re-sorted the whole list.
+let rankedAt = 0
+let rankTimer: ReturnType<typeof setTimeout> | null = null
+function ranksChanged() {
+  if (rankTimer) return
+  rankTimer = setTimeout(() => {
+    rankTimer = null
+    rankedAt = Date.now()
+    cacheVersion++
+    anyListeners.forEach((fn) => fn())
+  }, Math.max(0, rankedAt + 1000 - Date.now()))
+}
+
 function load(id: number, hours: number) {
   const key = `${id}:${hours}`
   const have = cache.get(key)
@@ -42,14 +69,16 @@ function load(id: number, hours: number) {
   const done = (entry: Entry) => {
     inflight.delete(key)
     cache.set(key, entry)
-    cacheVersion++
     listeners.get(key)?.forEach((fn) => fn())
-    anyListeners.forEach((fn) => fn())
+    ranksChanged()
   }
-  history<PingData>(`/nodes/${id}/metrics?series=ping&hours=${hours}&points=${SLOTS * 2}`)
+  history<PingData>(`/nodes/${id}/metrics?series=ping&hours=${hours}&points=${SLOTS * 2}`, { wanted: () => wanting.has(key) })
     .then((data) => done({ data, at: Date.now(), failed: false }))
-    // A failure is kept a quarter as long, and what came before stays shown.
-    .catch(() => done({ data: have?.data ?? null, at: Date.now() - (FRESH * 3) / 4, failed: true }))
+    .catch((e: unknown) => {
+      if (e instanceof Unwanted) inflight.delete(key)
+      // A failure is kept a quarter as long, and what came before stays shown.
+      else done({ data: have?.data ?? null, at: Date.now() - (FRESH * 3) / 4, failed: true })
+    })
 }
 
 /**
@@ -69,6 +98,7 @@ export function useNodePing(id: number, hours: number, active: boolean): Entry |
   )
   useEffect(() => {
     if (!active) return
+    const unwant = want(key)
     const refresh = () => {
       if (!document.hidden) load(id, hours)
     }
@@ -76,10 +106,11 @@ export function useNodePing(id: number, hours: number, active: boolean): Entry |
     const timer = setInterval(refresh, FRESH / 2)
     document.addEventListener("visibilitychange", refresh)
     return () => {
+      unwant()
       clearInterval(timer)
       document.removeEventListener("visibilitychange", refresh)
     }
-  }, [id, hours, active])
+  }, [id, hours, active, key])
   return entry
 }
 
@@ -101,6 +132,7 @@ export function usePingRanks(ids: number[], active: boolean, settings: PingSetti
   const idsKey = enabled ? ids.join(",") : ""
   useEffect(() => {
     if (!enabled || !idsKey) return
+    const unwant = idsKey.split(",").map((raw) => want(`${raw}:${hours}`))
     const loadAll = () => {
       if (document.hidden) return
       for (const raw of idsKey.split(",")) load(Number(raw), hours)
@@ -109,6 +141,7 @@ export function usePingRanks(ids: number[], active: boolean, settings: PingSetti
     const timer = setInterval(loadAll, FRESH / 2)
     document.addEventListener("visibilitychange", loadAll)
     return () => {
+      unwant.forEach((fn) => fn())
       clearInterval(timer)
       document.removeEventListener("visibilitychange", loadAll)
     }
@@ -177,7 +210,9 @@ export function probeLines(data: PingData | null | undefined, wanted: string, ho
       return answered.length ? median(answered) : null
     })
     const answered = rows.map((r) => r.latency).filter((v): v is number => v !== null)
-    const last = rows[rows.length - 1]
+    // None when the last is old: a node gone offline 50 minutes into an hour
+    // read its last answer as current, and sorted with the fastest.
+    const last = recent(rows[rows.length - 1], end, span / SLOTS)
     return {
       id,
       name,
@@ -218,6 +253,9 @@ function lossTone(loss: number): string {
   return "text-muted-foreground"
 }
 
+/** The strip in words, for a screen reader: what the colours show at a glance. */
+const spoken = (lines: ProbeLine[]) =>
+  lines.map((l) => `${l.name} ${ms(l.latest)}${l.typical !== null ? `，常态 ${ms(l.typical)}` : ""}${l.loss >= 1 ? `，丢包 ${l.loss.toFixed(1)} %` : ""}`).join("；")
 const ms = (v: number | null | undefined) => (v === undefined ? "—" : v === null ? "超时" : v < 1 ? "<1 ms" : `${Math.round(v)} ms`)
 
 function hhmm(sec: number): string {
@@ -287,7 +325,7 @@ export const CardPing = memo(function CardPing({ id, onOpen }: { id: number; onO
       <div
         role={clickable ? "button" : undefined}
         tabIndex={clickable ? 0 : undefined}
-        aria-label={clickable ? "查看网络延迟图表" : undefined}
+        aria-label={clickable ? `网络延迟：${spoken(lines)}。查看延迟图表` : undefined}
         onClick={clickable ? (e) => { e.stopPropagation(); onOpen(id, "latency") } : undefined}
         onKeyDown={clickable ? (e) => {
           if (e.key === "Enter" || e.key === " ") {
@@ -340,7 +378,7 @@ export const PingCell = memo(function PingCell({ id, onOpen }: { id: number; onO
       ref={box}
       role={clickable ? "button" : undefined}
       tabIndex={clickable ? 0 : undefined}
-      aria-label={clickable ? "查看网络延迟图表" : undefined}
+      aria-label={clickable ? `网络延迟：${spoken(lines)}。查看延迟图表` : undefined}
       data-tip={cellTip}
       onClick={clickable ? (e) => { e.stopPropagation(); onOpen(id, "latency") } : undefined}
       onKeyDown={clickable ? (e) => {

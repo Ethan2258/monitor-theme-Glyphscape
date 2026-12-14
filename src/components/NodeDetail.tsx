@@ -179,7 +179,7 @@ function parts(...items: (string | undefined | null)[]): React.ReactNode {
 function Facts({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="min-w-0">
-      <h3 className="mb-1 text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">{title}</h3>
+      <h2 className="mb-1 text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">{title}</h2>
       <dl>{children}</dl>
     </section>
   )
@@ -375,7 +375,9 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
     const per = tab === "resources" && hours >= 24 ? 2 : 1
     const points = Math.min(1440, Math.max(60, Math.round(panel / per)))
     const series = tab === "latency" ? "ping" : "metrics"
-    history<History>(`/nodes/${node.id}/metrics?hours=${hours}&points=${points}&series=${series}`, true)
+    // Dropped at its turn if the range, tab or node has moved on by then: the
+    // queue serves each rank in order, so a quick 1 h, 24 h, 7 d ran all three.
+    history<History>(`/nodes/${node.id}/metrics?hours=${hours}&points=${points}&series=${series}`, { rank: "high", wanted: () => active })
       .then((next) => settle(next))
       .catch((e: Error) => {
         if (!active) return
@@ -836,6 +838,8 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
           the ranges smaller pills beneath -- drawn alike, the two rows read as
           one control wrapped onto a second line. */}
       <div ref={area} id="node-charts" className="space-y-3 scroll-mt-4 border-t pt-3">
+        {/* The charts' panels are headed h3, under this; the facts above are h2. */}
+        <h2 className="sr-only">图表</h2>
         {/* A tablist as the pattern has it: one tab stop, the arrows, Home and
             End moving between the tabs and choosing as they go. */}
         <div

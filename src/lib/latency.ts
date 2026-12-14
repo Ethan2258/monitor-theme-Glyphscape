@@ -61,3 +61,13 @@ export function pickProbes(probes: Record<string, string>, wanted: string): [num
   }
   return (carriers.length ? carriers : all).slice(0, 3)
 }
+
+/**
+ * The newest sample `last`, if it is recent enough to count as the current
+ * reading: within two of the strip's blocks (`slot` seconds each) of `end`
+ * (unix seconds), and five minutes in any case, so that a node that has gone
+ * quiet reads as having no latency rather than its last answer.
+ */
+export function recent<T extends { ts: number }>(last: T | undefined, end: number, slot: number): T | undefined {
+  return last && end - last.ts <= Math.max(300, 2 * slot) ? last : undefined
+}

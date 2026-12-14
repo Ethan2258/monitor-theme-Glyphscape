@@ -1,4 +1,4 @@
-import { memo, type CSSProperties } from "react"
+import { memo, type CSSProperties, type ReactNode } from "react"
 import { BackIcon, InIcon, OutIcon, TagIcon } from "@/components/icons"
 import {
   siAlmalinux, siAlpinelinux, siArchlinux, siCentos, siDebian, siFedora, siLinux, siOpensuse, siRedhat,
@@ -26,6 +26,27 @@ const DISTROS: [string, SimpleIcon][] = [
   ["centos", siCentos], ["rocky", siRockylinux], ["almalinux", siAlmalinux], ["red hat", siRedhat],
   ["fedora", siFedora], ["arch", siArchlinux], ["opensuse", siOpensuse],
 ]
+
+/**
+ * A node's name, as the link to its page: what the keyboard and a screen
+ * reader reach a card or a table row by, and what a middle or modified click
+ * opens in a new tab. A plain click goes on to the card or row around it,
+ * which opens the page in place with its transition.
+ */
+export function NodeLink({ id, children }: { id: number; children: ReactNode }) {
+  return (
+    <a
+      href={`/node/${id}`}
+      className="outline-none"
+      onClick={(e) => {
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) e.stopPropagation()
+        else e.preventDefault()
+      }}
+    >
+      {children}
+    </a>
+  )
+}
 
 // A node that has reported once has told the hub its shape -- cores, memory,
 // disk -- and the hub retains its traffic totals whether connected or not. A node
@@ -88,10 +109,13 @@ const StatusBadge = memo(function StatusBadge({ word, label, full, tone }: { wor
         )}
       />
       {/* In a card narrower than 22 rem -- every column of a grid -- the dot
-          says online or offline and the word gives its room to the node's
-          name. A wider card, and the node page, keep it. */}
-      <span className={cn(label && "@max-[22rem]:sr-only")}>{word}</span>
+          says online and the word gives its room to the node's name. Not
+          offline: its dot is 1.2:1 from the online one, too close to tell by
+          colour alone. A wider card, and the node page, keep it. */}
+      <span className={cn(label && tone === "online" && "@max-[22rem]:sr-only")}>{word}</span>
       {label && <span>{label}</span>}
+      {/* The exact figure, shown on hover, read out with the badge. */}
+      {full && full !== word && <span className="sr-only">，{full}</span>}
     </Badge>
   )
 })
@@ -218,7 +242,9 @@ const CardHead = memo(function CardHead({ node, name, os, virt, arch, days, stat
       <div className="min-w-0">
         <div className="flex min-w-0 items-center gap-1.5">
           <Country node={node} />
-          <h3 className="truncate font-medium @max-[20rem]:text-[14px] @max-[20rem]:tracking-tight" data-tip={name} data-tip-overflow="">{name}</h3>
+          <h3 className="truncate font-medium @max-[20rem]:text-[14px] @max-[20rem]:tracking-tight" data-tip={name} data-tip-overflow="">
+            <NodeLink id={node.id}>{name}</NodeLink>
+          </h3>
         </div>
         <p className="mt-1 flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
           {os && <OsIcon os={os} />}
@@ -266,6 +292,11 @@ export const NodeCard = memo(function NodeCard({ node, price, remarks, rates, pr
 
   return (
     <Card
+      // Anywhere on the card opens the node, for a mouse or a finger; for the
+      // keyboard and a screen reader the way in is the link on its name
+      // (NodeLink). The card itself was a button holding another (the latency
+      // strip), named by all 188 characters of its text, which changed with
+      // every push.
       onClick={() => onOpen(node.id)}
       // Where the page returns focus on coming back from this node's page.
       data-node={node.id}
@@ -280,18 +311,16 @@ export const NodeCard = memo(function NodeCard({ node, price, remarks, rates, pr
       // holding each at its last measured height (330px until it has one), so
       // the scrollbar does not jump as they come into view.
       //
-      // Focus is a ring rather than the 1px outline every element gets, which
-      // was lost against the card's own border.
+      // The link's focus is drawn as a ring round the whole card rather than
+      // the 1px outline every element gets, which was lost against the card's
+      // own border.
       className={cn(
-        "@container min-w-0 cursor-pointer flex-col p-4 transition-colors outline-none hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-focus",
+        "@container min-w-0 cursor-pointer flex-col p-4 transition-colors hover:border-ring has-[a:focus-visible]:border-ring has-[a:focus-visible]:ring-[3px] has-[a:focus-visible]:ring-focus",
         "[content-visibility:auto] [contain-intrinsic-block-size:auto_380px]",
         // Gone quiet: a red edge and a faint red wash, so it is found at a glance
         // in a grid of live ones.
         !node.online && deployed(node) ? "border-hot/40 bg-[color-mix(in_srgb,var(--hot)_5%,var(--card))]" : "bg-card",
       )}
-      role="button"
-      tabIndex={0}
-      onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onOpen(node.id))}
     >
       <CardHead
         node={node}
@@ -311,7 +340,7 @@ export const NodeCard = memo(function NodeCard({ node, price, remarks, rates, pr
       {(node.public_remark || remarks) && (
         <p
           // A phone shows one card a row, with no neighbour to line up with.
-          className={cn("mt-2 h-4 truncate text-xs text-muted-foreground", !node.public_remark && "max-sm:hidden")}
+          className={cn("mt-2 h-[1lh] truncate text-xs text-muted-foreground", !node.public_remark && "max-sm:hidden")}
           data-tip={node.public_remark || undefined}
           data-tip-overflow=""
           aria-hidden={node.public_remark ? undefined : true}

@@ -1,7 +1,7 @@
 import { memo } from "react"
 
 import { PingCell, type OpenNode } from "@/components/CardPing"
-import { Country, daysLeft, deployed } from "@/components/NodeCard"
+import { Country, daysLeft, deployed, NodeLink } from "@/components/NodeCard"
 import { Card } from "@/components/ui/card"
 import type { Node } from "@/lib/api"
 import { convert, remaining, type Rates } from "@/lib/cost"
@@ -51,17 +51,19 @@ export function NodeTable({ nodes, price, ping = true, rates, primary, onOpen }:
   const columns = ping ? COLUMNS_PING : COLUMNS_NO_PING
   return (
     <Card className="flex-col overflow-x-auto bg-card">
-      <div className={ping ? "min-w-[75rem]" : "min-w-[66rem]"}>
-        <div className={cn(columns, "border-b px-5 py-2.5 text-xs text-muted-foreground")}>
-          <span>节点</span>
-          <span>状态</span>
-          <span>CPU</span>
-          <span>内存</span>
-          <span>硬盘</span>
-          <span>网速</span>
-          {ping && <span>延迟</span>}
-          <span>本期流量</span>
-          <span>{price ? "价格 · 剩余" : "到期"}</span>
+      {/* A table to a screen reader as well, so each figure is read with its
+          column's name; drawn as a grid, which a <table> would not allow. */}
+      <div role="table" aria-label="节点列表" className={ping ? "min-w-[75rem]" : "min-w-[66rem]"}>
+        <div role="row" className={cn(columns, "border-b px-5 py-2.5 text-xs text-muted-foreground")}>
+          <span role="columnheader">节点</span>
+          <span role="columnheader">状态</span>
+          <span role="columnheader">CPU</span>
+          <span role="columnheader">内存</span>
+          <span role="columnheader">硬盘</span>
+          <span role="columnheader">网速</span>
+          {ping && <span role="columnheader">延迟</span>}
+          <span role="columnheader">本期流量</span>
+          <span role="columnheader">{price ? "价格 · 剩余" : "到期"}</span>
         </div>
         {nodes.map((n) => (
           <Row key={n.id} n={n} price={price} ping={ping} rates={rates} primary={primary} onOpen={onOpen} />
@@ -95,33 +97,35 @@ const Row = memo(function Row({ n, price, ping, rates, primary, onOpen }: {
   const columns = ping ? COLUMNS_PING : COLUMNS_NO_PING
   return (
     <div
-      role="button"
+      role="row"
       // Where the page returns focus on coming back from this node's page.
       data-node={n.id}
-      tabIndex={0}
+      // A click anywhere opens the node; the keyboard's way in is the link on
+      // its name, as on the cards (NodeLink).
       onClick={() => onOpen(n.id)}
-      onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onOpen(n.id))}
       // Rows out of view are skipped by the browser on each push, held at
       // their last measured height (about a row's, 70px, until measured), as
       // the cards are. Focus is an inset ring as well as the tint, which alone
       // was too faint to follow from row to row.
       className={cn(
         columns,
-        "cursor-pointer border-b px-5 py-3 transition-colors last:border-b-0 hover:bg-secondary/50 focus-visible:bg-secondary/50 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-focus focus-visible:ring-inset",
+        "cursor-pointer border-b px-5 py-3 transition-colors last:border-b-0 hover:bg-secondary/50 has-[a:focus-visible]:bg-secondary/50 has-[a:focus-visible]:ring-[3px] has-[a:focus-visible]:ring-focus has-[a:focus-visible]:ring-inset",
         "[content-visibility:auto] [contain-intrinsic-block-size:auto_70px]",
         !n.online && "text-muted-foreground",
       )}
     >
-      <div className="min-w-0">
+      <div role="cell" className="min-w-0">
         <div className="flex min-w-0 items-center gap-2">
           <Country node={n} />
-          <span className="truncate text-sm font-medium" data-tip={n.name} data-tip-overflow="">{n.name}</span>
+          <span className="truncate text-sm font-medium" data-tip={n.name} data-tip-overflow="">
+            <NodeLink id={n.id}>{n.name}</NodeLink>
+          </span>
         </div>
         <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
           {n.public_remark || [n.virt !== "none" && n.virt, n.arch, n.cpu_cores ? `${n.cpu_cores} 核` : ""].filter(Boolean).join(" · ") || "等待首次上报"}
         </div>
       </div>
-      <div className="tnum min-w-0 text-xs">
+      <div role="cell" className="tnum min-w-0 text-xs">
         <div className="flex items-center gap-1.5">
           <span className={cn("size-1.5 shrink-0 rounded-full", n.online ? "bg-online" : deployed(n) ? "bg-offline" : "bg-muted-foreground/40")} />
           {n.online ? "在线" : deployed(n) ? "离线" : "未接入"}
@@ -130,15 +134,27 @@ const Row = memo(function Row({ n, price, ping, rates, primary, onOpen }: {
           {n.online ? (m ? uptime(m.uptime) : "") : deployed(n) && sinceSeen(n) >= 60 ? uptime(sinceSeen(n)) : ""}
         </div>
       </div>
-      <Bar pct={m ? m.cpu : null} foot={m ? m.load.map((x) => x.toFixed(2)).join(" ") : undefined} />
-      <Bar pct={m ? percent(m.mem_used, m.mem_total) : null} foot={m ? bytes(m.mem_total) : undefined} />
-      <Bar pct={m ? percent(m.disk_used, m.disk_total) : null} foot={m ? bytes(m.disk_total) : undefined} />
-      <div className="tnum min-w-0 text-xs">
-        <div className="truncate"><span className="text-rx">↓</span> {m ? rate(m.net_rx) : "—"}</div>
-        <div className="mt-0.5 truncate"><span className="text-tx">↑</span> {m ? rate(m.net_tx) : "—"}</div>
+      <div role="cell" className="min-w-0">
+        <Bar pct={m ? m.cpu : null} foot={m ? m.load.map((x) => x.toFixed(2)).join(" ") : undefined} />
       </div>
-      {ping && <PingCell id={n.id} onOpen={onOpen} />}
-      <div className="min-w-0">
+      <div role="cell" className="min-w-0">
+        <Bar pct={m ? percent(m.mem_used, m.mem_total) : null} foot={m ? bytes(m.mem_total) : undefined} />
+      </div>
+      <div role="cell" className="min-w-0">
+        <Bar pct={m ? percent(m.disk_used, m.disk_total) : null} foot={m ? bytes(m.disk_total) : undefined} />
+      </div>
+      {/* The arrows a fifth of the way to the text colour: as the page's own
+          rx/tx they were 3.6:1 on the light palette, under text's 4.5:1. */}
+      <div role="cell" className="tnum min-w-0 text-xs">
+        <div className="truncate"><span className="text-[color-mix(in_srgb,var(--rx)_80%,var(--foreground))]">↓</span> {m ? rate(m.net_rx) : "—"}</div>
+        <div className="mt-0.5 truncate"><span className="text-[color-mix(in_srgb,var(--tx)_80%,var(--foreground))]">↑</span> {m ? rate(m.net_tx) : "—"}</div>
+      </div>
+      {ping && (
+        <div role="cell" className="min-w-0">
+          <PingCell id={n.id} onOpen={onOpen} />
+        </div>
+      )}
+      <div role="cell" className="min-w-0">
         {n.traffic_limit > 0 ? (
           <Bar pct={percent(used, n.traffic_limit)} foot={`${usedLabel} / ${trafficBytes(n.traffic_limit, n.traffic_base)}`} />
         ) : (
@@ -147,7 +163,7 @@ const Row = memo(function Row({ n, price, ping, rates, primary, onOpen }: {
           </div>
         )}
       </div>
-      <div className="tnum min-w-0 text-xs">
+      <div role="cell" className="tnum min-w-0 text-xs">
         {price && (
           <div className="truncate" data-tip={billed ? `账单 ${money(n.price, code)}` : undefined}>
             {n.price > 0 ? (
@@ -161,7 +177,8 @@ const Row = memo(function Row({ n, price, ping, rates, primary, onOpen }: {
           </div>
         )}
         <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
-          {price && worth ? `剩余 ${pick(worth)} · ` : ""}
+          {/* In the plan's own currency where it has no rate, as the card shows it. */}
+          {price && left !== null ? `剩余 ${worth ? pick(worth) : money(left, code)} · ` : ""}
           <span className={days !== null && days < 0 ? "text-hot" : days !== null && days <= 7 ? "text-warn" : undefined}>
             {days === null ? "长期" : days < 0 ? `已过期 ${-days} 天` : days === 0 ? "今天到期" : `${days} 天到期`}
           </span>
