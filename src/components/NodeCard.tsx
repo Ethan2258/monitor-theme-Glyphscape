@@ -13,6 +13,7 @@ import { Meter } from "@/components/Meter"
 import { TRAFFIC_WARN } from "@/lib/filter"
 import type { Node } from "@/lib/api"
 import { convert, remaining, type Rates } from "@/lib/cost"
+import { cancelIntentPrefetch, onIntentDown, onIntentEnter } from "@/lib/detail-cache"
 import { bytes, cycle, daysUntil, FOREVER, money, osName, pair, percent, rate, sinceSeen, trafficBytes, uptime } from "@/lib/format"
 import { monthUsage } from "@/lib/traffic"
 import { cn } from "@/lib/utils"
@@ -297,6 +298,13 @@ export const NodeCard = memo(function NodeCard({ node, price, remarks, rates, pr
       // (NodeLink). The card itself was a button holding another (the latency
       // strip), named by all 188 characters of its text, which changed with
       // every push.
+      onPointerEnter={(e) => {
+        if (!(e.target as Element).closest?.("[data-ping-open]")) onIntentEnter(e.pointerType, node.id, "resources")
+      }}
+      onPointerLeave={() => cancelIntentPrefetch(node.id, "resources")}
+      onPointerDown={(e) => {
+        if (!(e.target as Element).closest?.("[data-ping-open]")) onIntentDown(e.pointerType, e.button, node.id, "resources")
+      }}
       onClick={() => onOpen(node.id)}
       // Where the page returns focus on coming back from this node's page.
       data-node={node.id}

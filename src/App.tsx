@@ -301,6 +301,8 @@ function swapPage(change: () => void) {
         setTimeout(resolve, 1000)
       }),
   )
+  void swap.ready.catch(() => {})
+  void swap.updateCallbackDone.catch(() => {})
   void swap.finished
     .finally(() => {
       if (routeSwapSeq === seq) root.classList.remove("route-swap")
@@ -308,6 +310,34 @@ function swapPage(change: () => void) {
     .catch(() => {})
 }
 let landed: (() => void) | null = null
+let viewLanded: (() => void) | null = null
+
+/** Smoothly cross-fade between cards and table layouts on the compositor. */
+function swapView(change: () => void) {
+  if (typeof document.startViewTransition !== "function" || MOTION.matches || document.hidden) {
+    startTransition(change)
+    return
+  }
+  hush(200)
+  const seq = ++routeSwapSeq
+  const root = document.documentElement
+  root.classList.add("route-swap")
+  const swap = document.startViewTransition(
+    () =>
+      new Promise<void>((resolve) => {
+        viewLanded = resolve
+        startTransition(change)
+        setTimeout(resolve, 1000)
+      }),
+  )
+  void swap.ready.catch(() => {})
+  void swap.updateCallbackDone.catch(() => {})
+  void swap.finished
+    .finally(() => {
+      if (routeSwapSeq === seq) root.classList.remove("route-swap")
+    })
+    .catch(() => {})
+}
 
 const DARK_MEDIA = matchMedia("(prefers-color-scheme: dark)")
 
@@ -463,6 +493,17 @@ export default function App() {
   // Cards or a table: the visitor's own preference.
   const [layout, setLayout] = useState<"cards" | "table">(() => (stored("inkpond:view") === "table" ? "table" : "cards"))
   useEffect(() => store("inkpond:view", layout), [layout])
+  useLayoutEffect(() => {
+    if (viewLanded) {
+      const done = viewLanded
+      viewLanded = null
+      queueMicrotask(done)
+    }
+  }, [layout])
+  const onView = useCallback((next: "cards" | "table") => {
+    if (next === layout) return
+    swapView(() => setLayout(next))
+  }, [layout])
 
   const loadMe = useCallback(() => {
     return api<Me>("/me")
@@ -526,7 +567,19 @@ export default function App() {
   const searched = useMemo(() => searchNodes(scoped.shown, query), [scoped.shown, query])
   const view = useMemo(() => ({ ...scoped, shown: searched }), [scoped, searched])
   const overview = scoped.shown
-  const pickRegion = useCallback((region: string | null) => setFilters((f) => ({ ...f, region })), [])
+  const filtersRef = useRef(filters)
+  useEffect(() => {
+    filtersRef.current = filters
+  }, [filters])
+  const onFilters = useCallback((next: Filters) => {
+    // Keep search typing synchronous so the controlled input caret never jumps;
+    // wrap discrete filter/sort toggles in a transition to keep clicks responsive.
+    if (next.query !== filtersRef.current.query) setFilters(next)
+    else startTransition(() => setFilters(next))
+  }, [])
+  const pickRegion = useCallback((region: string | null) => {
+    startTransition(() => setFilters((f) => ({ ...f, region })))
+  }, [])
   // A tab or a country that has emptied is let go of, so a later one of the
   // same name does not take the page over.
   useEffect(() => {
@@ -688,7 +741,7 @@ export default function App() {
             shown={view.shown}
             counts={view.counts}
             filters={filters}
-            onFilters={setFilters}
+            onFilters={onFilters}
             onOpen={go}
             onPrefetch={prefetchDetail}
             toolbar={settings.show_toolbar}
@@ -697,7 +750,7 @@ export default function App() {
             rates={rates}
             primary={primary}
             view={layout}
-            onView={setLayout}
+            onView={onView}
           />
         )}
         </div>

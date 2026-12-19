@@ -5,6 +5,7 @@ import { Country, daysLeft, deployed, NodeLink } from "@/components/NodeCard"
 import { Card } from "@/components/ui/card"
 import type { Node } from "@/lib/api"
 import { convert, remaining, type Rates } from "@/lib/cost"
+import { cancelIntentPrefetch, onIntentDown, onIntentEnter } from "@/lib/detail-cache"
 import { bytes, cycle, FOREVER, money, pct as formatPct, percent, rate, sinceSeen, trafficBytes, uptime } from "@/lib/format"
 import { monthUsage } from "@/lib/traffic"
 import { cn } from "@/lib/utils"
@@ -102,6 +103,13 @@ const Row = memo(function Row({ n, price, ping, rates, primary, onOpen }: {
       data-node={n.id}
       // A click anywhere opens the node; the keyboard's way in is the link on
       // its name, as on the cards (NodeLink).
+      onPointerEnter={(e) => {
+        if (!(e.target as Element).closest?.("[data-ping-open]")) onIntentEnter(e.pointerType, n.id, "resources")
+      }}
+      onPointerLeave={() => cancelIntentPrefetch(n.id, "resources")}
+      onPointerDown={(e) => {
+        if (!(e.target as Element).closest?.("[data-ping-open]")) onIntentDown(e.pointerType, e.button, n.id, "resources")
+      }}
       onClick={() => onOpen(n.id)}
       // Rows out of view are skipped by the browser on each push, held at
       // their last measured height (about a row's, 70px, until measured), as

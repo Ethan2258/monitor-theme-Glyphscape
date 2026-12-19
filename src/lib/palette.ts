@@ -62,6 +62,8 @@ function crossFade(toggle: () => void | Promise<void>): boolean {
     const res = toggle()
     if (res && typeof (res as Promise<void>).then === "function") await res
   })
+  void swap.ready.catch(() => {})
+  void swap.updateCallbackDone.catch(() => {})
   void swap.finished
     .finally(() => {
       if (swapSeq === seq) root.classList.remove("palette-swap")

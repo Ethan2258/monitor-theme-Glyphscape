@@ -268,7 +268,12 @@ export function openAdmin(e: ClickLike) {
   // clicking "状态面板" (`<a href="/">`) transitions smoothly back to `/`.
   const vtStyle = document.createElement("style")
   vtStyle.textContent =
-    "@view-transition{navigation:auto;}::view-transition-old(root),::view-transition-new(root){animation-duration:160ms;animation-timing-function:cubic-bezier(0.22,1,0.36,1)}"
+    "@view-transition{navigation:auto;}" +
+    "@keyframes admin-vt-in{from{opacity:0}}" +
+    "::view-transition-old(root),::view-transition-new(root){mix-blend-mode:normal}" +
+    "::view-transition-old(root){animation:none}" +
+    "::view-transition-new(root){animation:admin-vt-in 180ms cubic-bezier(0.22,1,0.36,1) both}" +
+    "@media(prefers-reduced-motion:reduce){::view-transition-old(root),::view-transition-new(root){animation-duration:0.01ms}}"
 
   const handoff = async () => {
     const restoreFetch = installFetchSnapshot()
@@ -305,7 +310,10 @@ export function openAdmin(e: ClickLike) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches
   if (!reduced && typeof document.startViewTransition === "function") {
     try {
-      document.startViewTransition(handoff)
+      const swap = document.startViewTransition(handoff)
+      void swap.ready.catch(() => {})
+      void swap.updateCallbackDone.catch(() => {})
+      void swap.finished.catch(() => {})
     } catch {
       void handoff()
     }

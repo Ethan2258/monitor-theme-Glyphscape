@@ -222,10 +222,24 @@ export const Plot = memo(function Plot({ rows, time, value, series, sync, focusa
 
   useEffect(() => onActive?.(row), [row, onActive])
 
+  // Cache the SVG's viewport x-offset on pointer enter/down so pointermove
+  // computes the hovered row with zero synchronous layout reads.
+  const svgLeft = useRef<number | null>(null)
+  useEffect(() => {
+    svgLeft.current = null
+  }, [w])
+  useEffect(() => {
+    const clear = () => {
+      svgLeft.current = null
+    }
+    addEventListener("scroll", clear, { passive: true })
+    return () => removeEventListener("scroll", clear)
+  }, [])
+
   const at = (e: PointerEvent<SVGSVGElement>) => {
     if (!g || !rows.length) return null
-    const rect = e.currentTarget.getBoundingClientRect()
-    const x = e.clientX - rect.left
+    const left = svgLeft.current ?? (svgLeft.current = e.currentTarget.getBoundingClientRect().left)
+    const x = e.clientX - left
     if (x < g.left - 8 || x > g.right + 8) return null
     const [t0, t1] = time.domain
     const ts = t0 + ((x - g.left) / (g.right - g.left)) * (t1 - t0)
@@ -274,16 +288,23 @@ export const Plot = memo(function Plot({ rows, time, value, series, sync, focusa
           tabIndex={focusable ? 0 : undefined}
           onKeyDown={focusable ? onKey : undefined}
           onBlur={focusable ? () => point(null) : undefined}
+          onPointerEnter={(e) => {
+            svgLeft.current = e.currentTarget.getBoundingClientRect().left
+          }}
           onPointerMove={(e) => {
             if (e.pointerType === "mouse" || touched.current) point(at(e))
           }}
           onPointerDown={(e) => {
+            svgLeft.current = e.currentTarget.getBoundingClientRect().left
             if (e.pointerType === "mouse") return
             touched.current = true
             point(at(e))
           }}
           onPointerLeave={(e) => {
-            if (e.pointerType === "mouse") point(null)
+            if (e.pointerType === "mouse") {
+              svgLeft.current = null
+              point(null)
+            }
           }}
         >
           <Frame g={g} value={value} time={time} ticks={ticks} />

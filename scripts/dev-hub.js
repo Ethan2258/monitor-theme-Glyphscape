@@ -45,8 +45,17 @@
     return { id: i + 1, seed: s, name: i < SEED.length ? s[0] : `${s[0]} ${Math.floor(i / SEED.length) + 1}` }
   })
 
-  function today() {
-    return new Date().toISOString().slice(0, 10)
+  const RESET_DAYS = [1, 1, 15, 1, 25, 1, 31, 1, 1, 10, 1, 1]
+  function periodStartDate(resetDay) {
+    const d = new Date()
+    let y = d.getFullYear(), m = d.getMonth() + 1
+    const last = (yr, mo) => new Date(Date.UTC(yr, mo, 0)).getUTCDate()
+    const clamped = Math.min(resetDay, last(y, m))
+    if (d.getDate() < clamped) {
+      if (m === 1) { y--; m = 12 } else m--
+    }
+    const day = Math.min(resetDay, last(y, m))
+    return `${y}-${String(m).padStart(2, "0")}-${String(day).padStart(2, "0")}`
   }
   function plusDays(days) {
     return new Date(Date.now() + days * 86400e3).toISOString().slice(0, 10)
@@ -102,7 +111,9 @@
         : { last_seen: online ? now : now - OFFLINE_FOR, last_seen_ago: online ? 0 : OFFLINE_FOR }),
       billing_cycle: cycle, currency, price,
       expires_at: expires === null ? null : plusDays(expires), expires_in: expires,
-      traffic_limit: 1024 * GiB, traffic_mode: "sum", traffic_reset_day: 1, month_start: today().slice(0, 8) + "01",
+      traffic_limit: 1024 * GiB, traffic_mode: "sum",
+      traffic_reset_day: RESET_DAYS[(n.id - 1) % RESET_DAYS.length],
+      month_start: periodStartDate(RESET_DAYS[(n.id - 1) % RESET_DAYS.length]),
       month_rx: month, month_tx: month / 2, month_used: month * 1.5,
       day_rx: Math.round(month / 20), day_tx: Math.round(month / 40), total_rx: total, total_tx: total / 2,
     }

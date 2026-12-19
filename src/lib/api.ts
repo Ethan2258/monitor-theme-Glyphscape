@@ -64,6 +64,10 @@ export type Node = {
   traffic_limit: number
   traffic_mode: string
   traffic_reset_day: number
+  /** Seconds past midnight (0..86399) at which the billing period resets. Panel only; absent on older hubs. */
+  traffic_reset_time?: number
+  /** IANA timezone for billing resets (empty means the hub's zone). Panel only; absent on older hubs. */
+  billing_timezone?: string
   total_rx: number
   total_tx: number
   month_rx: number

@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
 
 import { RING } from "./chart"
 
@@ -52,7 +52,10 @@ export function RangeControl({ window, value, onChange, label, inset }: {
   const track = useRef<HTMLDivElement>(null)
   const [draft, setDraft] = useState<Range | null>(null)
   const latest = useRef<Range | null>(null)
-  const drag = useRef<{ mode: Mode; x: number; from: Range; id: number } | null>(null)
+  const drag = useRef<{ mode: Mode; x: number; from: Range; id: number; width: number } | null>(null)
+  const raf = useRef(0)
+  const pending = useRef<(() => void) | null>(null)
+  useEffect(() => () => cancelAnimationFrame(raf.current), [])
 
   const [w0, w1] = window
   const span = Math.max(1, w1 - w0)
@@ -64,9 +67,23 @@ export function RangeControl({ window, value, onChange, label, inset }: {
   const move = (next: Range) => {
     latest.current = next
     setDraft(next)
-    onChange(whole(next), false)
+    const rangeVal = whole(next)
+    pending.current = () => onChange(rangeVal, false)
+    if (!raf.current) {
+      raf.current = requestAnimationFrame(() => {
+        raf.current = 0
+        const run = pending.current
+        pending.current = null
+        run?.()
+      })
+    }
   }
   const commit = () => {
+    if (raf.current) {
+      cancelAnimationFrame(raf.current)
+      raf.current = 0
+    }
+    pending.current = null
     const last = latest.current
     if (!last) return
     latest.current = null
@@ -76,6 +93,8 @@ export function RangeControl({ window, value, onChange, label, inset }: {
 
   const grab = (mode: Mode) => (e: PointerEvent<HTMLElement>) => {
     if (e.button !== 0 || drag.current) return
+    const width = track.current?.clientWidth ?? 0
+    if (!width) return
     // No text selection, and no scroll on a touch screen, while dragging.
     e.preventDefault()
     e.stopPropagation()
@@ -83,13 +102,12 @@ export function RangeControl({ window, value, onChange, label, inset }: {
     // which is for a visitor who got there by keyboard.
     if (mode !== "move") e.currentTarget.focus({ preventScroll: true, focusVisible: false })
     e.currentTarget.setPointerCapture(e.pointerId)
-    drag.current = { mode, x: e.clientX, from: range, id: e.pointerId }
+    drag.current = { mode, x: e.clientX, from: range, id: e.pointerId, width }
   }
   const follow = (e: PointerEvent<HTMLElement>) => {
     const d = drag.current
-    const width = track.current?.clientWidth
-    if (!d || d.id !== e.pointerId || !width) return
-    move(shift(d.from, d.mode, ((e.clientX - d.x) / width) * span, window, min))
+    if (!d || d.id !== e.pointerId) return
+    move(shift(d.from, d.mode, ((e.clientX - d.x) / d.width) * span, window, min))
   }
   const release = () => {
     drag.current = null

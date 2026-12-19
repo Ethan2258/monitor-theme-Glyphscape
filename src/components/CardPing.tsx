@@ -1,6 +1,7 @@
 import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 
 import { history, Unwanted } from "@/lib/api"
+import { cancelIntentPrefetch, onIntentDown, onIntentEnter } from "@/lib/detail-cache"
 import { blockTier, MID_MS, pickProbes, recent, SLOW_MS } from "@/lib/latency"
 import { cn } from "@/lib/utils"
 
@@ -299,6 +300,27 @@ function ProbeRow({ line, hours }: { line: ProbeLine; hours: number }) {
 
 export type OpenNode = (id: number, tab?: "resources" | "latency") => void
 
+// One shared observer for every card and table row on the page, instead of
+// allocating a separate IntersectionObserver per node while scrolling.
+let nearObserver: IntersectionObserver | null = null
+const nearCallbacks = new WeakMap<Element, (near: boolean) => void>()
+function observeNear(el: Element, onChange: (near: boolean) => void): () => void {
+  if (!nearObserver) {
+    nearObserver = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) nearCallbacks.get(e.target)?.(e.isIntersecting)
+      },
+      { rootMargin: "200px" },
+    )
+  }
+  nearCallbacks.set(el, onChange)
+  nearObserver.observe(el)
+  return () => {
+    nearCallbacks.delete(el)
+    nearObserver?.unobserve(el)
+  }
+}
+
 /**
  * The card's latency block: asks once the card nears the screen, draws
  * nothing for a node without probes, and keeps its height while it loads so
@@ -310,13 +332,14 @@ export const CardPing = memo(function CardPing({ id, onOpen }: { id: number; onO
   const [near, setNear] = useState(false)
   useEffect(() => {
     if (!show || !box.current) return
-    const io = new IntersectionObserver(([e]) => setNear(e.isIntersecting), { rootMargin: "200px" })
-    io.observe(box.current)
-    return () => io.disconnect()
+    return observeNear(box.current, setNear)
   }, [show])
   const entry = useNodePing(id, hours, show && near)
+  const lines = useMemo(
+    () => (show ? probeLines(entry?.data, probes, hours) : []),
+    [show, entry?.data, probes, hours],
+  )
   if (!show) return null
-  const lines = probeLines(entry?.data, probes, hours)
   // Answered with no probes at all: nothing to show, and no space kept.
   if (entry && !entry.failed && lines.length === 0) return <div ref={box} />
   const clickable = !!onOpen && lines.length > 0
@@ -325,7 +348,11 @@ export const CardPing = memo(function CardPing({ id, onOpen }: { id: number; onO
       <div
         role={clickable ? "button" : undefined}
         tabIndex={clickable ? 0 : undefined}
+        data-ping-open={clickable ? "" : undefined}
         aria-label={clickable ? `网络延迟：${spoken(lines)}。查看延迟图表` : undefined}
+        onPointerEnter={clickable ? (e) => { e.stopPropagation(); onIntentEnter(e.pointerType, id, "latency") } : undefined}
+        onPointerLeave={clickable ? () => cancelIntentPrefetch(id, "latency") : undefined}
+        onPointerDown={clickable ? (e) => { e.stopPropagation(); onIntentDown(e.pointerType, e.button, id, "latency") } : undefined}
         onClick={clickable ? (e) => { e.stopPropagation(); onOpen(id, "latency") } : undefined}
         onKeyDown={clickable ? (e) => {
           if (e.key === "Enter" || e.key === " ") {
@@ -363,12 +390,13 @@ export const PingCell = memo(function PingCell({ id, onOpen }: { id: number; onO
   const [near, setNear] = useState(false)
   useEffect(() => {
     if (!show || !box.current) return
-    const io = new IntersectionObserver(([e]) => setNear(e.isIntersecting), { rootMargin: "200px" })
-    io.observe(box.current)
-    return () => io.disconnect()
+    return observeNear(box.current, setNear)
   }, [show])
   const entry = useNodePing(id, hours, show && near)
-  const lines = probeLines(entry?.data, probes, hours)
+  const lines = useMemo(
+    () => (show ? probeLines(entry?.data, probes, hours) : []),
+    [show, entry?.data, probes, hours],
+  )
   const clickable = !!onOpen && lines.length > 0
   const cellTip = lines.length
     ? `${lines.map((l) => `${l.name} ${ms(l.latest)}${l.loss >= 1 ? ` · 丢包 ${l.loss.toFixed(1)} %` : ""}`).join("\n")}${clickable ? "\n点击查看延迟图表" : ""}`
@@ -378,8 +406,12 @@ export const PingCell = memo(function PingCell({ id, onOpen }: { id: number; onO
       ref={box}
       role={clickable ? "button" : undefined}
       tabIndex={clickable ? 0 : undefined}
+      data-ping-open={clickable ? "" : undefined}
       aria-label={clickable ? `网络延迟：${spoken(lines)}。查看延迟图表` : undefined}
       data-tip={cellTip}
+      onPointerEnter={clickable ? (e) => { e.stopPropagation(); onIntentEnter(e.pointerType, id, "latency") } : undefined}
+      onPointerLeave={clickable ? () => cancelIntentPrefetch(id, "latency") : undefined}
+      onPointerDown={clickable ? (e) => { e.stopPropagation(); onIntentDown(e.pointerType, e.button, id, "latency") } : undefined}
       onClick={clickable ? (e) => { e.stopPropagation(); onOpen(id, "latency") } : undefined}
       onKeyDown={clickable ? (e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -442,7 +474,10 @@ export function PingSummaryLines({ lines, onClick }: { lines: ProbeLine[]; onCli
 export function PingSummary({ id, onClick }: { id: number; onClick?: () => void }) {
   const { show, probes, hours } = useContext(PingConfig)
   const entry = useNodePing(id, hours, show)
-  const lines = probeLines(entry?.data, probes, hours)
+  const lines = useMemo(
+    () => (show ? probeLines(entry?.data, probes, hours) : []),
+    [show, entry?.data, probes, hours],
+  )
   if (!show || !lines.length) return null
   return <PingSummaryLines lines={lines} onClick={onClick} />
 }
