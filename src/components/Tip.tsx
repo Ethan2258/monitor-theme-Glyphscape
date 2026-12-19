@@ -37,6 +37,7 @@ export function TipLayer() {
 
     let target: HTMLElement | null = null
     let timer = 0
+    let aliveTimer = 0
     let closedAt = 0
 
     const place = (el: HTMLElement) => {
@@ -48,6 +49,22 @@ export function TipLayer() {
       const y = below ? r.bottom + GAP : r.top - GAP - h
       box.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`
     }
+    const attrObserver = new MutationObserver(() => {
+      if (!target) return
+      if (!target.isConnected) {
+        hide()
+        return
+      }
+      const next = target.dataset.tip
+      if (!next || (target.hasAttribute("data-tip-overflow") && target.scrollWidth <= target.clientWidth + 1)) {
+        hide()
+        return
+      }
+      if (box.textContent !== next) {
+        box.textContent = next
+        place(target)
+      }
+    })
     const show = (el: HTMLElement) => {
       const text = el.dataset.tip
       if (!text) return
@@ -56,12 +73,21 @@ export function TipLayer() {
       box.hidden = false
       place(el)
       el.setAttribute("aria-describedby", box.id)
+      attrObserver.disconnect()
+      attrObserver.observe(el, { attributes: true, attributeFilter: ["data-tip"] })
+      clearInterval(aliveTimer)
+      aliveTimer = window.setInterval(() => {
+        if (target && !target.isConnected) hide()
+      }, 400)
     }
     const hide = () => {
       clearTimeout(timer)
+      clearInterval(aliveTimer)
+      aliveTimer = 0
+      attrObserver.disconnect()
       pending = null
       if (!target) return
-      target.removeAttribute("aria-describedby")
+      if (target.isConnected) target.removeAttribute("aria-describedby")
       target = null
       closedAt = performance.now()
       box.hidden = true
@@ -136,6 +162,7 @@ export function TipLayer() {
     addEventListener("pointerdown", hide, { passive: true })
     addEventListener("keydown", hide)
     addEventListener("scroll", hide, { passive: true, capture: true })
+    addEventListener("popstate", hide)
     addEventListener("blur", hide)
     document.addEventListener("focusin", focus)
     document.addEventListener("focusout", blur)
@@ -147,6 +174,7 @@ export function TipLayer() {
       removeEventListener("pointerdown", hide)
       removeEventListener("keydown", hide)
       removeEventListener("scroll", hide, { capture: true })
+      removeEventListener("popstate", hide)
       removeEventListener("blur", hide)
       document.removeEventListener("focusin", focus)
       document.removeEventListener("focusout", blur)

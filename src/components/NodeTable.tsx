@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card"
 import type { Node } from "@/lib/api"
 import { convert, remaining, type Rates } from "@/lib/cost"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter } from "@/lib/detail-cache"
+import { TRAFFIC_WARN, type SortKey } from "@/lib/filter"
 import { bytes, cycle, FOREVER, money, pct as formatPct, percent, rate, sinceSeen, trafficBytes, uptime } from "@/lib/format"
 import { monthUsage } from "@/lib/traffic"
 import { cn } from "@/lib/utils"
@@ -19,20 +20,67 @@ import { cn } from "@/lib/utils"
 const COLUMNS_PING = "grid grid-cols-[minmax(10rem,2.2fr)_minmax(5.5rem,1fr)_minmax(6rem,1fr)_repeat(2,minmax(5.5rem,1fr))_minmax(6.5rem,1.15fr)_minmax(8rem,1.15fr)_minmax(7.5rem,1.15fr)_minmax(10rem,1.5fr)] items-center gap-x-4"
 const COLUMNS_NO_PING = "grid grid-cols-[minmax(12rem,2.4fr)_minmax(5.5rem,1fr)_minmax(6rem,1fr)_repeat(2,minmax(5.5rem,1fr))_minmax(6.5rem,1.15fr)_minmax(7.5rem,1.15fr)_minmax(10rem,1.5fr)] items-center gap-x-4"
 
-/** A percentage over a thin bar: red past nine tenths, like the cards' meters. */
-const Bar = memo(function Bar({ pct, foot }: { pct: number | null; foot?: string }) {
+/** A percentage over a thin bar: red past 90 %, amber past `warn`, eased on the compositor like Meter.tsx. */
+const Bar = memo(function Bar({ pct, foot, warn }: { pct: number | null; foot?: string; warn?: number }) {
   if (pct === null) return <span className="text-muted-foreground">—</span>
+  const filled = Math.min(100, Math.max(0, pct))
   const hot = pct >= 90
+  const warned = !hot && warn !== undefined && pct >= warn
   return (
     <div className="min-w-0">
-      <div className={cn("tnum text-[13px] font-medium", hot && "text-hot")}>{formatPct(pct < 10 ? pct.toFixed(1) : pct.toFixed(0))}</div>
+      <div className={cn("tnum text-[13px] font-medium", hot && "text-hot", warned && "text-warn")}>
+        {formatPct(pct < 10 ? pct.toFixed(1) : pct.toFixed(0))}
+      </div>
       <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-muted">
-        <div className={cn("h-full rounded-full", hot ? "bg-hot" : "bg-foreground/80")} style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />
+        <div
+          className={cn(
+            "h-full w-full rounded-full transition-transform duration-500 motion-reduce:transition-none",
+            hot ? "bg-hot" : warned ? "bg-warn" : "bg-foreground/80",
+          )}
+          style={{ transform: `translateX(${filled - 100}%)` }}
+        />
       </div>
       {foot && <div className="tnum mt-1 truncate text-[11px] text-muted-foreground">{foot}</div>}
     </div>
   )
 })
+
+function SortHeader({
+  label,
+  sortKey,
+  activeSort,
+  asc = false,
+  onSort,
+}: {
+  label: string
+  sortKey: SortKey
+  activeSort?: SortKey
+  asc?: boolean
+  onSort?: (next: SortKey) => void
+}) {
+  const active = activeSort === sortKey
+  if (!onSort) return <span role="columnheader">{label}</span>
+  return (
+    <span role="columnheader" aria-sort={active ? (asc ? "ascending" : "descending") : "none"} className="min-w-0">
+      <button
+        type="button"
+        onClick={() => onSort(active ? "default" : sortKey)}
+        data-tip={active ? "点击恢复默认排序" : `按${label}排序`}
+        className={cn(
+          "-mx-1.5 -my-1 inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-left transition-colors outline-none hover:bg-secondary/70 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-focus",
+          active && "font-medium text-foreground",
+        )}
+      >
+        <span className="truncate">{label}</span>
+        {active && (
+          <span aria-hidden className="tnum shrink-0 text-[10px] leading-none text-muted-foreground">
+            {asc ? "↑" : "↓"}
+          </span>
+        )}
+      </button>
+    </span>
+  )
+}
 
 /**
  * The nodes as a table, one row each: for a long list, where cards make the
@@ -41,13 +89,15 @@ const Bar = memo(function Bar({ pct, foot }: { pct: number | null; foot?: string
  * and what it costs -- so the two views read alike. Below a laptop's width the
  * table scrolls sideways rather than squeezing its columns.
  */
-export function NodeTable({ nodes, price, ping = true, rates, primary, onOpen }: {
+export function NodeTable({ nodes, price, ping = true, rates, primary, onOpen, sort, onSort }: {
   nodes: Node[]
   price: boolean
   ping?: boolean
   rates: Rates
   primary: "CNY" | "USD"
   onOpen: OpenNode
+  sort?: SortKey
+  onSort?: (sort: SortKey) => void
 }) {
   const columns = ping ? COLUMNS_PING : COLUMNS_NO_PING
   return (
@@ -56,15 +106,17 @@ export function NodeTable({ nodes, price, ping = true, rates, primary, onOpen }:
           column's name; drawn as a grid, which a <table> would not allow. */}
       <div role="table" aria-label="节点列表" className={ping ? "min-w-[75rem]" : "min-w-[66rem]"}>
         <div role="row" className={cn(columns, "border-b px-5 py-2.5 text-xs text-muted-foreground")}>
-          <span role="columnheader">节点</span>
+          <SortHeader label="节点" sortKey="name" activeSort={sort} asc onSort={onSort} />
           <span role="columnheader">状态</span>
-          <span role="columnheader">CPU</span>
-          <span role="columnheader">内存</span>
-          <span role="columnheader">硬盘</span>
-          <span role="columnheader">网速</span>
-          {ping && <span role="columnheader">延迟</span>}
-          <span role="columnheader">本期流量</span>
-          <span role="columnheader">{price ? "价格 · 剩余" : "到期"}</span>
+          <SortHeader label="CPU" sortKey="cpu" activeSort={sort} onSort={onSort} />
+          <SortHeader label="内存" sortKey="mem" activeSort={sort} onSort={onSort} />
+          <SortHeader label="硬盘" sortKey="disk" activeSort={sort} onSort={onSort} />
+          <SortHeader label="网速" sortKey="speed" activeSort={sort} onSort={onSort} />
+          {ping && <SortHeader label="延迟" sortKey="ping" activeSort={sort} asc onSort={onSort} />}
+          <SortHeader label="本期流量" sortKey="traffic" activeSort={sort} onSort={onSort} />
+          {price
+            ? <SortHeader label="价格 · 剩余" sortKey="price" activeSort={sort} onSort={onSort} />
+            : <SortHeader label="到期" sortKey="expiry" activeSort={sort} asc onSort={onSort} />}
         </div>
         {nodes.map((n) => (
           <Row key={n.id} n={n} price={price} ping={ping} rates={rates} primary={primary} onOpen={onOpen} />
@@ -164,7 +216,7 @@ const Row = memo(function Row({ n, price, ping, rates, primary, onOpen }: {
       )}
       <div role="cell" className="min-w-0">
         {n.traffic_limit > 0 ? (
-          <Bar pct={percent(used, n.traffic_limit)} foot={`${usedLabel} / ${trafficBytes(n.traffic_limit, n.traffic_base)}`} />
+          <Bar pct={percent(used, n.traffic_limit)} warn={TRAFFIC_WARN} foot={`${usedLabel} / ${trafficBytes(n.traffic_limit, n.traffic_base)}`} />
         ) : (
           <div className="tnum text-xs">
             {usedLabel} <span className="text-muted-foreground">· {FOREVER}</span>

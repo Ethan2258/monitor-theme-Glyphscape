@@ -78,7 +78,7 @@ export function Toolbar({ query, sort, view, ping = true, onQuery, onSort, onVie
               onQuery("")
               inputRef.current?.focus()
             }}
-            className="absolute top-1/2 right-1.5 inline-flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-sm text-muted-foreground transition-colors before:absolute before:-inset-y-2.5 before:-right-2.5 before:-left-0.5 before:content-[''] hover:bg-secondary hover:text-foreground"
+            className="absolute top-1/2 right-1.5 inline-flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-sm text-muted-foreground transition-colors outline-none before:absolute before:-inset-y-2.5 before:-right-2.5 before:-left-0.5 before:content-[''] hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus"
           >
             ×
           </button>
@@ -112,7 +112,7 @@ export function Toolbar({ query, sort, view, ping = true, onQuery, onSort, onVie
             aria-label={label}
             aria-pressed={view === value}
             onClick={() => onView(value)}
-            className={`inline-flex size-[30px] items-center justify-center rounded-md transition-colors ${
+            className={`inline-flex size-[30px] items-center justify-center rounded-md transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-focus ${
               view === value ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
             }`}
           >

@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, type PointerEvent } from "react"
+import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from "react"
 
 import { Skeleton } from "@/components/ui/skeleton"
 import { axisBytes, bytes, clockFor, rate } from "@/lib/format"
@@ -154,11 +154,31 @@ const UptimeStrip = memo(function UptimeStrip({ availability, hours, narrow }: {
 }) {
   const clock = clockFor(hours)
   const [at, setAt] = useState<number | null>(null)
+  const boxRef = useRef<{ left: number; width: number } | null>(null)
+  useEffect(() => {
+    boxRef.current = null
+  }, [narrow])
+  useEffect(() => {
+    const clear = () => {
+      boxRef.current = null
+    }
+    addEventListener("scroll", clear, { passive: true })
+    addEventListener("resize", clear, { passive: true })
+    return () => {
+      removeEventListener("scroll", clear)
+      removeEventListener("resize", clear)
+    }
+  }, [])
   const slices = availability.slices
   const shown = at === null ? undefined : slices[at]
   const share = (up: number) => pct((Math.floor(up * 1000) / 10).toFixed(1))
+  const measureBox = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect()
+    return (boxRef.current = { left: r.left, width: r.width })
+  }
   const indexOf = (e: PointerEvent<HTMLElement>) => {
-    const box = e.currentTarget.getBoundingClientRect()
+    const box = boxRef.current ?? measureBox(e.currentTarget)
+    if (!(box.width > 0)) return 0
     return Math.min(slices.length - 1, Math.max(0, Math.floor(((e.clientX - box.left) / box.width) * slices.length)))
   }
   return (
@@ -180,13 +200,20 @@ const UptimeStrip = memo(function UptimeStrip({ availability, hours, narrow }: {
       <div
         className="flex h-6 gap-px"
         style={{ marginLeft: CHART_MARGIN.left + axisWidth(narrow), marginRight: CHART_MARGIN.right }}
+        onPointerEnter={(e) => {
+          measureBox(e.currentTarget)
+        }}
         onPointerMove={(e) => {
           if (e.pointerType === "mouse") setAt(indexOf(e))
         }}
         onPointerLeave={(e) => {
-          if (e.pointerType === "mouse") setAt(null)
+          if (e.pointerType === "mouse") {
+            boxRef.current = null
+            setAt(null)
+          }
         }}
         onPointerDown={(e) => {
+          measureBox(e.currentTarget)
           if (e.pointerType === "mouse") return
           const i = indexOf(e)
           setAt((was) => (was === i ? null : i))

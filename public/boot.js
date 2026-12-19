@@ -16,9 +16,14 @@
   // The scene's palette likewise: the visitor's choice when shown, else the
   // operator's default as this browser last saw it, else the koi pond's.
   try {
+    var sitePondOff = false;
+    try {
+      var cfg = localStorage.getItem("inkpond:config");
+      sitePondOff = !!cfg && JSON.parse(cfg).pond === false;
+    } catch (e) {}
     var pond = localStorage.getItem("inkpond:pond");
     var scene = localStorage.getItem("inkpond:scene") || localStorage.getItem("inkpond:scene-site");
-    if (pond !== "off" && scene === "wraith") document.documentElement.classList.add("wraith");
+    if (!sitePondOff && pond !== "off" && scene === "wraith") document.documentElement.classList.add("wraith");
   } catch (e) {
     // Storage is switched off for the site: the pond's palette stands.
   }

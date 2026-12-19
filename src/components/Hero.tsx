@@ -1,10 +1,11 @@
-import { memo, useEffect, useRef, useState } from "react"
+import { memo, useEffect, useMemo, useRef, useState } from "react"
 import { InIcon, OutIcon } from "@/components/icons"
 
 import { daysLeft, deployed } from "@/components/NodeCard"
 import { Regions } from "@/components/Regions"
 import { SPEED_WINDOW, throughput, type Node } from "@/lib/api"
 import { monthly, remaining, sum, type Rates } from "@/lib/cost"
+import { cancelIntentPrefetch, onIntentDown, onIntentEnter, prefetchDetailHistory } from "@/lib/detail-cache"
 import { money, pct, rate, trafficBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
@@ -102,12 +103,50 @@ function evenGrain(history: { at: number; rx: number; tx: number }[]) {
   return out
 }
 
-function Wake({ series }: { series: { at: number; rx: number; tx: number }[] }) {
-  const history = evenGrain(series)
+const round2 = (n: number) => Math.round(n * 100) / 100
+
+const Wake = memo(function Wake({ series }: { series: { at: number; rx: number; tx: number }[] }) {
+  const paths = useMemo(() => {
+    const history = evenGrain(series)
+    if (history.length < 2) return null
+    const top = Math.max(...history.flatMap((s) => [s.rx, s.tx]), 1)
+    // On a time axis: the newest at 现在, ten minutes back at the left edge. A
+    // line with nothing older starts part-way across rather than stretching a few
+    // seconds over the whole span.
+    const end = history[history.length - 1].at
+    type P = [number, number][]
+    const points = (pick: (s: { rx: number; tx: number }) => number): P =>
+      history.map((s) => [
+        round2(Math.max(0, 100 - ((end - s.at) / SPEED_WINDOW) * 100)),
+        round2(38 - (pick(s) / top) * 34),
+      ])
+    // Through every point, as a Catmull-Rom spline turned to cubic Béziers,
+    // with each control point held within the band so the curve never dips
+    // below zero or overshoots the peak between two samples.
+    const curve = (p: P) => {
+      let d = `M${p[0][0]},${p[0][1]}`
+      for (let i = 0; i < p.length - 1; i++) {
+        const [p0, p1, p2, p3] = [p[i - 1] ?? p[i], p[i], p[i + 1], p[i + 2] ?? p[i + 1]]
+        const lo = Math.min(p1[1], p2[1]), hi = Math.max(p1[1], p2[1])
+        const c1y = round2(Math.min(hi, Math.max(lo, p1[1] + (p2[1] - p0[1]) / 6)))
+        const c2y = round2(Math.min(hi, Math.max(lo, p2[1] - (p3[1] - p1[1]) / 6)))
+        d += ` C${round2(p1[0] + (p2[0] - p0[0]) / 6)},${c1y} ${round2(p2[0] - (p3[0] - p1[0]) / 6)},${c2y} ${p2[0]},${p2[1]}`
+      }
+      return d
+    }
+    const rx = points((s) => s.rx), tx = points((s) => s.tx)
+    const rxCurve = curve(rx), txCurve = curve(tx)
+    return {
+      rxCurve,
+      txCurve,
+      rxArea: `${rxCurve} L100,40 L${rx[0][0]},40 Z`,
+      txArea: `${txCurve} L100,40 L${tx[0][0]},40 Z`,
+    }
+  }, [series])
   // A line needs two points. The hub's history usually gives them at once; a
   // hub without it, the second push, four seconds in. Until then a dotted
   // level line says the line is being recorded.
-  if (history.length < 2) {
+  if (!paths) {
     return (
       <div className="mt-4">
         <div className="flex h-10 items-end sm:h-14">
@@ -117,30 +156,6 @@ function Wake({ series }: { series: { at: number; rx: number; tx: number }[] }) 
       </div>
     )
   }
-  const top = Math.max(...history.flatMap((s) => [s.rx, s.tx]), 1)
-  // On a time axis: the newest at 现在, ten minutes back at the left edge. A
-  // line with nothing older starts part-way across rather than stretching a few
-  // seconds over the whole span.
-  const end = history[history.length - 1].at
-  type P = [number, number][]
-  const points = (pick: (s: { rx: number; tx: number }) => number): P =>
-    history.map((s) => [Math.max(0, 100 - ((end - s.at) / SPEED_WINDOW) * 100), 38 - (pick(s) / top) * 34])
-  // Through every point, as a Catmull-Rom spline turned to cubic Béziers,
-  // with each control point held within the band so the curve never dips
-  // below zero or overshoots the peak between two samples.
-  const curve = (p: P) => {
-    let d = `M${p[0][0]},${p[0][1]}`
-    for (let i = 0; i < p.length - 1; i++) {
-      const [p0, p1, p2, p3] = [p[i - 1] ?? p[i], p[i], p[i + 1], p[i + 2] ?? p[i + 1]]
-      const lo = Math.min(p1[1], p2[1]), hi = Math.max(p1[1], p2[1])
-      const c1y = Math.min(hi, Math.max(lo, p1[1] + (p2[1] - p0[1]) / 6))
-      const c2y = Math.min(hi, Math.max(lo, p2[1] - (p3[1] - p1[1]) / 6))
-      d += ` C${p1[0] + (p2[0] - p0[0]) / 6},${c1y} ${p2[0] - (p3[0] - p1[0]) / 6},${c2y} ${p2[0]},${p2[1]}`
-    }
-    return d
-  }
-  const area = (p: P) => `${curve(p)} L100,40 L${p[0][0]},40 Z`
-  const rx = points((s) => s.rx), tx = points((s) => s.tx)
   return (
     <div className="mt-4">
       <svg viewBox="0 0 100 40" preserveAspectRatio="none" className="h-10 w-full sm:h-14" aria-hidden>
@@ -154,10 +169,10 @@ function Wake({ series }: { series: { at: number; rx: number; tx: number }[] }) 
             <stop offset="1" stopColor="var(--tx)" stopOpacity="0" />
           </linearGradient>
         </defs>
-        <path d={area(rx)} fill="url(#wake-rx)" />
-        <path d={area(tx)} fill="url(#wake-tx)" />
-        <path d={curve(rx)} fill="none" stroke="var(--rx)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
-        <path d={curve(tx)} fill="none" stroke="var(--tx)" strokeWidth={1.5} strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
+        <path d={paths.rxArea} fill="url(#wake-rx)" />
+        <path d={paths.txArea} fill="url(#wake-tx)" />
+        <path d={paths.rxCurve} fill="none" stroke="var(--rx)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+        <path d={paths.txCurve} fill="none" stroke="var(--tx)" strokeWidth={1.5} strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
       </svg>
       <div className="mt-1 flex justify-between text-[11px] text-muted-foreground">
         <span>十分钟前</span>
@@ -169,7 +184,7 @@ function Wake({ series }: { series: { at: number; rx: number; tx: number }[] }) 
       </div>
     </div>
   )
-}
+})
 
 /** One figure of the row beneath: a label, the figure, and a quieter line under it. */
 function Stat({ label, children, foot, wide = false, row = false }: { label: string; children: React.ReactNode; foot?: React.ReactNode; wide?: boolean; row?: boolean }) {
@@ -201,12 +216,13 @@ function inOrder({ cny, usd, primary }: { cny: number; usd: number; primary: "CN
  * The block is `data-pond-avoid`: the fish swim round it and fade beneath it;
  * and `data-sky-dim`: the ghosts drift through it, fading under the text.
  */
-function Overview({ nodes, cost, rates, primary, onOpen }: {
+function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
   nodes: Node[]
   cost: boolean
   rates: Rates
   primary: "CNY" | "USD"
   onOpen?: (id: number) => void
+  onPrefetch?: () => void
 }) {
   const online = nodes.filter((n) => n.online)
   const offline = nodes.filter((n) => !n.online && deployed(n))
@@ -220,6 +236,13 @@ function Overview({ nodes, cost, rates, primary, onOpen }: {
     (top, n) => (n.metrics && (!top || n.metrics.cpu > top.metrics!.cpu) ? n : top),
     null,
   )
+  const hoveringBusiest = useRef(false)
+  const busiestId = busiest?.id ?? null
+  useEffect(() => {
+    if (hoveringBusiest.current && busiestId !== null) {
+      void prefetchDetailHistory(busiestId, "resources")
+    }
+  }, [busiestId])
 
   const spend = sum(nodes.flatMap((n) => {
     const amount = monthly(n)
@@ -239,6 +262,7 @@ function Overview({ nodes, cost, rates, primary, onOpen }: {
   const spent = inOrder({ cny: spend.cny, usd: spend.usd, primary })
   const kept = inOrder({ cny: left.cny, usd: left.usd, primary })
   const usd = rates.cny.USD
+  const missing = [...new Set([...spend.missing, ...left.missing])]
 
   return (
     <div data-pond-avoid="" data-pond-dim="box" data-sky-dim="" className="min-w-0">
@@ -257,8 +281,19 @@ function Overview({ nodes, cost, rates, primary, onOpen }: {
             {onOpen ? (
               <button
                 type="button"
+                onPointerEnter={(e) => {
+                  if (e.pointerType === "mouse") hoveringBusiest.current = true
+                  onPrefetch?.()
+                  onIntentEnter(e.pointerType, busiest.id, "resources")
+                }}
+                onPointerLeave={() => {
+                  hoveringBusiest.current = false
+                  cancelIntentPrefetch()
+                }}
+                onPointerDown={(e) => { onPrefetch?.(); onIntentDown(e.pointerType, e.button, busiest.id, "resources") }}
+                onFocus={() => { onPrefetch?.(); void prefetchDetailHistory(busiest.id, "resources") }}
                 onClick={() => onOpen(busiest.id)}
-                className="min-w-0 max-w-[16rem] cursor-pointer truncate text-foreground underline-offset-4 hover:underline"
+                className="min-w-0 max-w-[16rem] cursor-pointer truncate rounded-xs text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-focus"
                 data-tip={`查看 ${busiest.name} 详情`}
               >
                 {busiest.name}
@@ -318,8 +353,12 @@ function Overview({ nodes, cost, rates, primary, onOpen }: {
           {next && onOpen ? (
             <button
               type="button"
+              onPointerEnter={(e) => { onPrefetch?.(); onIntentEnter(e.pointerType, next.node.id, "resources") }}
+              onPointerLeave={() => cancelIntentPrefetch(next.node.id, "resources")}
+              onPointerDown={(e) => { onPrefetch?.(); onIntentDown(e.pointerType, e.button, next.node.id, "resources") }}
+              onFocus={() => { onPrefetch?.(); void prefetchDetailHistory(next.node.id, "resources") }}
               onClick={() => onOpen(next.node.id)}
-              className="block max-w-full cursor-pointer truncate text-left underline-offset-4 hover:underline"
+              className="block max-w-full cursor-pointer truncate rounded-xs text-left underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-focus"
               data-tip={`查看 ${next.node.name} 详情`}
             >
               {next.node.name}
@@ -333,8 +372,7 @@ function Overview({ nodes, cost, rates, primary, onOpen }: {
       {cost && (spend.count > 0 || left.count > 0) && (
         <p className="tnum mt-5 text-[11px] text-muted-foreground">
           汇率 1 USD = ¥{(usd ?? 0).toFixed(4)} · {rates.live ? `${rates.date.slice(5)} 更新` : "参考值，未取到当日汇率"}
-          {[...new Set([...spend.missing, ...left.missing])].length > 0 &&
-            ` · ${[...new Set([...spend.missing, ...left.missing])].join("、")} 无汇率，未计入`}
+          {missing.length > 0 && ` · ${missing.join("、")} 无汇率，未计入`}
         </p>
       )}
     </div>
@@ -350,12 +388,13 @@ function Overview({ nodes, cost, rates, primary, onOpen }: {
 // Memoised: every prop is stable while the list is only being searched or a
 // card hovered, so the overview and the globe redraw only when a push or a
 // filter changes what they show.
-export const Hero = memo(function Hero({ nodes, scope, region, onRegion, onOpen, summary, globe, cost, rates, primary }: {
+export const Hero = memo(function Hero({ nodes, scope, region, onRegion, onOpen, onPrefetch, summary, globe, cost, rates, primary }: {
   nodes: Node[]
   scope: Node[]
   region: string | null
   onRegion: (code: string | null) => void
   onOpen?: (id: number) => void
+  onPrefetch?: () => void
   summary: boolean
   globe: boolean
   cost: boolean
@@ -383,7 +422,7 @@ export const Hero = memo(function Hero({ nodes, scope, region, onRegion, onOpen,
         summary && showGlobe && "lg:grid-cols-[minmax(0,1fr)_auto]",
       )}
     >
-      {summary && <Overview nodes={nodes} cost={cost} rates={rates} primary={primary} onOpen={onOpen} />}
+      {summary && <Overview nodes={nodes} cost={cost} rates={rates} primary={primary} onOpen={onOpen} onPrefetch={onPrefetch} />}
       {showGlobe && <Regions nodes={scope} selected={region} onPick={onRegion} />}
     </section>
   )

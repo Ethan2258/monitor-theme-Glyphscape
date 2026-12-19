@@ -641,7 +641,7 @@ export default function App() {
             data-pond-avoid=""
             data-pond-dim="box"
             data-sky-dim=""
-            className="mr-auto flex min-w-0 items-center gap-2.5 font-semibold transition-opacity hover:opacity-70"
+            className="mr-auto -mx-1.5 flex min-w-0 items-center gap-2.5 rounded-md px-1.5 py-1 font-semibold transition-opacity outline-none hover:opacity-70 focus-visible:ring-[3px] focus-visible:ring-focus"
             onClick={() => go(null)}
           >
             <img src={iconHref} alt="" className="size-5 shrink-0" />
@@ -653,7 +653,7 @@ export default function App() {
               onClick={openAdmin}
               onPointerEnter={preloadAdmin}
               onFocus={preloadAdmin}
-              className="inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-sm whitespace-nowrap sm:h-8 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+              className="inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-sm whitespace-nowrap sm:h-8 text-muted-foreground transition-colors outline-none hover:bg-secondary hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-focus"
             >
               <DoorIcon className="size-4" />
               {me.authed ? "后台" : "登录"}
@@ -685,6 +685,7 @@ export default function App() {
             region={view.region}
             onRegion={pickRegion}
             onOpen={go}
+            onPrefetch={prefetchDetail}
             summary={settings.show_summary}
             globe={settings.show_globe}
             cost={settings.show_price && settings.show_cost && sorted.some((n) => n.price > 0)}
@@ -759,13 +760,13 @@ export default function App() {
       <footer ref={footRef} className="mx-auto w-full max-w-[1320px] px-4 pt-4 pb-10 text-center text-xs text-muted-foreground sm:px-6">
         {settings.footer.trim() && <p className="mb-1 break-words">{settings.footer.trim()}</p>}
         <p>
-          <a className="hover:text-foreground" href="https://github.com/monitor-probe/monitor" target="_blank" rel="noreferrer">Monitor</a>
+          <a className="rounded-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus" href="https://github.com/monitor-probe/monitor" target="_blank" rel="noreferrer">Monitor</a>
           <span className="mx-1.5 opacity-50">·</span>
           锦鲤来自{" "}
-          <a className="hover:text-foreground" href="https://github.com/stqfdyr/ascii-pond" target="_blank" rel="noreferrer">ascii-pond</a>
+          <a className="rounded-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus" href="https://github.com/stqfdyr/ascii-pond" target="_blank" rel="noreferrer">ascii-pond</a>
           <span className="mx-1.5 opacity-50">·</span>
           幽灵来自{" "}
-          <a className="hover:text-foreground" href="https://github.com/Ethan2258/ascii-ghost" target="_blank" rel="noreferrer">ascii-ghost</a>
+          <a className="rounded-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus" href="https://github.com/Ethan2258/ascii-ghost" target="_blank" rel="noreferrer">ascii-ghost</a>
         </p>
       </footer>
     </div>

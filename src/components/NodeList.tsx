@@ -76,6 +76,21 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
   const remarks = shown.some((n) => n.public_remark)
   const wide = useWide()
   const said = useSettled(shown.length === nodes.length ? `共 ${nodes.length} 台` : `显示 ${shown.length} / ${nodes.length} 台`)
+  const groupStripRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const strip = groupStripRef.current
+    if (!strip) return
+    const active = strip.querySelector<HTMLElement>('[aria-pressed="true"]')
+    if (!active) return
+    const pad = 8
+    const sRect = strip.getBoundingClientRect()
+    const aRect = active.getBoundingClientRect()
+    const left = aRect.left - sRect.left + strip.scrollLeft
+    const right = left + aRect.width
+    const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"
+    if (left < strip.scrollLeft + pad) strip.scrollTo({ left: Math.max(0, left - pad), behavior })
+    else if (right > strip.scrollLeft + strip.clientWidth - pad) strip.scrollTo({ left: right - strip.clientWidth + pad, behavior })
+  }, [group])
 
   return (
     <>
@@ -92,7 +107,12 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
             a hub without groups keeps the page it always had. There may be
             dozens: the strip scrolls within itself. */}
         {groups.length > 0 && (
-          <div role="group" aria-label="分组" className="flex max-w-full min-w-0 gap-0.5 overflow-x-auto rounded-lg bg-secondary/70 p-0.5">
+          <div
+            ref={groupStripRef}
+            role="group"
+            aria-label="分组"
+            className="flex max-w-full min-w-0 gap-0.5 overflow-x-auto rounded-lg bg-secondary/70 p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
             {tabs.map(([value, label, count]) => (
               <button
                 // Group names are free text, so they carry a prefix no key of
@@ -101,7 +121,7 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
                 aria-pressed={group === value}
                 onClick={() => onFilters({ ...filters, group: value, region: null })}
                 className={cn(
-                  "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm transition-colors max-sm:h-9",
+                  "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset max-sm:h-9",
                   group === value ? "bg-card font-medium shadow-xs" : "text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -118,7 +138,7 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
             type="button"
             onClick={() => onFilters({ ...filters, region: null })}
             data-tip="清除地区筛选"
-            className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-foreground/50 bg-secondary px-2.5 text-xs text-foreground transition-colors hover:border-foreground/70 max-sm:h-9 max-sm:px-3"
+            className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-foreground/50 bg-secondary px-2.5 text-xs text-foreground transition-colors outline-none hover:border-foreground/70 focus-visible:ring-[3px] focus-visible:ring-focus max-sm:h-9 max-sm:px-3"
           >
             <Flag code={filters.region} named className="h-2.5 w-3.5 rounded-[2px]" />
             {countryName(filters.region)}
@@ -137,7 +157,7 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
                   aria-pressed={on}
                   onClick={() => onFilters({ ...filters, status: on ? null : key })}
                   className={cn(
-                    "inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors max-sm:h-9 max-sm:px-3",
+                    "inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-focus max-sm:h-9 max-sm:px-3",
                     on
                       ? "border-foreground/50 bg-secondary text-foreground"
                       : "text-muted-foreground hover:border-ring hover:text-foreground",
@@ -182,7 +202,16 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
         // onOpen goes to every row as it is, never wrapped per row: App keeps it
         // stable, so a row whose node did not change is skipped on a push.
         <div onPointerEnter={onPrefetch} onFocus={onPrefetch}>
-          <NodeTable nodes={shown} price={priced} ping={ping} rates={rates} primary={primary} onOpen={onOpen} />
+          <NodeTable
+            nodes={shown}
+            price={priced}
+            ping={ping}
+            rates={rates}
+            primary={primary}
+            onOpen={onOpen}
+            sort={filters.sort}
+            onSort={(sort) => onFilters({ ...filters, sort })}
+          />
         </div>
       ) : (
         <div className="grid items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" onPointerEnter={onPrefetch} onFocus={onPrefetch}>

@@ -446,7 +446,7 @@ export const PingCell = memo(function PingCell({ id, onOpen }: { id: number; onO
 })
 
 /** Colored inline summary of probe lines, optionally clickable to jump to the latency tab. */
-export function PingSummaryLines({ lines, onClick }: { lines: ProbeLine[]; onClick?: () => void }) {
+export function PingSummaryLines({ lines, onClick, onIntent }: { lines: ProbeLine[]; onClick?: () => void; onIntent?: () => void }) {
   if (!lines.length) return null
   const content = lines.map((l, i) => (
     <span key={l.id}>
@@ -461,6 +461,8 @@ export function PingSummaryLines({ lines, onClick }: { lines: ProbeLine[]; onCli
   return (
     <button
       type="button"
+      onPointerEnter={onIntent}
+      onFocus={onIntent}
       onClick={onClick}
       data-tip="查看网络延迟图表"
       className="cursor-pointer rounded-sm text-right outline-none hover:underline hover:decoration-border hover:underline-offset-4 focus-visible:ring-[3px] focus-visible:ring-focus"

@@ -11,8 +11,8 @@ import { history, Unwanted, type Node } from "@/lib/api"
 import { PingConfig, PingSummaryLines, probeLines, useNodePing } from "@/components/CardPing"
 import { convert, remaining, type Rates } from "@/lib/cost"
 import {
-  acquireDetailHistory, EMPTY_HISTORY, estimateDetailPoints, peekHistoryCache, prefetchDetailHistory,
-  readHistoryCache, writeHistoryCache,
+  acquireDetailHistory, cancelIntentPrefetch, EMPTY_HISTORY, estimateDetailPoints, onIntentDown, onIntentEnter,
+  peekHistoryCache, prefetchDetailHistory, readHistoryCache, writeHistoryCache,
   type DetailHistory, type DetailPingPoint, type DetailPoint, type DetailTabKey, type LoadedDetail,
 } from "@/lib/detail-cache"
 import {
@@ -689,6 +689,9 @@ const NodeCharts = memo(function NodeCharts({
                 key={r.hours}
                 type="button"
                 aria-pressed={hours === r.hours}
+                onPointerEnter={r.hours !== hours ? (e) => onIntentEnter(e.pointerType, nodeId, tab, r.hours) : undefined}
+                onPointerLeave={r.hours !== hours ? () => cancelIntentPrefetch(nodeId, tab, r.hours) : undefined}
+                onPointerDown={r.hours !== hours ? (e) => onIntentDown(e.pointerType, e.button, nodeId, tab, r.hours) : undefined}
                 onClick={() => setPicked((all) => ({ ...all, [tab]: r.hours }))}
                 className={`inline-flex min-h-9 items-center justify-center rounded-full px-0 text-xs whitespace-nowrap transition-colors sm:min-h-6 sm:px-2.5 ${RING} ${
                   hours === r.hours
@@ -915,11 +918,14 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
     () => (pingSettings.show ? probeLines(pingEntry?.data, pingSettings.probes, pingSettings.hours) : []),
     [pingSettings.show, pingEntry?.data, pingSettings.probes, pingSettings.hours],
   )
+  const warmLatencyTab = useCallback(() => {
+    void prefetchDetailHistory(nodeId, "latency", 6)
+  }, [nodeId])
   const openLatencyTab = useCallback(() => {
     setTab("latency")
     area.current?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "nearest" })
   }, [setTab])
-  const pingNow = pingLines.length ? <PingSummaryLines lines={pingLines} onClick={openLatencyTab} /> : null
+  const pingNow = pingLines.length ? <PingSummaryLines lines={pingLines} onClick={openLatencyTab} onIntent={warmLatencyTab} /> : null
   const expired = days !== null && days < 0
   // The renewal line in parts, each kept whole on a line of its own: wrapped
   // anywhere, "到期" broke across two lines. A part after full-width

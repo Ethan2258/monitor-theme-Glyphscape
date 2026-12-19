@@ -12,6 +12,7 @@ import {
 } from "@/lib/globe"
 import { LAND_BITS, LAND_H, LAND_W } from "@/lib/land"
 import { registerGlobeSync } from "@/lib/palette"
+import { cn } from "@/lib/utils"
 
 /** The nodes of one country, at the point that stands for it. */
 export type Marker = { code: string; lat: number; lon: number; count: number; online: number }
@@ -207,6 +208,7 @@ export function Globe({ countries, selected, onPick }: {
     let cachedGrad: { key: string; halo: CanvasGradient; shade: CanvasGradient } | null = null
 
     const resize = () => {
+      canvasOrigin = null
       const size = Math.floor(canvas.clientWidth)
       if (size < 40) return
       const dpr = Math.min(devicePixelRatio || 1, 2)
@@ -577,13 +579,22 @@ export function Globe({ countries, selected, onPick }: {
     }
     wakeRef.current = wake
 
-    const at = (e: PointerEvent) => {
+    let canvasOrigin: { left: number; top: number } | null = null
+    const clearOrigin = () => {
+      canvasOrigin = null
+    }
+    const readOrigin = () => {
       const box = canvas.getBoundingClientRect()
+      return (canvasOrigin = { left: box.left, top: box.top })
+    }
+    const at = (e: PointerEvent) => {
+      const box = canvasOrigin ?? readOrigin()
       return { x: e.clientX - box.left, y: e.clientY - box.top }
     }
 
     const down = (e: PointerEvent) => {
       wake()
+      readOrigin()
       const p = at(e)
       const t = performance.now()
       drag = { ...p, moved: 0, lastAt: t }
@@ -654,10 +665,12 @@ export function Globe({ countries, selected, onPick }: {
     }
     const enter = (e: PointerEvent) => {
       wake()
+      readOrigin()
       if (e.pointerType !== "touch") pointerInside = true
     }
     const leave = () => {
       wake()
+      canvasOrigin = null
       pointerInside = false
       cursor = null
       if (!drag) point(null)
@@ -680,6 +693,7 @@ export function Globe({ countries, selected, onPick }: {
       }
     })
     seen.observe(canvas)
+    addEventListener("scroll", clearOrigin, { passive: true, capture: true })
     canvas.addEventListener("pointerdown", down)
     canvas.addEventListener("pointermove", move)
     canvas.addEventListener("pointerup", up)
@@ -702,6 +716,7 @@ export function Globe({ countries, selected, onPick }: {
       registerGlobeSync(null)
       wakeRef.current = null
       reduced.removeEventListener("change", wake)
+      removeEventListener("scroll", clearOrigin, { capture: true })
       cancelAnimationFrame(raf)
       sized.disconnect()
       seen.disconnect()
@@ -735,17 +750,59 @@ export function Globe({ countries, selected, onPick }: {
         className="size-full cursor-grab touch-pan-y select-none"
       />
       {pointed && (
-        <div
-          // Above the marker, and kept from hanging over either side of the globe.
-          style={{ left: clamp(tip.x, 56, Math.max(56, tip.width - 56)), top: tip.y }}
-          className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-[calc(100%+12px)] rounded-md border bg-popover px-2 py-1 text-xs whitespace-nowrap shadow-sm"
-        >
-          <span className="font-medium">{countryName(pointed.code)}</span>
-          <span className="tnum ml-1.5 text-muted-foreground">
-            {pointed.count} 台{pointed.online < pointed.count ? ` · ${pointed.online} 在线` : ""}
-          </span>
-        </div>
+        <GlobeTip
+          name={countryName(pointed.code)}
+          count={pointed.count}
+          online={pointed.online}
+          x={tip.x}
+          y={tip.y}
+          globeWidth={tip.width}
+        />
       )}
+    </div>
+  )
+}
+
+/**
+ * Marker tooltip measured to its own width so long country names stay inside
+ * small phone globes, and flipped below high-latitude beads near the top rim.
+ */
+function GlobeTip({
+  name,
+  count,
+  online,
+  x,
+  y,
+  globeWidth,
+}: {
+  name: string
+  count: number
+  online: number
+  x: number
+  y: number
+  globeWidth: number
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [w, setW] = useState(0)
+  useLayoutEffect(() => {
+    if (ref.current) setW(ref.current.offsetWidth)
+  }, [name, count, online])
+  const half = w ? w / 2 : 48
+  const left = w >= globeWidth ? globeWidth / 2 : clamp(x, half + 4, Math.max(half + 4, globeWidth - half - 4))
+  const below = y < 38
+  return (
+    <div
+      ref={ref}
+      style={{ left, top: y, visibility: w ? "visible" : "hidden" }}
+      className={cn(
+        "pointer-events-none absolute z-10 -translate-x-1/2 rounded-md border bg-popover px-2 py-1 text-xs whitespace-nowrap shadow-sm",
+        below ? "translate-y-3" : "-translate-y-[calc(100%+12px)]",
+      )}
+    >
+      <span className="font-medium">{name}</span>
+      <span className="tnum ml-1.5 text-muted-foreground">
+        {count} 台{online < count ? ` · ${online} 在线` : ""}
+      </span>
     </div>
   )
 }

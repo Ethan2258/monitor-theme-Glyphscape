@@ -168,8 +168,10 @@ function ensureScrollCancel() {
   addEventListener("scroll", () => cancelIntentPrefetch(), { passive: true, capture: true })
 }
 
-export function cancelIntentPrefetch(id?: number, tab?: DetailTabKey) {
-  if (id !== undefined && tab !== undefined && dwellKey !== `${id}:${tab}`) return
+export function cancelIntentPrefetch(id?: number, tab?: DetailTabKey, hours?: number) {
+  if (id !== undefined && tab !== undefined) {
+    if (hours !== undefined ? dwellKey !== `${id}:${tab}:${hours}` : !dwellKey.startsWith(`${id}:${tab}:`)) return
+  }
   clearTimeout(dwellTimer)
   dwellTimer = undefined
   dwellCancel?.()
@@ -177,25 +179,25 @@ export function cancelIntentPrefetch(id?: number, tab?: DetailTabKey) {
   dwellKey = ""
 }
 
-export function onIntentEnter(pointerType: string, id: number, tab: DetailTabKey = "resources") {
+export function onIntentEnter(pointerType: string, id: number, tab: DetailTabKey = "resources", hours = 6) {
   if (pointerType !== "mouse") return
   ensureScrollCancel()
-  const key = `${id}:${tab}`
+  const key = `${id}:${tab}:${hours}`
   if (dwellKey === key && (dwellTimer !== undefined || dwellCancel !== null)) return
   cancelIntentPrefetch()
   dwellKey = key
   dwellTimer = setTimeout(() => {
     dwellTimer = undefined
-    dwellCancel = prefetchDetailHistory(id, tab)
+    dwellCancel = prefetchDetailHistory(id, tab, hours)
   }, 160)
 }
 
-export function onIntentDown(pointerType: string, button: number, id: number, tab: DetailTabKey = "resources") {
+export function onIntentDown(pointerType: string, button: number, id: number, tab: DetailTabKey = "resources", hours = 6) {
   if (pointerType !== "mouse" || button !== 0) return
   clearTimeout(dwellTimer)
   dwellTimer = undefined
   dwellCancel = null
   dwellKey = ""
   // Kept alive past pointerup: NodeDetail attaches to this exact in-flight promise.
-  void prefetchDetailHistory(id, tab)
+  void prefetchDetailHistory(id, tab, hours)
 }
