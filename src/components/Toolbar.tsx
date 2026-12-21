@@ -5,9 +5,14 @@ import { GridIcon, RowsIcon, SearchIcon, SortIcon } from "@/components/icons"
 
 import { SORTS, type SortKey } from "@/lib/filter"
 
+// Searching has a key with a modifier. A bare "/" took any stray press, or a
+// word spoken to voice control, as a command, with no way to switch it off
+// (WCAG 2.1.4).
+const MAC = /mac|iphone|ipad/i.test(navigator.platform)
+
 // One look for both controls, at the height of the group tabs beside them.
 const FIELD =
-  "h-10 rounded-lg border bg-card text-base sm:h-[34px] outline-none transition-colors hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-focus md:text-xs"
+  "h-10 rounded-lg border bg-card text-base sm:h-[34px] touch:h-11 outline-none transition-colors hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-focus md:text-xs"
 
 /**
  * Search and order, at the end of the row the group tabs are on. Deliberately
@@ -35,9 +40,7 @@ export function Toolbar({ query, sort, view, ping = true, onQuery, onSort, onVie
   const inputRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return
-      const el = document.activeElement as HTMLElement | null
-      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return
+      if (e.key.toLowerCase() !== "k" || !(MAC ? e.metaKey : e.ctrlKey) || e.shiftKey || e.altKey || e.defaultPrevented) return
       if (document.querySelector('[role="menu"]')) return
       e.preventDefault()
       inputRef.current?.focus()
@@ -56,6 +59,7 @@ export function Toolbar({ query, sort, view, ping = true, onQuery, onSort, onVie
         <input
           ref={inputRef}
           type="text"
+          aria-keyshortcuts={MAC ? "Meta+K" : "Control+K"}
           inputMode="search"
           enterKeyHint="search"
           value={query}
@@ -85,9 +89,9 @@ export function Toolbar({ query, sort, view, ping = true, onQuery, onSort, onVie
         ) : (
           <kbd
             aria-hidden
-            className="pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 rounded border bg-muted/60 px-1 font-mono text-[10px] leading-4 text-muted-foreground group-focus-within/search:hidden sm:inline-block"
+            className="pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 rounded border bg-muted/60 touch:hidden px-1 font-mono text-[10px] leading-4 text-muted-foreground group-focus-within/search:hidden sm:inline-block"
           >
-            /
+            {MAC ? "⌘K" : "Ctrl K"}
           </kbd>
         )}
       </label>
@@ -104,7 +108,7 @@ export function Toolbar({ query, sort, view, ping = true, onQuery, onSort, onVie
       </ChoiceMenu>
       {/* Cards or a table. The table needs a laptop's width to be worth it, so a
           phone is not offered it. */}
-      <div role="group" aria-label="显示方式" className="hidden h-[34px] items-center gap-0.5 rounded-lg bg-secondary/70 p-0.5 xl:flex">
+      <div role="group" aria-label="显示方式" className="hidden h-[34px] items-center gap-0.5 rounded-lg bg-secondary/70 p-0.5 touch:h-11 xl:flex">
         {([["cards", "卡片", GridIcon], ["table", "列表", RowsIcon]] as const).map(([value, label, Icon]) => (
           <button
             key={value}
@@ -112,7 +116,7 @@ export function Toolbar({ query, sort, view, ping = true, onQuery, onSort, onVie
             aria-label={label}
             aria-pressed={view === value}
             onClick={() => onView(value)}
-            className={`inline-flex size-[30px] items-center justify-center rounded-md transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-focus ${
+            className={`tap inline-flex size-[30px] touch:size-10 items-center justify-center rounded-md transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-focus ${
               view === value ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
             }`}
           >

@@ -670,7 +670,7 @@ const NodeCharts = memo(function NodeCharts({
               onPointerEnter={t.key !== tab ? () => { void prefetchDetailHistory(nodeId, t.key, picked[t.key]) } : undefined}
               onFocus={t.key !== tab ? () => { void prefetchDetailHistory(nodeId, t.key, picked[t.key]) } : undefined}
               onClick={() => onTab(t.key)}
-              className={`-mb-px inline-flex min-h-9 items-center border-b-2 px-0.5 text-sm transition-colors sm:min-h-8 ${RING} ${
+              className={`tap -mb-px inline-flex min-h-9 items-center border-b-2 px-0.5 text-sm transition-colors sm:min-h-8 ${RING} ${
                 tab === t.key
                   ? "border-foreground font-medium text-foreground"
                   : "border-transparent text-muted-foreground hover:text-foreground"
@@ -683,7 +683,7 @@ const NodeCharts = memo(function NodeCharts({
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           {/* Seven equal columns on a phone, so 1 年 does not drop to a row of
               its own; spaced pills above it. */}
-          <div role="group" aria-label="时间范围" className="grid w-full grid-cols-7 gap-0.5 sm:flex sm:w-auto sm:flex-wrap sm:gap-1">
+          <div role="group" aria-label="时间范围" className="grid w-full grid-cols-7 gap-0.5 sm:flex sm:w-auto sm:flex-wrap sm:gap-1 touch:gap-y-2">
             {ranges.map((r) => (
               <button
                 key={r.hours}
@@ -693,7 +693,7 @@ const NodeCharts = memo(function NodeCharts({
                 onPointerLeave={r.hours !== hours ? () => cancelIntentPrefetch(nodeId, tab, r.hours) : undefined}
                 onPointerDown={r.hours !== hours ? (e) => onIntentDown(e.pointerType, e.button, nodeId, tab, r.hours) : undefined}
                 onClick={() => setPicked((all) => ({ ...all, [tab]: r.hours }))}
-                className={`inline-flex min-h-9 items-center justify-center rounded-full px-0 text-xs whitespace-nowrap transition-colors sm:min-h-6 sm:px-2.5 ${RING} ${
+                className={`tap inline-flex min-h-9 items-center justify-center rounded-full px-0 text-xs whitespace-nowrap transition-colors sm:min-h-6 touch:min-h-9 sm:px-2.5 ${RING} ${
                   hours === r.hours
                     ? "bg-muted text-foreground ring-1 ring-border"
                     : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
@@ -712,7 +712,7 @@ const NodeCharts = memo(function NodeCharts({
               aria-checked={smooth}
               onClick={() => setSmooth((s) => !s)}
               data-tip="滤掉偶发的单点尖峰"
-              className={`inline-flex min-h-9 items-center gap-2 rounded-md px-1 text-xs text-muted-foreground hover:text-foreground sm:min-h-6 ${RING}`}
+              className={`tap inline-flex min-h-9 items-center gap-2 rounded-md px-1 text-xs text-muted-foreground hover:text-foreground sm:min-h-6 touch:min-h-9 ${RING}`}
             >
               <span
                 aria-hidden
@@ -764,7 +764,7 @@ const NodeCharts = memo(function NodeCharts({
                     <span>读取历史数据失败：{failed}</span>
                     <button
                       type="button"
-                      className={`rounded-md border px-2.5 py-1 text-xs text-foreground hover:bg-muted ${RING}`}
+                      className={`tap rounded-md border px-2.5 py-1 text-xs text-foreground hover:bg-muted ${RING}`}
                       onClick={() => setAttempts((a) => ({ ...a, [tab]: a[tab] + 1 }))}
                     >
                       重试
@@ -800,7 +800,7 @@ const NodeCharts = memo(function NodeCharts({
                       {/* Under the chart: what it covers is picked at the top, what
                           is drawn in it is picked here. */}
                       {(pingSeries.length > 1 || pingSeries.some((s) => s.loss > 0)) && (
-                        <div className="flex flex-wrap items-center justify-center gap-1.5">
+                        <div className="flex flex-wrap items-center justify-center gap-1.5 touch:gap-y-2">
                           {pingSeries.map((s) => {
                             const shown = !hiddenProbes.includes(s.id)
                             return (
@@ -811,7 +811,7 @@ const NodeCharts = memo(function NodeCharts({
                                 onClick={() =>
                                   setHiddenProbes((h) => (shown ? [...h, s.id] : h.filter((id) => id !== s.id)))
                                 }
-                                className={`inline-flex min-h-9 items-center gap-1.5 rounded-md border px-2 text-xs transition-opacity sm:min-h-7 ${RING} ${
+                                className={`tap inline-flex min-h-9 items-center gap-1.5 rounded-md border px-2 text-xs transition-opacity sm:min-h-7 touch:min-h-9 ${RING} ${
                                   shown ? "" : "opacity-40"
                                 }`}
                               >
@@ -1001,6 +1001,8 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
                   reset.nextDate,
                   reset.days === 0 ? "今天" : reset.days !== null ? `剩 ${reset.days} 天` : null,
                 )}
+                {/* The hint is out of reach of a keyboard and a screen reader. */}
+                <span className="sr-only">（{resetTip}）</span>
               </span>
             ) : null
           }

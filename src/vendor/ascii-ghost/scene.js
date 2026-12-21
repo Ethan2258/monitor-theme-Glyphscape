@@ -1238,6 +1238,7 @@ export function mount(canvas, opts = {}) {
   let loopReady = false;
   let stopped = false;
   let sized = "";
+  let lastDrawn = 0;
   let resizeTimer = 0;
   let resizeFrame = 0;
   const resize = () => {
@@ -1254,7 +1255,12 @@ export function mount(canvas, opts = {}) {
     if (w < 1 || h < 1 || `${w}x${h}@${r}` === sized) return;
     sized = `${w}x${h}@${r}`;
     lastWidth = w;
+    const sameWidth = w === lastDrawn;
+    lastDrawn = w;
     layout(w, h, r);
+    // [patch] layout() clears the fog and the wraiths, which only stepping puts back. A still scene
+    // takes one step, or a few unseen seconds where a new width may have left its wraiths outside.
+    if (reducedMotion.matches && time) for (let i = sameWidth ? 1 : 40; i > 0; i--) advance(0.05, false);
     // [patch] Paint right away so resizing (route change, chip wrap, window drag) never leaves
     // a blank cleared canvas until the next throttled tick.
     drawScene(time);
@@ -1284,6 +1290,7 @@ export function mount(canvas, opts = {}) {
   /** A pointer event's position in the canvas's own pixels. */
   const at = (e) => { const o = canvas.getBoundingClientRect(); return { x: e.clientX - o.left, y: e.clientY - o.top }; };
   const onMove = (e) => {
+    if (reducedMotion.matches) return; // [patch] a still scene answers nothing
     const p = at(e);
     ptr.x = p.x; ptr.y = p.y;
     // a hand resting on the mouse jitters; only a real move resets the stillness
@@ -1291,6 +1298,7 @@ export function mount(canvas, opts = {}) {
   };
   const onLeave = () => { ptr.x = ptr.y = -1e5; };
   const onDown = (e) => {
+    if (reducedMotion.matches) return; // [patch]
     if (e.target.closest && e.target.closest("a, button, input, textarea, [data-sky-ignore]")) return;
     if (String(getSelection && getSelection())) return;
     const p = at(e);
@@ -1330,7 +1338,7 @@ export function mount(canvas, opts = {}) {
   }
   function frame(now) {
     // rAF timestamps can land just before the last one; never step backwards
-    const dt = clamp((now - lastNow) / 1000, 0, 0.05) * (reducedMotion.matches ? 0.2 : 1);
+    const dt = clamp((now - lastNow) / 1000, 0, 0.05);
     lastNow = now;
     const t0 = performance.now();
     advance(dt);
@@ -1344,6 +1352,14 @@ export function mount(canvas, opts = {}) {
     // [patch] Out of sight the loop stops, rather than waking at the display's rate to do nothing;
     // `wake` starts it again once the canvas is back in view.
     if (!inView) { raf = 0; return; }
+    // [patch] Reduced motion: a still scene, drawn when something about it changes, and first run on
+    // unseen for a few seconds so its wraiths are there. Upstream kept it going at a fifth of the speed.
+    if (reducedMotion.matches) {
+      raf = 0;
+      if (!time) for (let t = 0; t < 4; t += 0.05) advance(0.05, false);
+      drawScene(time);
+      return;
+    }
     raf = requestAnimationFrame(tick);
     if (opts.fps > 0 && now - drawnAt < 1000 / opts.fps - 2) return;
     drawnAt = now;
@@ -1354,6 +1370,7 @@ export function mount(canvas, opts = {}) {
     lastNow = performance.now(); // and no catching up on return
     raf = requestAnimationFrame(tick);
   }
+  reducedMotion.addEventListener("change", wake); // [patch]
   raf = requestAnimationFrame(tick);
   loopReady = true;
 
@@ -1361,7 +1378,8 @@ export function mount(canvas, opts = {}) {
     /** Testing: run the live simulation for `sec` seconds at once (also when the tab is hidden). */
     simulate(sec, dt = 1 / 60) { for (let t = 0; t < sec; t += dt) advance(dt, false); drawScene(time); },
     debug() { return ghosts.map((g) => ({ k: g.kind, x: g.x | 0, y: g.y | 0, mood: g.mood || "wander", vis: +g.vis.toFixed(2) })); },
-    measure,
+    /** [patch] A still scene is drawn again, its text having moved. */
+    measure() { measure(); if (reducedMotion.matches) wake(); },
     /** [patch] Synchronously match the canvas to its current CSS box and paint immediately. */
     resize,
     /** Draw right now, so a view transition captures the new theme. */
@@ -1380,6 +1398,7 @@ export function mount(canvas, opts = {}) {
       sizeCaches.clear();
       boxObserver?.disconnect();
       sight?.disconnect();
+      reducedMotion.removeEventListener("change", wake); // [patch]
       removeEventListener("resize", onResize);
       removeEventListener("pointermove", onMove);
       document.removeEventListener("pointerleave", onLeave);

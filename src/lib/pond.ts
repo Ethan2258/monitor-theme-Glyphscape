@@ -155,7 +155,7 @@ export function setPondTheme(dark: boolean, duration = 0) {
  * by the pond itself, in its own glyphs, so they lap round the fish.
  */
 export function stir(at: { x: number; y: number }) {
-  if (!instance) return
+  if (!instance || matchMedia("(prefers-reduced-motion: reduce)").matches) return
   const { pond, canvas } = instance
   const box = canvas.getBoundingClientRect()
   const x = at.x - box.left, y = at.y - box.top

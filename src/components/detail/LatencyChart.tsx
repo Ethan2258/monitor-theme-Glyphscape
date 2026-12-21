@@ -230,7 +230,7 @@ export const LatencyChart = memo(function LatencyChart({
               type="button"
               onClick={reset}
               data-tip="重置缩放 (Esc)"
-              className={`inline-flex min-h-6 items-center rounded-md border px-2 text-xs text-foreground hover:bg-muted ${RING}`}
+              className={`tap inline-flex min-h-6 touch:min-h-9 items-center rounded-md border px-2 text-xs text-foreground hover:bg-muted ${RING}`}
             >
               重置缩放
             </button>
