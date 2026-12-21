@@ -449,7 +449,7 @@ export function NodeHead({ node, onBack }: { node: Node; onBack: () => void }) {
     // below it, where a padding eased between two values laid the page out
     // again on every frame of the switch.
     <section data-pond-avoid="" data-pond-dim="box" data-sky-dim="" className="relative mx-auto w-full max-w-[1320px] px-4 pt-2 pb-8 sm:px-6 sm:pb-10 lg:pt-4 lg:pb-12 [.tall-scene_&]:sm:pb-16 [.tall-scene_&]:lg:pb-20">
-      <button type="button" onClick={onBack} className="tap -mx-1.5 mb-3 inline-flex min-h-10 items-center gap-1.5 rounded-md px-1.5 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-focus sm:mb-5 sm:min-h-0">
+      <button type="button" onClick={onBack} className="tap -mx-1.5 mb-3 inline-flex min-h-10 items-center gap-1.5 rounded-md px-1.5 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-focus sm:mb-5 sm:min-h-6 touch:min-h-10">
         <BackIcon className="size-4" /> 全部节点
       </button>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">

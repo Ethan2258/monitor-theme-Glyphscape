@@ -1238,6 +1238,7 @@ export function mount(canvas, opts = {}) {
   let loopReady = false;
   let stopped = false;
   let sized = "";
+  let lastDrawn = 0;
   let resizeTimer = 0;
   let resizeFrame = 0;
   const resize = () => {
@@ -1254,7 +1255,12 @@ export function mount(canvas, opts = {}) {
     if (w < 1 || h < 1 || `${w}x${h}@${r}` === sized) return;
     sized = `${w}x${h}@${r}`;
     lastWidth = w;
+    const sameWidth = w === lastDrawn;
+    lastDrawn = w;
     layout(w, h, r);
+    // [patch] layout() clears the fog and the wraiths, which only stepping puts back. A still scene
+    // takes one step, or a few unseen seconds where a new width may have left its wraiths outside.
+    if (reducedMotion.matches && time) for (let i = sameWidth ? 1 : 40; i > 0; i--) advance(0.05, false);
     // [patch] Paint right away so resizing (route change, chip wrap, window drag) never leaves
     // a blank cleared canvas until the next throttled tick.
     drawScene(time);

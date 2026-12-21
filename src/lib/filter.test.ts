@@ -2,7 +2,7 @@
 import assert from "node:assert/strict"
 import type { Node } from "./api.ts"
 import type { Rates } from "./cost.ts"
-import { filterPatch, hasStatus, isSortKey, NO_FILTERS, sortNodes } from "./filter.ts"
+import { chooseFilters, hasStatus, isSortKey, NO_FILTERS, sortNodes, type Filters } from "./filter.ts"
 import { monthUsage } from "./traffic.ts"
 
 const make = (id: number, sort = id): Node => ({ id, sort, name: `n${id}` } as Node)
@@ -10,14 +10,15 @@ const make = (id: number, sort = id): Node => ({ id, sort, name: `n${id}` } as N
 assert.equal(isSortKey("ping"), true)
 assert.equal(isSortKey("unknown"), false)
 
-// Two choices made from the same screen, the second before the first is drawn:
-// each carries only what it changed, so neither undoes the other.
+// Choices made one after another before the first is drawn: each carries only
+// what it chose, so neither undoes the other, and going back to what is still
+// on screen is a choice too.
 {
-  const first = filterPatch(NO_FILTERS, { ...NO_FILTERS, group: "A", region: null })
-  const second = filterPatch(NO_FILTERS, { ...NO_FILTERS, query: "hk" })
-  assert.deepEqual(first, { group: "A" })
-  assert.deepEqual({ ...NO_FILTERS, ...first, ...second }, { ...NO_FILTERS, group: "A", query: "hk" })
-  assert.deepEqual(filterPatch(NO_FILTERS, { ...NO_FILTERS }), {})
+  const after = (...choices: Parameters<typeof chooseFilters>[0][]) =>
+    choices.reduce<Filters>((f, c) => chooseFilters(c)(f), NO_FILTERS)
+  assert.deepEqual(after({ group: "A", region: null }, { query: "hk" }), { ...NO_FILTERS, group: "A", query: "hk" })
+  assert.deepEqual(after({ group: "A", region: null }, { group: null, region: null }), NO_FILTERS)
+  assert.deepEqual(after({ region: "JP" }, { group: "A", region: null }), { ...NO_FILTERS, group: "A" })
 }
 
 // Latency order: lowest ms first, then timeouts (Infinity), then nodes with no data,

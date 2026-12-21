@@ -14,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { openAdmin, preloadAdmin, readMeSnapshot, recordMeSnapshot } from "@/lib/admin"
 import { api, useNodes } from "@/lib/api"
 import { cachedConfig, DEFAULTS, loadConfig, type Config } from "@/lib/config"
-import { filterPatch, isSortKey, narrow, NO_FILTERS, searchNodes, type Filters } from "@/lib/filter"
+import { chooseFilters, isSortKey, narrow, NO_FILTERS, searchNodes, type FilterChoice, type Filters } from "@/lib/filter"
 import { applyPalette, applyScene, canCrossFade, transitionPalette, transitionScene } from "@/lib/palette"
 import { loadPondEngine, preloadPond, syncPond } from "@/lib/pond"
 import { loadRealmEngine, preloadRealm, syncRealm } from "@/lib/realm"
@@ -567,21 +567,15 @@ export default function App() {
   const searched = useMemo(() => searchNodes(scoped.shown, query), [scoped.shown, query])
   const view = useMemo(() => ({ ...scoped, shown: searched }), [scoped, searched])
   const overview = scoped.shown
-  const filtersRef = useRef(filters)
-  useEffect(() => {
-    filtersRef.current = filters
-  }, [filters])
-  const onFilters = useCallback((next: Filters) => {
+  const onFilters = useCallback((choice: FilterChoice) => {
     // Keep search typing synchronous so the controlled input caret never jumps;
     // wrap discrete filter/sort toggles in a transition to keep clicks responsive.
-    const patch = filterPatch(filtersRef.current, next)
-    const apply = () => setFilters((f) => ({ ...f, ...patch }))
-    if ("query" in patch) apply()
-    else startTransition(apply)
+    if ("query" in choice) setFilters(chooseFilters(choice))
+    else startTransition(() => setFilters(chooseFilters(choice)))
   }, [])
   const pickRegion = useCallback((region: string | null) => {
-    startTransition(() => setFilters((f) => ({ ...f, region })))
-  }, [])
+    onFilters({ region })
+  }, [onFilters])
   // A tab or a country that has emptied is let go of, so a later one of the
   // same name does not take the page over.
   useEffect(() => {

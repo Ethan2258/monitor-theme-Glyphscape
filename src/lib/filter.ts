@@ -108,13 +108,12 @@ export function searchNodes(nodes: Node[], query: string): Node[] {
 export type Filters = { group: string | null; region: string | null; query: string; sort: SortKey; status: Status | null }
 
 /**
- * What a control changed: `next` against the filters it was drawn with. Set on
- * top of whatever the filters are by then, two choices made before the page has
- * redrawn both hold; as whole objects, the second put back what the first changed.
+ * What a control chose, set on top of whatever the filters are by the time it
+ * is applied: two choices made before the page has redrawn both hold, and a
+ * choice back to what is still on screen counts as one.
  */
-export function filterPatch(drawn: Filters, next: Filters): Partial<Filters> {
-  return Object.fromEntries(Object.entries(next).filter(([key, value]) => drawn[key as keyof Filters] !== value))
-}
+export type FilterChoice = Partial<Filters>
+export const chooseFilters = (choice: FilterChoice) => (filters: Filters): Filters => ({ ...filters, ...choice })
 
 export const NO_FILTERS: Filters = { group: null, region: null, query: "", sort: "default", status: null }
 

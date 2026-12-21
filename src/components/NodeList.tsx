@@ -10,7 +10,7 @@ import { Toolbar, type View } from "@/components/Toolbar"
 import type { Node } from "@/lib/api"
 import { countryName } from "@/lib/countries"
 import type { Rates } from "@/lib/cost"
-import { NO_FILTERS, STATUSES, type Filters, type Status } from "@/lib/filter"
+import { NO_FILTERS, STATUSES, type FilterChoice, type Filters, type Status } from "@/lib/filter"
 import { cn } from "@/lib/utils"
 
 // The table is 68 rem wide; below 1280 px it was cut off at its right edge, so
@@ -49,7 +49,7 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
   /** What the filters leave, in the order picked. */
   shown: Node[]
   filters: Filters
-  onFilters: (filters: Filters) => void
+  onFilters: (choice: FilterChoice) => void
   onOpen: OpenNode
   onPrefetch?: () => void
   toolbar: boolean
@@ -119,7 +119,7 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
                 // the 全部 tab can share.
                 key={value === null ? "*" : `=${value}`}
                 aria-pressed={group === value}
-                onClick={() => onFilters({ ...filters, group: value, region: null })}
+                onClick={() => onFilters({ group: value, region: null })}
                 className={cn(
                   "tap inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset touch:h-9",
                   group === value ? "bg-card font-medium shadow-xs" : "text-muted-foreground hover:text-foreground",
@@ -136,7 +136,7 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
         {filters.region !== null && (
           <button
             type="button"
-            onClick={() => onFilters({ ...filters, region: null })}
+            onClick={() => onFilters({ region: null })}
             data-tip="清除地区筛选"
             className="tap inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-foreground/50 bg-secondary px-2.5 text-xs text-foreground transition-colors outline-none hover:border-foreground/70 focus-visible:ring-[3px] focus-visible:ring-focus touch:h-9 max-sm:px-3"
           >
@@ -148,14 +148,14 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
         {/* The chips grow to a fingertip's height on a phone; 28px is enough
             for a pointer, not for a thumb. */}
         {states.length > 0 && (
-          <div role="group" aria-label="状态" className="flex flex-wrap items-center gap-1.5">
+          <div role="group" aria-label="状态" className="flex flex-wrap items-center gap-1.5 touch:gap-y-2">
             {states.map(([key, label]) => {
               const on = filters.status === key
               return (
                 <button
                   key={key}
                   aria-pressed={on}
-                  onClick={() => onFilters({ ...filters, status: on ? null : key })}
+                  onClick={() => onFilters({ status: on ? null : key })}
                   className={cn(
                     "tap inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-focus touch:h-9 max-sm:px-3",
                     on
@@ -176,8 +176,8 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
             query={filters.query}
             sort={filters.sort}
             ping={ping}
-            onQuery={(query) => onFilters({ ...filters, query })}
-            onSort={(sort) => onFilters({ ...filters, sort })}
+            onQuery={(query) => onFilters({ query })}
+            onSort={(sort) => onFilters({ sort })}
             view={view}
             onView={onView}
           />
@@ -210,7 +210,7 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
             primary={primary}
             onOpen={onOpen}
             sort={filters.sort}
-            onSort={(sort) => onFilters({ ...filters, sort })}
+            onSort={(sort) => onFilters({ sort })}
           />
         </div>
       ) : (

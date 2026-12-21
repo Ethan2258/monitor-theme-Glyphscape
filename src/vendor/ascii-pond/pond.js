@@ -682,7 +682,14 @@ export function mount(target, options = {}) {
     if (key === sized) return;
     sized = key;
     renderer.resize(rect.width, rect.height, dpr);
+    const { width, creatures } = pond;
     pond.resize(rect.width, rect.height);
+    // [patch] A still pond does not swim back into a new size: stocked afresh for a new width, or
+    // where a fish would be left outside.
+    if (reducedMotion.matches && width && (width !== pond.width || creatures.some(({ nodes }) => nodes[0] > pond.width || nodes[1] > pond.height))) {
+      creatures.length = 0;
+      for (const s of pond.species) s.seed(pond);
+    }
     measure();
     // [patch] Paint immediately so resizing never leaves a blank cleared canvas until the next 30fps tick.
     renderer.render(pond);
