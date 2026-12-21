@@ -4,7 +4,7 @@
 // `npm run check`.
 import { readFileSync } from "node:fs";
 
-const version = (file) => JSON.parse(readFileSync(new URL(`../${file}`, import.meta.url), "utf8")).version;
+const version = (file) => JSON.parse(readFileSync(new URL(`../${file}`, import.meta.url), "utf8").replace(/^\uFEFF/, "")).version;
 const want = version("theme.json");
 const wrong = ["package.json", "package-lock.json"].filter((file) => version(file) !== want);
 for (const file of wrong) console.error(`::error file=${file}::version ${version(file)} differs from theme.json ${want}`);
