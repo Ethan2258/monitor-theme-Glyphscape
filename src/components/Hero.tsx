@@ -293,7 +293,7 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
                 onPointerDown={(e) => { onPrefetch?.(); onIntentDown(e.pointerType, e.button, busiest.id, "resources") }}
                 onFocus={() => { onPrefetch?.(); void prefetchDetailHistory(busiest.id, "resources") }}
                 onClick={() => onOpen(busiest.id)}
-                className="min-w-0 max-w-[16rem] cursor-pointer truncate rounded-xs text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-focus"
+                className="min-w-0 max-w-[16rem] touch:relative touch:-my-3 touch:py-3 cursor-pointer truncate rounded-xs text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-focus"
                 data-tip={`查看 ${busiest.name} 详情`}
               >
                 {busiest.name}
@@ -358,7 +358,7 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
               onPointerDown={(e) => { onPrefetch?.(); onIntentDown(e.pointerType, e.button, next.node.id, "resources") }}
               onFocus={() => { onPrefetch?.(); void prefetchDetailHistory(next.node.id, "resources") }}
               onClick={() => onOpen(next.node.id)}
-              className="block max-w-full cursor-pointer truncate rounded-xs text-left underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-focus"
+              className="block max-w-full touch:relative touch:-my-3 touch:py-3 cursor-pointer truncate rounded-xs text-left underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-focus"
               data-tip={`查看 ${next.node.name} 详情`}
             >
               {next.node.name}

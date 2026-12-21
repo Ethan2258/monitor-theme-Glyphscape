@@ -114,7 +114,16 @@ export function acquireDetailHistory(
     }
     created.promise = history<DetailHistory>(
       `/nodes/${nodeId}/metrics?hours=${hours}&points=${points}&series=${series}`,
-      { rank: "high", wanted: () => created.refs > 0 },
+      {
+        rank: "high",
+        wanted: () => {
+          if (created.refs > 0) return true
+          // Given up now, not once its promise has settled: a page opened in
+          // between would join a request that is never sent.
+          if (INFLIGHT.get(key) === created) INFLIGHT.delete(key)
+          return false
+        },
+      },
     )
       .then((answer) => {
         writeHistoryCache(tab, { node: nodeId, hours, attempt: 0, history: answer, failed: "", at: Date.now() })

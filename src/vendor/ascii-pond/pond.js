@@ -696,6 +696,7 @@ export function mount(target, options = {}) {
 
   let lastTouchRipple = 0;
   function onMove(e) {
+    if (reducedMotion.matches) return; // [patch] a still pond answers nothing
     const { x, y, inside } = toLocal(e);
     // A finger has no hover, so it leaves ripples behind it instead.
     if (e.pointerType === "touch" && inside && e.timeStamp - lastTouchRipple > 60) {
@@ -711,7 +712,7 @@ export function mount(target, options = {}) {
   }
 
   function onClick(e) {
-    if (!o.feed) return;
+    if (!o.feed || reducedMotion.matches) return; // [patch] nor is it fed
     if (e.composedPath().some((n) => n instanceof Element && n.matches(o.ignore))) return;
     if (window.getSelection()?.toString()) return;
     // A click on the words themselves is a click on the copy; the empty water beside a line is still pond.
@@ -738,10 +739,15 @@ export function mount(target, options = {}) {
     stale ||= inView;
     if (inView && running && !raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
   });
+  /** [patch] Starts the loop where it has stopped, or draws a still pond once more. */
+  function wake() {
+    if (running && inView && !raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
+  }
   const instance = {
     pond, renderer, canvas,
     feed: (x, y) => pond.feed(x, y),
-    measure,
+    /** [patch] A still pond is drawn again, its text having moved. */
+    measure() { measure(); if (reducedMotion.matches) wake(); },
     /** [patch] Synchronously match the canvas to its current CSS box and paint immediately. */
     resize,
     /** Switch theme; with `at` ({ x, y } in canvas pixels) as a circular wipe from there. */
@@ -765,6 +771,7 @@ export function mount(target, options = {}) {
       removeEventListener("scroll", onScroll, { capture: true });
       document.documentElement.removeEventListener("pointerleave", calm);
       prefersLight.removeEventListener("change", onOsTheme);
+      reducedMotion.removeEventListener("change", wake); // [patch]
       if (owned) canvas.remove();
     },
   };
@@ -774,6 +781,13 @@ export function mount(target, options = {}) {
     if (!running) return;
     // [patch] Out of view: stop until the observer above starts it again.
     if (!inView) return;
+    // [patch] Reduced motion: a still pond, drawn when something about it changes. Upstream kept
+    // it swimming at a fifth of the speed.
+    if (reducedMotion.matches) {
+      if (stale) { stale = false; measure(); }
+      renderer.render(pond);
+      return;
+    }
     // [patch] Capped at `fps`: a frame that comes too soon after the last one drawn is skipped,
     // and the time carries over to the next. 2 ms of slack, so a 60 Hz display, whose frames land
     // a little either side of 33.3 ms apart, keeps an even 30 rather than dropping to 20.
@@ -781,8 +795,7 @@ export function mount(target, options = {}) {
     drawnAt = now;
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
-    // Reduced motion keeps the pond alive but at a fifth of the speed.
-    acc += dt * o.speed * (reducedMotion.matches ? 0.2 : 1);
+    acc += dt * o.speed;
     let steps = 0;
     while (acc >= STEP && steps < MAX_STEPS) { pond.step(STEP); acc -= STEP; steps++; }
     if (steps === MAX_STEPS) acc = 0;
@@ -807,6 +820,7 @@ export function mount(target, options = {}) {
   if (o.autoMeasure) addEventListener("scroll", onScroll, { passive: true, capture: true });
   document.documentElement.addEventListener("pointerleave", calm);
   prefersLight.addEventListener("change", onOsTheme);
+  reducedMotion.addEventListener("change", wake); // [patch]
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
   sight.observe(canvas);

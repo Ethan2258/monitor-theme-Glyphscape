@@ -465,21 +465,9 @@ export function PingSummaryLines({ lines, onClick, onIntent }: { lines: ProbeLin
       onFocus={onIntent}
       onClick={onClick}
       data-tip="查看网络延迟图表"
-      className="cursor-pointer rounded-sm text-right outline-none hover:underline hover:decoration-border hover:underline-offset-4 focus-visible:ring-[3px] focus-visible:ring-focus"
+      className="touch:relative touch:-my-3 touch:py-3 cursor-pointer rounded-sm text-right outline-none hover:underline hover:decoration-border hover:underline-offset-4 focus-visible:ring-[3px] focus-visible:ring-focus"
     >
       {content}
     </button>
   )
-}
-
-/** A node page's one-line summary: each chosen probe's latest round trip. */
-export function PingSummary({ id, onClick }: { id: number; onClick?: () => void }) {
-  const { show, probes, hours } = useContext(PingConfig)
-  const entry = useNodePing(id, hours, show)
-  const lines = useMemo(
-    () => (show ? probeLines(entry?.data, probes, hours) : []),
-    [show, entry?.data, probes, hours],
-  )
-  if (!show || !lines.length) return null
-  return <PingSummaryLines lines={lines} onClick={onClick} />
 }

@@ -14,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { openAdmin, preloadAdmin, readMeSnapshot, recordMeSnapshot } from "@/lib/admin"
 import { api, useNodes } from "@/lib/api"
 import { cachedConfig, DEFAULTS, loadConfig, type Config } from "@/lib/config"
-import { isSortKey, narrow, NO_FILTERS, searchNodes, type Filters } from "@/lib/filter"
+import { filterPatch, isSortKey, narrow, NO_FILTERS, searchNodes, type Filters } from "@/lib/filter"
 import { applyPalette, applyScene, canCrossFade, transitionPalette, transitionScene } from "@/lib/palette"
 import { loadPondEngine, preloadPond, syncPond } from "@/lib/pond"
 import { loadRealmEngine, preloadRealm, syncRealm } from "@/lib/realm"
@@ -574,8 +574,10 @@ export default function App() {
   const onFilters = useCallback((next: Filters) => {
     // Keep search typing synchronous so the controlled input caret never jumps;
     // wrap discrete filter/sort toggles in a transition to keep clicks responsive.
-    if (next.query !== filtersRef.current.query) setFilters(next)
-    else startTransition(() => setFilters(next))
+    const patch = filterPatch(filtersRef.current, next)
+    const apply = () => setFilters((f) => ({ ...f, ...patch }))
+    if ("query" in patch) apply()
+    else startTransition(apply)
   }, [])
   const pickRegion = useCallback((region: string | null) => {
     startTransition(() => setFilters((f) => ({ ...f, region })))
@@ -585,7 +587,7 @@ export default function App() {
   useEffect(() => {
     if (nodes && (view.group !== filters.group || view.region !== filters.region)) {
       // oxlint-disable-next-line react/set-state-in-effect
-      setFilters({ ...filters, group: view.group, region: view.region })
+      setFilters((f) => (f === filters ? { ...f, group: view.group, region: view.region } : f))
     }
   }, [nodes, view.group, view.region, filters])
 
@@ -641,7 +643,7 @@ export default function App() {
             data-pond-avoid=""
             data-pond-dim="box"
             data-sky-dim=""
-            className="mr-auto -mx-1.5 flex min-w-0 items-center gap-2.5 rounded-md px-1.5 py-1 font-semibold transition-opacity outline-none hover:opacity-70 focus-visible:ring-[3px] focus-visible:ring-focus"
+            className="tap mr-auto -mx-1.5 flex min-w-0 items-center gap-2.5 rounded-md px-1.5 py-1 font-semibold transition-opacity outline-none hover:opacity-70 focus-visible:ring-[3px] focus-visible:ring-focus"
             onClick={() => go(null)}
           >
             <img src={iconHref} alt="" className="size-5 shrink-0" />
@@ -653,7 +655,7 @@ export default function App() {
               onClick={openAdmin}
               onPointerEnter={preloadAdmin}
               onFocus={preloadAdmin}
-              className="inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-sm whitespace-nowrap sm:h-8 text-muted-foreground transition-colors outline-none hover:bg-secondary hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-focus"
+              className="tap inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-sm whitespace-nowrap sm:h-8 text-muted-foreground transition-colors outline-none hover:bg-secondary hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-focus"
             >
               <DoorIcon className="size-4" />
               {me.authed ? "后台" : "登录"}
