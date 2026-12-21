@@ -2,13 +2,23 @@
 import assert from "node:assert/strict"
 import type { Node } from "./api.ts"
 import type { Rates } from "./cost.ts"
-import { hasStatus, isSortKey, sortNodes } from "./filter.ts"
+import { filterPatch, hasStatus, isSortKey, NO_FILTERS, sortNodes } from "./filter.ts"
 import { monthUsage } from "./traffic.ts"
 
 const make = (id: number, sort = id): Node => ({ id, sort, name: `n${id}` } as Node)
 
 assert.equal(isSortKey("ping"), true)
 assert.equal(isSortKey("unknown"), false)
+
+// Two choices made from the same screen, the second before the first is drawn:
+// each carries only what it changed, so neither undoes the other.
+{
+  const first = filterPatch(NO_FILTERS, { ...NO_FILTERS, group: "A", region: null })
+  const second = filterPatch(NO_FILTERS, { ...NO_FILTERS, query: "hk" })
+  assert.deepEqual(first, { group: "A" })
+  assert.deepEqual({ ...NO_FILTERS, ...first, ...second }, { ...NO_FILTERS, group: "A", query: "hk" })
+  assert.deepEqual(filterPatch(NO_FILTERS, { ...NO_FILTERS }), {})
+}
 
 // Latency order: lowest ms first, then timeouts (Infinity), then nodes with no data,
 // with the operator's default order breaking ties.

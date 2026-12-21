@@ -1,4 +1,4 @@
-import { history, Unwanted } from "@/lib/api"
+import { history, Unwanted } from "./api.ts"
 
 export type DetailPoint = {
   ts: number
