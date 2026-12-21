@@ -166,11 +166,13 @@ https://github.com/Ethan2258/monitor-theme-Glyphscape
 npm ci
 npm run demo                                        # 本地演示：内置 30 个模拟节点，无需后端 hub
 MONITOR_HUB=https://hub.example.com npm run dev     # 连接公开状态页的真实 hub 作为数据源
-npm run build && npm run lint && npm test           # 构建、静态检查与单元测试
+npm run check                                       # 版本号一致、静态检查、单元测试与类型检查，改完先跑这条
 npm run pack                                        # 构建并按 hub 规则校验打包 theme.tar.gz
 ```
 
 演示模式支持通过 URL 参数快速调试：`?theme=dark`、`?config={"notice":"…"}`、`?reset`。陆地位图由 `npm run land` 基于 Natural Earth 数据生成并已提交至仓库，日常构建无需重新生成。
+
+改界面后，在 `npm run demo` 里查看深浅色（`?theme=dark`）、锦鲤与幽灵两种场景，以及窄屏布局。
 
 ---
 
