@@ -1,5 +1,5 @@
 import {
-  memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent,
+  memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent,
   type ReactNode,
 } from "react"
 
@@ -41,17 +41,22 @@ const CHAR = 6.6
 // One cursor for every chart sharing a `sync` name: the resource panels sit in
 // a grid of the same width, so the minute under the pointer in one is shown in
 // all of them.
-type Shared = { ts: number | null; listeners: Set<() => void> }
+//
+// A cursor is a time rather than a row's place, since each refresh moves the
+// rows on by one, and whether the arrow keys put it there.
+type At = { ts: number; keyed: boolean } | null
+const sameAt = (a: At, b: At) => a?.ts === b?.ts && a?.keyed === b?.keyed
+type Shared = { at: At; listeners: Set<() => void> }
 const shared = new Map<string, Shared>()
 function sharedOf(name: string): Shared {
   let s = shared.get(name)
-  if (!s) shared.set(name, (s = { ts: null, listeners: new Set() }))
+  if (!s) shared.set(name, (s = { at: null, listeners: new Set() }))
   return s
 }
-function setShared(name: string, ts: number | null) {
+function setShared(name: string, at: At) {
   const s = sharedOf(name)
-  if (s.ts === ts) return
-  s.ts = ts
+  if (sameAt(s.at, at)) return
+  s.at = at
   s.listeners.forEach((fn) => fn())
 }
 const noSync = () => () => {}
@@ -188,8 +193,7 @@ export const Plot = memo(function Plot({ rows, time, value, series, sync, focusa
   const ticks = useMemo(() => (g ? fitTicks(time, g) : []), [time, g])
 
   // The hovered minute: this chart's own, or the one its sync group points at.
-  // Held as a time, not a row's place: each refresh moves the rows on by one.
-  const [own, setOwn] = useState<number | null>(null)
+  const [own, setOwn] = useState<At>(null)
   const group = useSyncExternalStore(
     sync
       ? (fn) => {
@@ -198,18 +202,21 @@ export const Plot = memo(function Plot({ rows, time, value, series, sync, focusa
           return () => s.listeners.delete(fn)
         }
       : noSync,
-    () => (sync ? sharedOf(sync).ts : null),
+    () => (sync ? sharedOf(sync).at : null),
   )
   const cursor = sync ? group : own
   const view = useMemo(() => inView(rows, time.domain), [rows, time.domain])
-  const active = cursor === null ? -1 : nearest(rows, cursor, view)
+  // Zoomed or moved on from where it stands, the cursor is out of sight with it.
+  const active = cursor === null || cursor.ts < time.domain[0] || cursor.ts > time.domain[1] ? -1 : nearest(rows, cursor.ts, view)
   const row = active >= 0 ? rows[active] : null
+  const keyed = row !== null && cursor !== null && cursor.keyed
 
   const point = useCallback(
-    (i: number | null) => {
-      const ts = i === null ? null : rows[i]?.ts ?? null
-      if (sync) setShared(sync, ts)
-      else setOwn(ts)
+    (i: number | null, keyed = false) => {
+      const to = i === null ? undefined : rows[i]
+      const at = to ? { ts: to.ts, keyed } : null
+      if (sync) setShared(sync, at)
+      else setOwn((was) => (sameAt(was, at) ? was : at))
     },
     [sync, rows],
   )
@@ -217,13 +224,7 @@ export const Plot = memo(function Plot({ rows, time, value, series, sync, focusa
     if (sync) setShared(sync, null)
   }, [sync])
 
-  // The minute the arrow keys chose, until a pointer here or on another chart
-  // of the group chooses one.
-  const keyed = useRef<number | null>(null)
-  useEffect(() => {
-    if (keyed.current !== cursor) keyed.current = null
-    onActive?.(row, keyed.current !== null)
-  }, [row, cursor, onActive])
+  useEffect(() => onActive?.(row, keyed), [row, keyed, onActive])
 
   // Cache the SVG's viewport x-offset on pointer enter/down so pointermove
   // computes the hovered row with zero synchronous layout reads.
@@ -239,24 +240,35 @@ export const Plot = memo(function Plot({ rows, time, value, series, sync, focusa
     return () => removeEventListener("scroll", clear)
   }, [])
 
-  const at = (e: PointerEvent<SVGSVGElement>) => {
-    if (!g || !rows.length) return null
-    const left = svgLeft.current ?? (svgLeft.current = e.currentTarget.getBoundingClientRect().left)
-    const x = e.clientX - left
-    if (x < g.left - 8 || x > g.right + 8) return null
-    const [t0, t1] = time.domain
-    const ts = t0 + ((x - g.left) / (g.right - g.left)) * (t1 - t0)
-    return nearest(rows, ts, view)
-  }
+  const at = useCallback(
+    (clientX: number) => {
+      if (!g || !box.current) return null
+      const left = svgLeft.current ?? (svgLeft.current = box.current.getBoundingClientRect().left)
+      const x = clientX - left
+      if (x < g.left - 8 || x > g.right + 8) return null
+      const [t0, t1] = time.domain
+      const ts = t0 + ((x - g.left) / (g.right - g.left)) * (t1 - t0)
+      return nearest(rows, ts, view)
+    },
+    [box, g, rows, time.domain, view],
+  )
+  // Where a mouse rests on the plot: when the data or the stretch of time under
+  // it changes, the cursor is the minute it now points at. The arrow keys take
+  // the cursor from it until it moves again.
+  const resting = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    if (resting.current !== null) point(at(resting.current))
+  }, [at, point])
   // A finger's cursor stays until a tap anywhere else.
   const touched = useRef(false)
   useEffect(() => {
     if (!touched.current) return
     const away = (e: Event) => {
-      if (!box.current?.contains(e.target as Node)) {
-        touched.current = false
-        point(null)
-      }
+      if (box.current?.contains(e.target as Node)) return
+      touched.current = false
+      // On another chart of the group it has moved the cursor, not left it.
+      if (sync && (e.target as Element).closest?.(`[data-sync="${sync}"]`)) return
+      point(null)
     }
     addEventListener("pointerdown", away)
     return () => removeEventListener("pointerdown", away)
@@ -269,8 +281,8 @@ export const Plot = memo(function Plot({ rows, time, value, series, sync, focusa
     const go = (i: number) => {
       e.preventDefault()
       const to = Math.max(first, Math.min(last, i))
-      keyed.current = rows[to].ts
-      point(to)
+      resting.current = null
+      point(to, true)
     }
     if (e.key === "ArrowLeft") go(active < 0 ? now : now - 1)
     else if (e.key === "ArrowRight") go(active < 0 ? now : now + 1)
@@ -278,14 +290,14 @@ export const Plot = memo(function Plot({ rows, time, value, series, sync, focusa
     else if (e.key === "End") go(last)
     // Only its own: with the cursor under a resting mouse, Escape is for
     // whatever else it closes, the zoom above all.
-    else if (e.key === "Escape" && keyed.current !== null) {
+    else if (e.key === "Escape" && keyed) {
       e.preventDefault()
       point(null)
     }
   }
 
   return (
-    <div ref={box} className="relative h-full w-full">
+    <div ref={box} data-sync={sync} className="relative h-full w-full">
       {g && (
         <svg
           width={w}
@@ -295,22 +307,27 @@ export const Plot = memo(function Plot({ rows, time, value, series, sync, focusa
           aria-label={label}
           tabIndex={focusable ? 0 : undefined}
           onKeyDown={focusable ? onKey : undefined}
-          onBlur={focusable ? () => point(null) : undefined}
+          // Only the cursor the keys placed goes with the focus: a tap on another
+          // chart of the group takes the focus as it moves the cursor there.
+          onBlur={focusable ? () => { if (keyed) point(null) } : undefined}
           onPointerEnter={(e) => {
             svgLeft.current = e.currentTarget.getBoundingClientRect().left
           }}
           onPointerMove={(e) => {
-            if (e.pointerType === "mouse" || touched.current) point(at(e))
+            if (e.pointerType === "mouse") resting.current = e.clientX
+            else if (!touched.current) return
+            point(at(e.clientX))
           }}
           onPointerDown={(e) => {
             svgLeft.current = e.currentTarget.getBoundingClientRect().left
             if (e.pointerType === "mouse") return
             touched.current = true
-            point(at(e))
+            point(at(e.clientX))
           }}
           onPointerLeave={(e) => {
             if (e.pointerType === "mouse") {
               svgLeft.current = null
+              resting.current = null
               point(null)
             }
           }}

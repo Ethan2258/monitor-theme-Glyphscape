@@ -58,12 +58,15 @@ export function persist<T>(file: Chunk<T>, got: (part: T) => void, wait = 5_000)
     return () => {}
   }
   let stopped = false
+  let asking = false
   let timer: ReturnType<typeof setTimeout> | undefined
   const ask = () => {
+    if (asking) return
+    asking = true
     clearTimeout(timer)
     file.load().catch(() => {
+      asking = false
       if (stopped) return
-      clearTimeout(timer)
       timer = setTimeout(again, wait)
       wait = Math.min(wait * 2, LONGEST_WAIT)
     })

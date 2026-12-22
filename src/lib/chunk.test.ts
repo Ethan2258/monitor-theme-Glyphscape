@@ -48,6 +48,34 @@ assert.equal(calls, 2)
   await new Promise((r) => setTimeout(r, 2))
   assert.deepEqual(late, ["engine"])
 
+  // Coming back to the tab during a request that then fails is one failure, not
+  // one for each return: the next try comes after `wait`, not many times that.
+  {
+    const page = new EventTarget()
+    globalThis.addEventListener = page.addEventListener.bind(page) as typeof globalThis.addEventListener
+    globalThis.removeEventListener = page.removeEventListener.bind(page) as typeof globalThis.removeEventListener
+    let tries = 0
+    const slow = chunk<string>(async () => {
+      tries++
+      await new Promise((r) => setTimeout(r, 10))
+      throw new TypeError("gone")
+    })
+    const stop = persist(slow, () => assert.fail("never here"), 50)
+    for (let i = 0; i < 5; i++) page.dispatchEvent(new Event("online"))
+    await new Promise((r) => setTimeout(r, 30))
+    assert.equal(tries, 1)
+    await new Promise((r) => setTimeout(r, 170))
+    assert.ok(tries >= 2, "tried again after the first wait")
+    const was = tries
+    page.dispatchEvent(new Event("online"))
+    assert.ok(tries >= was, "and at once when the connection is back")
+    stop()
+    await new Promise((r) => setTimeout(r, 20))
+    const last = tries
+    page.dispatchEvent(new Event("online"))
+    assert.equal(tries, last, "nothing listens once stopped")
+  }
+
   let asked = 0
   const never = chunk<string>(async () => {
     asked++
