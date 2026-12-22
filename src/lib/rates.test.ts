@@ -9,4 +9,6 @@ assert.equal(current({ ...friday, at: now - 10 * 60_000 }, now), true, "asked te
 assert.equal(current({ ...friday, at: now - 61 * 60_000 }, now), false, "an hour on, asked again")
 assert.equal(current({ ...friday, date: "2026-12-20", at: now - 3 * 3_600_000 }, now), true, "yesterday's rates are the newest")
 assert.equal(current({ ...friday, date: "2026-12-20", at: now - 7 * 3_600_000 }, now), false)
+// The hourly look lands a little under an hour after the last answer.
+assert.equal(current({ ...friday, at: now - 59.9 * 60_000 }, now), false, "the hourly look is not skipped")
 console.log("rates 校验通过")
