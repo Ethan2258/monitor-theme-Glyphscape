@@ -1,4 +1,4 @@
-import { memo, startTransition, useCallback, useEffect, useMemo, useState } from "react"
+import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 
 import { clockFor } from "@/lib/format"
@@ -108,7 +108,13 @@ export const LatencyChart = memo(function LatencyChart({
     if (final) setZoom(next)
     else startTransition(() => setZoom(next))
   }, [window])
-  const reset = useCallback(() => setZoom(null), [])
+  const resetButton = useRef<HTMLButtonElement>(null)
+  const reset = useCallback(() => {
+    // The button goes with the zoom; focus on it goes to the tab beside it
+    // rather than to the top of the document.
+    if (document.activeElement === resetButton.current) document.getElementById("node-tab-latency")?.focus({ preventScroll: true })
+    setZoom(null)
+  }, [])
   const zoomed = view !== null
   useEffect(() => {
     if (!zoomed) return
@@ -227,6 +233,7 @@ export const LatencyChart = memo(function LatencyChart({
               {clock(view[0])} – {clock(view[1])}
             </span>
             <button
+              ref={resetButton}
               type="button"
               onClick={reset}
               data-tip="重置缩放 (Esc)"

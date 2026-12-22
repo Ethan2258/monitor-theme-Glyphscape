@@ -1,7 +1,9 @@
-import { lazy, Suspense, useMemo, useState, useSyncExternalStore } from "react"
+import { useMemo, useState, useSyncExternalStore } from "react"
 
 import { Flag } from "@/components/Flag"
+import { late } from "@/components/Late"
 import type { Node } from "@/lib/api"
+import { chunk } from "@/lib/chunk"
 import { countryName } from "@/lib/countries"
 import { cn } from "@/lib/utils"
 
@@ -9,21 +11,21 @@ import { cn } from "@/lib/utils"
  * The globe, and the land it draws, in a file of their own: 21 kB the first
  * paint does not wait on. Fetched as soon as this module runs, alongside the
  * page's own first render, so it is usually there before the summary is; until
- * then an empty square of the globe's own size holds its place.
+ * then an empty square of the globe's own size holds its place. If it cannot be
+ * had, the chips below do its work alone.
  */
-type GlobeComponent = typeof import("@/components/Globe").Globe
-let globeReady: GlobeComponent | null = null
-const globeFile = import("@/components/Globe").then((m) => {
-  globeReady = m.Globe
-  return { default: m.Globe }
-})
-const LazyGlobe = lazy(() => globeFile)
-const GLOBE_BOX = "mx-auto aspect-square w-full max-w-[9.5rem] sm:max-w-[17rem] lg:max-w-[19rem]"
+const globeFile = chunk(() => import("@/components/Globe").then((m) => m.Globe))
+globeFile.load().catch(() => {})
+const Globe = late(
+  globeFile,
+  <div className="mx-auto aspect-square w-full max-w-[9.5rem] sm:max-w-[17rem] lg:max-w-[19rem]" aria-hidden />,
+  () => null,
+)
 
 /** How many countries are listed before the rest fold behind a count. */
 const SHOWN = 8
 
-const NARROW = matchMedia("(max-width: 639px)")
+const NARROW = matchMedia("(max-width: 39.9375rem)")
 
 /** Below Tailwind's `sm`, where the chips sit in one scrolling row. */
 function useNarrow() {
@@ -72,12 +74,9 @@ export function Regions({ nodes, selected, onPick }: {
   const chip =
     "tap inline-flex h-9 items-center gap-1.5 rounded-full border sm:h-7 touch:h-9 bg-card px-2.5 text-xs shadow-xs transition-colors outline-none hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-focus"
 
-  const ActiveGlobe = globeReady ?? LazyGlobe
   return (
     <div data-pond-avoid="" data-sky-ignore="" className="flex min-w-0 flex-col items-center gap-3 sm:gap-4 lg:w-[28.5rem]">
-      <Suspense fallback={<div className={GLOBE_BOX} aria-hidden />}>
-        <ActiveGlobe countries={regions} selected={selected} onPick={onPick} />
-      </Suspense>
+      <Globe countries={regions} selected={selected} onPick={onPick} />
       {regions.length > 0 && (
         // Below sm, one row that scrolls sideways (bleeding to the screen's
         // edges, so a chip cut off there says there are more), rather than
@@ -87,7 +86,7 @@ export function Regions({ nodes, selected, onPick }: {
           aria-label="地区"
           className="flex max-w-[28.5rem] flex-wrap justify-center gap-1.5 touch:gap-y-2 md:max-lg:max-w-[34rem] max-sm:-mx-4 max-sm:w-[calc(100%+2rem)] max-sm:max-w-none max-sm:flex-nowrap max-sm:justify-start max-sm:overflow-x-auto max-sm:px-4 max-sm:py-1 max-sm:[scrollbar-width:none] max-sm:[&::-webkit-scrollbar]:hidden"
         >
-          {(phone ? regions : listed).map((r) => {
+          {(phone ? regions : listed).map((r, i) => {
             const on = r.code === selected
             const name = countryName(r.code)
             return (
@@ -95,7 +94,11 @@ export function Regions({ nodes, selected, onPick }: {
                 key={r.code}
                 aria-pressed={on}
                 data-tip={`${name} · ${r.count} 台${r.online < r.count ? `，${r.online} 在线` : ""}`}
-                onClick={() => onPick(on ? null : r.code)}
+                onClick={() => {
+                  // Listed past the fold only while picked, it goes with the pick.
+                  if (on && !phone && fold && i >= SHOWN) document.getElementById("nodes")?.focus({ preventScroll: true })
+                  onPick(on ? null : r.code)
+                }}
                 className={cn(chip, "shrink-0", on && "border-foreground/60 bg-secondary")}
               >
                 <Flag code={r.code} named className="h-2.5 w-3.5 rounded-[2px]" />

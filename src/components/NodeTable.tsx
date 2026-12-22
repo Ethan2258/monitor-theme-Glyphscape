@@ -7,7 +7,7 @@ import type { Node } from "@/lib/api"
 import { convert, remaining, type Rates } from "@/lib/cost"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter } from "@/lib/detail-cache"
 import { TRAFFIC_WARN, type SortKey } from "@/lib/filter"
-import { bytes, cycle, FOREVER, money, pct as formatPct, percent, rate, sinceSeen, trafficBytes, uptime } from "@/lib/format"
+import { bytes, cycle, expiryTone, FOREVER, money, pct as formatPct, percent, rate, sinceSeen, trafficBytes, uptime } from "@/lib/format"
 import { monthUsage } from "@/lib/traffic"
 import { cn } from "@/lib/utils"
 
@@ -239,8 +239,8 @@ const Row = memo(function Row({ n, price, ping, rates, primary, onOpen }: {
         <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
           {/* In the plan's own currency where it has no rate, as the card shows it. */}
           {price && left !== null ? `剩余 ${worth ? pick(worth) : money(left, code)} · ` : ""}
-          <span className={days !== null && days < 0 ? "text-hot" : days !== null && days <= 7 ? "text-warn" : undefined}>
-            {days === null ? "长期" : days < 0 ? `已过期 ${-days} 天` : days === 0 ? "今天到期" : `${days} 天到期`}
+          <span className={expiryTone(days)}>
+            {days === null ? "长期" : days < 0 ? `已过期 ${-days} 天` : days === 0 ? "今天到期" : `${days} 天后到期`}
           </span>
         </div>
       </div>

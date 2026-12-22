@@ -13,9 +13,14 @@ import type { Rates } from "@/lib/cost"
 import { NO_FILTERS, STATUSES, type FilterChoice, type Filters, type Status } from "@/lib/filter"
 import { cn } from "@/lib/utils"
 
-// The table is 68 rem wide; below 1280 px it was cut off at its right edge, so
-// there the table view falls back to cards.
-const WIDE = matchMedia("(min-width: 1280px)")
+// The table is 68 rem wide; below 80 rem it was cut off at its right edge, so
+// there the table view falls back to cards. In rem, as Tailwind's `xl` is, at
+// which the toolbar offers the table: in px, a visitor with a larger default
+// font got the table without the button to leave it.
+const WIDE = matchMedia("(min-width: 80rem)")
+
+/** Focus to the list, for a control about to remove itself: with it, focus fell to the top of the document. */
+const focusList = () => document.getElementById("nodes")?.focus({ preventScroll: true })
 
 /**
  * Whether the window is wide enough for the table. Read in script rather than
@@ -75,6 +80,9 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
   // any shown has one, so the rows line up, and on none otherwise.
   const remarks = shown.some((n) => n.public_remark)
   const wide = useWide()
+  const tools = toolbar && nodes.length > 1
+  // Without the toolbar there is no button back to the cards.
+  const table = tools && view === "table" && wide
   const said = useSettled(shown.length === nodes.length ? `共 ${nodes.length} 台` : `显示 ${shown.length} / ${nodes.length} 台`)
   const groupStripRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -136,7 +144,11 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
         {filters.region !== null && (
           <button
             type="button"
-            onClick={() => onFilters({ region: null })}
+            onClick={() => {
+              focusList()
+              onFilters({ region: null })
+            }}
+            aria-label={`清除地区筛选：${countryName(filters.region)}`}
             data-tip="清除地区筛选"
             className="tap inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-foreground/50 bg-secondary px-2.5 text-xs text-foreground transition-colors outline-none hover:border-foreground/70 focus-visible:ring-[3px] focus-visible:ring-focus touch:h-9 max-sm:px-3"
           >
@@ -155,7 +167,11 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
                 <button
                   key={key}
                   aria-pressed={on}
-                  onClick={() => onFilters({ status: on ? null : key })}
+                  onClick={() => {
+                    // At none left, letting go of it removes it.
+                    if (on && !counts[key]) focusList()
+                    onFilters({ status: on ? null : key })
+                  }}
                   className={cn(
                     "tap inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-focus touch:h-9 max-sm:px-3",
                     on
@@ -163,7 +179,7 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
                       : "text-muted-foreground hover:border-ring hover:text-foreground",
                   )}
                 >
-                  <span className={cn("size-1.5 rounded-full", key === "offline" || key === "traffic" ? "bg-hot" : key === "expiring" ? "bg-warn" : "bg-muted-foreground")} />
+                  <span className={cn("keep-colors size-1.5 rounded-full", key === "offline" || key === "traffic" ? "bg-hot" : key === "expiring" ? "bg-warn" : "bg-muted-foreground")} />
                   {label}
                   <span className="tnum">{counts[key]}</span>
                 </button>
@@ -171,7 +187,7 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
             })}
           </div>
         )}
-        {toolbar && nodes.length > 1 && (
+        {tools && (
           <Toolbar
             query={filters.query}
             sort={filters.sort}
@@ -193,12 +209,12 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
           <EmptyState
             icon={SearchIcon}
             title={filters.query.trim() ? `没有名称或备注含「${filters.query.trim()}」的节点` : "没有符合条件的节点"}
-            action={narrowed ? { label: "清除筛选", onClick: () => onFilters({ ...NO_FILTERS, sort: filters.sort }) } : undefined}
+            action={narrowed ? { label: "清除筛选", onClick: () => { focusList(); onFilters({ ...NO_FILTERS, sort: filters.sort }) } } : undefined}
           >
             {narrowed ? `换个关键词或筛选条件，或清除筛选看全部 ${nodes.length} 台。` : undefined}
           </EmptyState>
         </div>
-      ) : view === "table" && wide ? (
+      ) : table ? (
         // onOpen goes to every row as it is, never wrapped per row: App keeps it
         // stable, so a row whose node did not change is skipped on a push.
         <div onPointerEnter={onPrefetch} onFocus={onPrefetch}>

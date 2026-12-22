@@ -14,7 +14,7 @@ import { TRAFFIC_WARN } from "@/lib/filter"
 import type { Node } from "@/lib/api"
 import { convert, remaining, type Rates } from "@/lib/cost"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter } from "@/lib/detail-cache"
-import { bytes, cycle, daysUntil, FOREVER, money, osName, pair, percent, rate, sinceSeen, trafficBytes, uptime } from "@/lib/format"
+import { bytes, cycle, daysUntil, expiryTone, FOREVER, money, osName, pair, percent, rate, sinceSeen, trafficBytes, uptime } from "@/lib/format"
 import { monthUsage } from "@/lib/traffic"
 import { cn } from "@/lib/utils"
 
@@ -165,9 +165,8 @@ const OsIcon = memo(function OsIcon({ os }: { os: string }) {
 // of it, the amber before the red.
 function Expiry({ days }: { days: number | null }) {
   if (days === null) return <span className="text-xs text-muted-foreground" data-tip="没有到期日">长期</span>
-  const tone = days < 0 ? "text-hot" : days <= 7 ? "text-warn" : "text-muted-foreground"
   return (
-    <span className={cn("tnum text-xs", tone)}>
+    <span className={cn("tnum text-xs", expiryTone(days) || "text-muted-foreground")}>
       {days < 0 ? `已过期 ${-days} 天` : days === 0 ? "今天到期" : `${days} 天后到期`}
     </span>
   )
@@ -466,7 +465,7 @@ export function NodeHead({ node, onBack }: { node: Node; onBack: () => void }) {
         </div>
         <Status node={node} />
         {node.agent_version && <Badge className="tnum font-normal text-muted-foreground">agent {node.agent_version}</Badge>}
-        {node.group && <Badge className="font-normal text-muted-foreground">{node.group}</Badge>}
+        {node.group && <Badge className="max-w-full font-normal text-muted-foreground"><span className="truncate">{node.group}</span></Badge>}
       </div>
       <p className="mt-3 text-sm text-muted-foreground">
         {[osName(node.os), node.virt !== "none" ? node.virt : "", node.arch].filter(Boolean).join(" · ") || "等待首次上报"}

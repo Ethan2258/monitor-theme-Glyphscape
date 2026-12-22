@@ -16,7 +16,7 @@ import {
   type DetailHistory, type DetailPingPoint, type DetailPoint, type DetailTabKey, type LoadedDetail,
 } from "@/lib/detail-cache"
 import {
-  axisTop, bytes, cycle, despike, quarters, rollingMean, cpuName, FOREVER, money, osName, pair,
+  axisTop, bytes, cycle, despike, expiryTone, quarters, rollingMean, cpuName, FOREVER, money, osName, pair,
   RATE_FLOOR, sinceSeen, snugRateAxis, trafficBytes, windows, withGaps,
 } from "@/lib/format"
 import { monthUsage, trafficReset } from "@/lib/traffic"
@@ -93,6 +93,10 @@ function Fact({ label, value }: { label: string; value?: React.ReactNode }) {
   )
 }
 
+// Moved to a line of its own before it breaks, and broken only where a line
+// cannot hold it: an IPv6 address or a cloud host's name is wider than a phone.
+const WHOLE = "inline-block max-w-full wrap-anywhere"
+
 /**
  * A fact's parts joined by " · ", each kept whole: a narrow column breaks
  * between them, never inside one -- not "TCP 15 · UDP" over "4", nor a kernel
@@ -104,7 +108,7 @@ function parts(...items: (string | undefined | null)[]): React.ReactNode {
   return kept.map((s, i) => (
     <span key={i}>
       {i > 0 && " · "}
-      <span className="whitespace-nowrap">{s}</span>
+      <span className={WHOLE}>{s}</span>
     </span>
   ))
 }
@@ -118,6 +122,9 @@ function Facts({ title, children }: { title: string; children: React.ReactNode }
     </section>
   )
 }
+
+// From `lg`, where the resource panels sit two across.
+const TWO_ACROSS = matchMedia("(min-width: 64rem)")
 
 // The series of a resource row a dot can mark, by key.
 const RESOURCE_KEYS = ["cpu", "mem_used", "swap_used", "rx", "tx", "disk_used", "tcp", "udp", "procs"] as const
@@ -213,7 +220,7 @@ const NodeCharts = memo(function NodeCharts({
   }, [areaRef])
   // The resource panels sit two across from `lg`, 40 px apart. Read from the
   // viewport as the breakpoint is; `width` changing is what re-renders this.
-  const panelWidth = tab === "resources" && innerWidth >= 1024 ? (width - 40) / 2 : width
+  const panelWidth = tab === "resources" && TWO_ACROSS.matches ? (width - 40) / 2 : width
   const plot = Math.max(120, panelWidth - axisWidth(narrow) - CHART_MARGIN.right)
   // A panel spanning both columns, as the last one in an even place does.
   const widePlot = panelWidth === width ? null : Math.max(120, width - axisWidth(narrow) - CHART_MARGIN.right)
@@ -716,7 +723,7 @@ const NodeCharts = memo(function NodeCharts({
             >
               <span
                 aria-hidden
-                className={`relative h-4 w-7 rounded-full transition-colors ${smooth ? "bg-primary" : "bg-muted ring-1 ring-border ring-inset"}`}
+                className={`keep-colors relative h-4 w-7 rounded-full transition-colors ${smooth ? "bg-primary" : "bg-muted ring-1 ring-border ring-inset"}`}
               >
                 <span
                   className={`absolute top-0.5 left-0.5 size-3 rounded-full shadow-sm transition-transform ${
@@ -765,7 +772,11 @@ const NodeCharts = memo(function NodeCharts({
                     <button
                       type="button"
                       className={`tap rounded-md border px-2.5 py-1 text-xs text-foreground hover:bg-muted ${RING}`}
-                      onClick={() => setAttempts((a) => ({ ...a, [tab]: a[tab] + 1 }))}
+                      onClick={() => {
+                        // The button goes with the message it is in.
+                        document.getElementById(`node-tab-${tab}`)?.focus({ preventScroll: true })
+                        setAttempts((a) => ({ ...a, [tab]: a[tab] + 1 }))
+                      }}
                     >
                       重试
                     </button>
@@ -942,8 +953,8 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
     !node.expires_at
       ? { text: "长期" }
       : expired
-        ? { text: `${node.expires_at} 已过期 ${-days} 天`, tone: "text-warn" }
-        : { text: `${node.expires_at} 到期` },
+        ? { text: `${node.expires_at} 已过期 ${-days} 天`, tone: expiryTone(days) }
+        : { text: `${node.expires_at} 到期`, tone: expiryTone(days) },
   ]
   const goneSeconds = node.online ? 0 : Math.floor(sinceSeen(node) / 60) * 60
 
@@ -1016,7 +1027,7 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
           value={renewal.map((part, i) => (
             <span key={i}>
               {i > 0 && (part.text.startsWith("（") ? "" : renewal[i - 1].text.endsWith("）") ? "· " : " · ")}
-              <span className={`whitespace-nowrap ${part.tone ?? ""}`}>{part.text}</span>
+              <span className={`${WHOLE} ${part.tone ?? ""}`}>{part.text}</span>
             </span>
           ))}
         />
@@ -1028,7 +1039,7 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
             worth !== null ? (
               `${both(worth)} · 剩 ${days} 天`
             ) : price && days !== null && days <= 0 && node.price > 0 ? (
-              <span className="text-warn">{days === 0 ? "今天到期" : `已过期 ${-days} 天`}</span>
+              <span className={expiryTone(days)}>{days === 0 ? "今天到期" : `已过期 ${-days} 天`}</span>
             ) : null
           }
         />

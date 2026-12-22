@@ -2,6 +2,8 @@ import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, 
 
 import { history, Unwanted } from "@/lib/api"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter } from "@/lib/detail-cache"
+import { hubNow } from "@/lib/clock"
+import { pct } from "@/lib/format"
 import { blockTier, MID_MS, pickProbes, recent, SLOW_MS } from "@/lib/latency"
 import { cn } from "@/lib/utils"
 
@@ -195,7 +197,8 @@ const median = (xs: number[]) => {
 /** The chosen probes' lines over `hours`, ending now, in SLOTS blocks. */
 export function probeLines(data: PingData | null | undefined, wanted: string, hours: number): ProbeLine[] {
   if (!data?.probes || !data.ping) return []
-  const end = Date.now() / 1000
+  // The samples carry the hub's stamps, so the window ends at the hub's now.
+  const end = hubNow() / 1000
   const span = hours * 3600
   const start = end - span
   return pickProbes(data.probes, wanted).map(([id, name]) => {
@@ -269,14 +272,14 @@ function ProbeRow({ line, hours }: { line: ProbeLine; hours: number }) {
   const step = (hours * 3600) / SLOTS
   const summary = `最近 ${hours} 小时 · 常态 ${line.typical === null ? "—" : ms(line.typical)}${line.loss > 0 ? ` · 丢包 ${line.loss.toFixed(1)} %` : ""}\n绿 <${MID_MS} ms · 黄 ${MID_MS}–${SLOW_MS} ms · 红 ≥${SLOW_MS} ms / 超时\n颜色越深，比这条线平时越慢`
   return (
-    <div className="grid grid-cols-[4.25rem_minmax(0,1fr)_4.75rem] items-center gap-2 text-xs">
+    <div className="grid grid-cols-[4.25rem_minmax(0,1fr)_5rem] items-center gap-2 text-xs">
       <span className="truncate text-muted-foreground transition-colors group-hover/ping:text-foreground" data-tip={`${line.name} · ${summary}`}>{line.name}</span>
       {/* No hint of its own, and no gaps to fall into: each slot wraps the 1 px
           hairline after it as padding around the painted bar, so all 30 bars
           keep identical width and corners while a pointer sweeping across goes
           slot to slot with zero long-summary flashes in between. */}
       <span
-        className="-mr-px flex h-2.5 min-w-0"
+        className="keep-colors -mr-px flex h-2.5 min-w-0"
         role="img"
         aria-label={`${line.name} 最近 ${hours} 小时延迟，绿顺畅、黄偏高、红较慢或超时，颜色越深比平时越慢`}
       >
@@ -292,7 +295,7 @@ function ProbeRow({ line, hours }: { line: ProbeLine; hours: number }) {
       </span>
       <span className={cn("tnum text-right whitespace-nowrap", latencyTone(line.latest))} data-tip={summary}>
         {ms(line.latest)}
-        {line.loss >= 1 && <span className={cn("ml-1 text-[10px]", lossTone(line.loss))}>{Math.round(line.loss)}%</span>}
+        {line.loss >= 1 && <span className={cn("ml-1 text-[10px]", lossTone(line.loss))}>{pct(Math.round(line.loss))}</span>}
       </span>
     </div>
   )
@@ -368,8 +371,11 @@ export const CardPing = memo(function CardPing({ id, onOpen }: { id: number; onO
       >
         {lines.length
           ? lines.map((l) => <ProbeRow key={l.id} line={l} hours={hours} />)
+          : entry?.failed
+          // At the height of the rows it stands for.
+          ? <p className="flex h-[42px] items-center text-xs text-muted-foreground">延迟暂时读取不到，稍后自动重试</p>
           : [0, 1, 2].map((i) => (
-              <div key={i} className="grid grid-cols-[4.25rem_minmax(0,1fr)_4.75rem] items-center gap-2" aria-hidden>
+              <div key={i} className="grid grid-cols-[4.25rem_minmax(0,1fr)_5rem] items-center gap-2" aria-hidden>
                 <span className="h-2.5 rounded bg-muted" />
                 <span className="h-2.5 rounded bg-muted/60" />
                 <span className="h-2.5 rounded bg-muted" />

@@ -28,7 +28,7 @@ export function EmptyState({ icon: Icon, title, children, action, alert = false 
           <Icon className="size-[18px]" />
         </span>
       )}
-      <p className="text-sm font-medium">{title}</p>
+      <p className="max-w-full text-sm font-medium wrap-anywhere">{title}</p>
       {children && <p className="text-xs leading-relaxed text-muted-foreground">{children}</p>}
       {action && (
         <button

@@ -457,7 +457,7 @@ export function rollingMean(values: (number | null)[], window: number): (number 
 
 // A phone's chart is short enough that the extra tick five times a rung sits on
 // the rung beneath it. Read at call time; the node tests run without a window.
-const narrowScreen = () => typeof matchMedia === "function" && matchMedia("(max-width: 639px)").matches
+const narrowScreen = () => typeof matchMedia === "function" && matchMedia("(max-width: 39.9375rem)").matches
 
 /** The middle of a sorted copy, the mean of the middle pair for an even count. */
 function median(values: number[]): number {
@@ -465,6 +465,9 @@ function median(values: number[]): number {
   const half = sorted.length >> 1
   return sorted.length % 2 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2
 }
+
+/** The colour of a renewal `days` away: red once past, amber within a week of it, none before. */
+export const expiryTone = (days: number | null) => (days === null || days > 7 ? "" : days < 0 ? "text-hot" : "text-warn")
 
 /**
  * Seconds since the node last reported, as the hub counts them: subtracted on

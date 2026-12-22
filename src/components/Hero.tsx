@@ -6,7 +6,7 @@ import { Regions } from "@/components/Regions"
 import { SPEED_WINDOW, throughput, type Node } from "@/lib/api"
 import { monthly, remaining, sum, type Rates } from "@/lib/cost"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter, prefetchDetailHistory } from "@/lib/detail-cache"
-import { money, pct, rate, trafficBytes } from "@/lib/format"
+import { expiryTone, money, pct, rate, trafficBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
 /** A figure and its unit, set apart: "24.2 KB/s" as 24.2 and KB/s. */
@@ -344,7 +344,7 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
           label="最近到期"
           foot={
             next ? (
-              <span className={next.days < 0 ? "text-hot" : next.days <= 7 ? "text-warn" : undefined}>
+              <span className={expiryTone(next.days)}>
                 {next.days < 0 ? `已过期 ${-next.days} 天` : next.days === 0 ? "今天到期" : `${next.days} 天后`}
               </span>
             ) : "都没有到期日"

@@ -39,7 +39,7 @@ export const Meter = memo(function Meter({ label, pct, foot, empty = "—", warn
           ease, each push. A full-length bar slid left out of the track, rather
           than one scaled down, so its leading end keeps its round cap; the
           track's own rounding clips the other end. */}
-      <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+      <div className="keep-colors mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted">
         <div
           className={cn("h-full w-full rounded-full transition-transform duration-500 motion-reduce:transition-none", hot ? "bg-hot" : warned ? "bg-warn" : "bg-foreground")}
           style={{ transform: `translateX(${filled - 100}%)` }}
