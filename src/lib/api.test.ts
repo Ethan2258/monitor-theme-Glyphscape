@@ -215,3 +215,22 @@ console.log("throughput is kept per node")
   learnClock([{ last_seen: Math.floor(Date.now() / 1000), last_seen_ago: 0 }])
   console.log("the fill follows the hub's clock")
 }
+
+// A round lost to a passing failure is asked again a minute on; one the hub
+// refuses is not.
+for (const [status, rounds] of [[502, 2], [403, 1]] as const) {
+  speedHistory.length = 0
+  let calls = 0
+  globalThis.fetch = (async () => {
+    calls++
+    return { ok: false, status, headers: new Headers(), text: async () => "" }
+  }) as unknown as typeof fetch
+  const t0 = Date.now()
+  for (let i = 0; i <= 12; i++) {
+    const now = t0 + i * 5_000
+    await backfill([status], now - 600_000, now)
+    sample([node], now)
+  }
+  assert.equal(calls, rounds, `HTTP ${status}`)
+}
+console.log("a failed fill is tried again")

@@ -288,23 +288,25 @@ export async function backfill(ids: number[], from: number, to: number) {
   }
   // Nor twice for the same stretch of the same nodes. What a hub did not have,
   // or keeps from visitors, stays a hole, and with the stream refused by a proxy
-  // every poll came back to it: 390 requests in a minute on 30 nodes.
+  // every poll came back to it: 390 requests in a minute on 30 nodes. A round
+  // lost to a failure that may pass is asked again, a minute later.
   const key = ids.join()
-  const since = asked.key === key ? Math.min(to, Math.max(from, asked.to)) : from
+  const since = asked.key === key && (asked.settled || to - asked.to < 60_000) ? Math.min(to, Math.max(from, asked.to)) : from
   if (widestGap(since, to) <= 60_000) return
   filling = true
+  let settled = false
   try {
-    await fill(ids, from, to)
+    settled = await fill(ids, from, to)
   } finally {
     filling = false
-    asked = { key, to }
+    asked = { key, to, settled }
     const next = again
     again = null
     if (next) await backfill(...next)
   }
 }
 let filling = false
-let asked = { key: "", to: 0 }
+let asked = { key: "", to: 0, settled: true }
 let again: [number[], number, number] | null = null
 
 /** The longest stretch of the line between `from` and `to` (ms) with no entry on it. */
@@ -320,7 +322,8 @@ export function widestGap(from: number, to: number): number {
   return Math.max(widest, to - last)
 }
 
-async function fill(ids: number[], from: number, to: number) {
+/** False when a failure that may pass, the network's or the hub's own, left the stretch unanswered. */
+async function fill(ids: number[], from: number, to: number): Promise<boolean> {
   type Bucket = { ts: number; net_rx: number; net_tx: number }
   const hours = Math.min(24, Math.max(1, Math.ceil((Date.now() - from) / 3_600_000)))
   const minutes = Math.ceil((Date.now() - from) / 60_000) + 2
@@ -333,8 +336,8 @@ async function fill(ids: number[], from: number, to: number) {
           .then((h) => ({ id, metrics: (h?.metrics ?? []).slice(-minutes), step: h?.step ?? 60 }))))
       answers.push(...got)
     }
-  } catch {
-    return
+  } catch (e) {
+    return e instanceof ApiError && e.status >= 400 && e.status < 500
   }
   const filled = new Map<number, Speeds>()
   for (const { id, metrics, step } of answers) {
@@ -348,10 +351,11 @@ async function fill(ids: number[], from: number, to: number) {
       speeds.set(id, { rx: b.net_rx, tx: b.net_tx })
     }
   }
-  if (!filled.size) return
+  if (!filled.size) return true
   for (const [at, speeds] of filled) speedHistory.push({ at, speeds })
   speedHistory.sort((a, b) => a.at - b.at)
   trimSpeeds(Date.now())
+  return true
 }
 
 /** A malformed report must not remove every other node from the page. */
