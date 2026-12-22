@@ -19,6 +19,7 @@ import {
   axisTop, bytes, cycle, despike, expiryTone, quarters, rollingMean, cpuName, FOREVER, money, osName, pair,
   RATE_FLOOR, sinceSeen, snugRateAxis, trafficBytes, windows, withGaps,
 } from "@/lib/format"
+import { useHubOffset } from "@/lib/clock"
 import { monthUsage, trafficReset } from "@/lib/traffic"
 
 const TABS = [
@@ -107,8 +108,9 @@ function parts(...items: (string | undefined | null)[]): React.ReactNode {
   if (!kept.length) return null
   return kept.map((s, i) => (
     <span key={i}>
-      {i > 0 && " · "}
-      <span className={WHOLE}>{s}</span>
+      {i > 0 && " "}
+      {/* The dot stays with the part before it, not on a line by itself. */}
+      <span className={WHOLE}>{i < kept.length - 1 ? `${s} ·` : s}</span>
     </span>
   ))
 }
@@ -925,9 +927,10 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
   // same history the node's card draws its strips from (CardPing.tsx).
   const pingSettings = useContext(PingConfig)
   const pingEntry = useNodePing(node.id, pingSettings.hours, pingSettings.show)
+  const offset = useHubOffset()
   const pingLines = useMemo(
-    () => (pingSettings.show ? probeLines(pingEntry?.data, pingSettings.probes, pingSettings.hours) : []),
-    [pingSettings.show, pingEntry?.data, pingSettings.probes, pingSettings.hours],
+    () => (pingSettings.show ? probeLines(pingEntry?.data, pingSettings.probes, pingSettings.hours, offset) : []),
+    [pingSettings.show, pingEntry?.data, pingSettings.probes, pingSettings.hours, offset],
   )
   const warmLatencyTab = useCallback(() => {
     void prefetchDetailHistory(nodeId, "latency", 6)

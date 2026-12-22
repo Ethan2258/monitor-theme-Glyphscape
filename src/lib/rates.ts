@@ -78,7 +78,9 @@ function cached(): (Rates & { at: number }) | null {
 export function current(saved: Rates & { at: number }, now = Date.now()): boolean {
   const age = now - saved.at
   if (age < 0) return false
-  if (age < CHECK) return true
+  // A minute under the hour: the hourly look comes round a moment before the
+  // answer it is to replace is an hour old.
+  if (age < CHECK - 60_000) return true
   const day = (at: number) => new Date(at).toLocaleDateString("sv-SE")
   return age < FRESH && day(saved.at) === day(now) && saved.date >= dayBefore(day(now))
 }

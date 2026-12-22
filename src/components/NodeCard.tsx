@@ -105,7 +105,7 @@ const StatusBadge = memo(function StatusBadge({ word, label, full, tone }: { wor
     >
       <span
         className={cn(
-          "size-1.5 rounded-full",
+          "keep-colors size-1.5 rounded-full",
           tone === "online" ? "bg-online" : tone === "offline" ? "bg-offline" : "bg-muted-foreground/40",
         )}
       />

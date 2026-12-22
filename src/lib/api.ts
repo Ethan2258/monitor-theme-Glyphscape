@@ -286,18 +286,25 @@ export async function backfill(ids: number[], from: number, to: number) {
     again = [ids, from, to]
     return
   }
-  if (widestGap(from, to) <= 60_000) return
+  // Nor twice for the same stretch of the same nodes. What a hub did not have,
+  // or keeps from visitors, stays a hole, and with the stream refused by a proxy
+  // every poll came back to it: 390 requests in a minute on 30 nodes.
+  const key = ids.join()
+  const since = asked.key === key ? Math.min(to, Math.max(from, asked.to)) : from
+  if (widestGap(since, to) <= 60_000) return
   filling = true
   try {
     await fill(ids, from, to)
   } finally {
     filling = false
+    asked = { key, to }
     const next = again
     again = null
     if (next) await backfill(...next)
   }
 }
 let filling = false
+let asked = { key: "", to: 0 }
 let again: [number[], number, number] | null = null
 
 /** The longest stretch of the line between `from` and `to` (ms) with no entry on it. */
@@ -425,6 +432,9 @@ export function useNodes() {
   // on the fallback fetch the reconnect starts; a close allows a client to
   // re-query its state but cannot compel it.
   const [closed, setClosed] = useState(false)
+  // False while the list is still the snapshot of an earlier page, which lacks
+  // the nodes only an operator sees: one missing from it may yet arrive.
+  const [fresh, setFresh] = useState(false)
 
   useEffect(() => {
     let socket: WebSocket | null = null
@@ -454,7 +464,10 @@ export function useNodes() {
         // scenes' frames rather than as one long task: the first, at 1 ms a card
         // on a desktop and several times that on a phone, took 77 ms for 30
         // nodes and 147 ms for 100; then each push.
-        startTransition(() => setNodes(safe))
+        startTransition(() => {
+          setNodes(safe)
+          setFresh(true)
+        })
         setError(null)
         setClosed(false)
       })
@@ -635,5 +648,5 @@ export function useNodes() {
     }
   }, [])
 
-  return { nodes, error, closed }
+  return { nodes, fresh, error, closed }
 }

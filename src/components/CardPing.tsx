@@ -2,7 +2,7 @@ import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, 
 
 import { history, Unwanted } from "@/lib/api"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter } from "@/lib/detail-cache"
-import { hubNow } from "@/lib/clock"
+import { useHubOffset } from "@/lib/clock"
 import { pct } from "@/lib/format"
 import { blockTier, MID_MS, pickProbes, recent, SLOW_MS } from "@/lib/latency"
 import { cn } from "@/lib/utils"
@@ -124,6 +124,7 @@ export function useNodePing(id: number, hours: number, active: boolean): Entry |
 export function usePingRanks(ids: number[], active: boolean, settings: PingSettings): ReadonlyMap<number, number | null> {
   const { show, probes, hours } = settings
   const enabled = active && show
+  const offset = useHubOffset()
   const version = useSyncExternalStore(
     (notify) => {
       if (!enabled) return () => {}
@@ -158,7 +159,7 @@ export function usePingRanks(ids: number[], active: boolean, settings: PingSetti
     for (const raw of idsKey.split(",")) {
       const id = Number(raw)
       const entry = cache.get(`${id}:${hours}`)
-      const lines = probeLines(entry?.data, probes, hours)
+      const lines = probeLines(entry?.data, probes, hours, offset)
       if (!lines.length) continue
       const answered = lines.map((l) => l.latest).filter((v): v is number => typeof v === "number")
       const timeouts = lines.filter((l) => l.latest === null).length
@@ -172,7 +173,7 @@ export function usePingRanks(ids: number[], active: boolean, settings: PingSetti
       }
     }
     return map
-  }, [enabled, idsKey, version, probes, hours])
+  }, [enabled, idsKey, version, probes, hours, offset])
 }
 
 export type ProbeLine = {
@@ -194,11 +195,13 @@ const median = (xs: number[]) => {
   return s.length % 2 ? s[s.length >> 1] : (s[(s.length >> 1) - 1] + s[s.length >> 1]) / 2
 }
 
-/** The chosen probes' lines over `hours`, ending now, in SLOTS blocks. */
-export function probeLines(data: PingData | null | undefined, wanted: string, hours: number): ProbeLine[] {
+/**
+ * The chosen probes' lines over `hours`, ending now, in SLOTS blocks. The
+ * samples carry the hub's stamps, so its now: the browser's and `offset` ms.
+ */
+export function probeLines(data: PingData | null | undefined, wanted: string, hours: number, offset: number): ProbeLine[] {
   if (!data?.probes || !data.ping) return []
-  // The samples carry the hub's stamps, so the window ends at the hub's now.
-  const end = hubNow() / 1000
+  const end = (Date.now() + offset) / 1000
   const span = hours * 3600
   const start = end - span
   return pickProbes(data.probes, wanted).map(([id, name]) => {
@@ -338,13 +341,15 @@ export const CardPing = memo(function CardPing({ id, onOpen }: { id: number; onO
     return observeNear(box.current, setNear)
   }, [show])
   const entry = useNodePing(id, hours, show && near)
+  const offset = useHubOffset()
   const lines = useMemo(
-    () => (show ? probeLines(entry?.data, probes, hours) : []),
-    [show, entry?.data, probes, hours],
+    () => (show ? probeLines(entry?.data, probes, hours, offset) : []),
+    [show, entry?.data, probes, hours, offset],
   )
   if (!show) return null
-  // Answered with no probes at all: nothing to show, and no space kept.
-  if (entry && !entry.failed && lines.length === 0) return <div ref={box} />
+  // Answered with no probes at all: nothing to show, and no space kept, a later
+  // refresh that failed included.
+  if (entry && (!entry.failed || entry.data) && lines.length === 0) return <div ref={box} />
   const clickable = !!onOpen && lines.length > 0
   return (
     <div ref={box} className="mt-3 border-t pt-2">
@@ -373,9 +378,9 @@ export const CardPing = memo(function CardPing({ id, onOpen }: { id: number; onO
           ? lines.map((l) => <ProbeRow key={l.id} line={l} hours={hours} />)
           : entry?.failed
           // At the height of the rows it stands for.
-          ? <p className="flex h-[42px] items-center text-xs text-muted-foreground">延迟暂时读取不到，稍后自动重试</p>
+          ? <p className="flex h-15 items-center text-xs text-muted-foreground">延迟暂时读取不到，稍后自动重试</p>
           : [0, 1, 2].map((i) => (
-              <div key={i} className="grid grid-cols-[4.25rem_minmax(0,1fr)_5rem] items-center gap-2" aria-hidden>
+              <div key={i} className="grid h-4 grid-cols-[4.25rem_minmax(0,1fr)_5rem] items-center gap-2" aria-hidden>
                 <span className="h-2.5 rounded bg-muted" />
                 <span className="h-2.5 rounded bg-muted/60" />
                 <span className="h-2.5 rounded bg-muted" />
@@ -399,9 +404,10 @@ export const PingCell = memo(function PingCell({ id, onOpen }: { id: number; onO
     return observeNear(box.current, setNear)
   }, [show])
   const entry = useNodePing(id, hours, show && near)
+  const offset = useHubOffset()
   const lines = useMemo(
-    () => (show ? probeLines(entry?.data, probes, hours) : []),
-    [show, entry?.data, probes, hours],
+    () => (show ? probeLines(entry?.data, probes, hours, offset) : []),
+    [show, entry?.data, probes, hours, offset],
   )
   const clickable = !!onOpen && lines.length > 0
   const cellTip = lines.length

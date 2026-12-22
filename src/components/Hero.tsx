@@ -177,7 +177,7 @@ const Wake = memo(function Wake({ series }: { series: { at: number; rx: number; 
       <div className="mt-1 flex justify-between text-[11px] text-muted-foreground">
         <span>十分钟前</span>
         <span className="inline-flex items-center gap-3">
-          <span className="inline-flex items-center gap-1"><span className="h-0.5 w-3 rounded-full bg-rx" />下行</span>
+          <span className="inline-flex items-center gap-1"><span className="keep-colors h-0.5 w-3 rounded-full bg-rx" />下行</span>
           <span className="inline-flex items-center gap-1"><span className="h-0 w-3 border-t-[1.5px] border-dashed border-tx" />上行</span>
           <span>现在</span>
         </span>
@@ -268,7 +268,7 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
     <div data-pond-avoid="" data-pond-dim="box" data-sky-dim="" className="min-w-0">
       <p className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
         <span className="inline-flex h-7 items-center gap-2 rounded-full border bg-card/80 px-3 shadow-xs">
-          <span className={cn("size-2 rounded-full", offline.length ? "bg-hot" : "bg-online")} />
+          <span className={cn("keep-colors size-2 rounded-full", offline.length ? "bg-hot" : "bg-online")} />
           <span>
             <span className="tnum text-foreground">{online.length}</span>
             <span className="tnum"> / {nodes.length}</span> 台在线

@@ -71,10 +71,22 @@ const Detail = late(detailFile, <Skeleton className="h-[34rem]" />, (retry) => (
     action={{
       label: "重试",
       onClick: () => {
-        document.getElementById("nodes")?.focus({ preventScroll: true })
-        // Not to be had a second time, the file is most likely gone with an
-        // upgrade of the theme: the page as it is now names the new one.
-        detailFile.load().then(retry, () => location.reload())
+        const page = location.pathname
+        detailFile.load().then(
+          () => {
+            document.getElementById("nodes")?.focus({ preventScroll: true })
+            retry()
+          },
+          // Not to be had while the site answers, the file is most likely gone
+          // with an upgrade of the theme, and the page as it is now names the
+          // new one. Offline, a reload would lose the page that still works.
+          () =>
+            fetch(page, { cache: "no-store" })
+              .then((res) => {
+                if (res.ok && location.pathname === page) location.reload()
+              })
+              .catch(() => {}),
+        )
       },
     }}
   >
@@ -493,7 +505,9 @@ export default function App() {
         : INITIAL_ICON
   useEffect(() => syncFavicon(iconHref), [iconHref])
   const rates = useRates(config ? config.live_rates : null)
-  const { nodes, error, closed } = useNodes()
+  const { nodes: listed, fresh, error, closed } = useNodes()
+  // An empty snapshot says only that no node is public.
+  const nodes = fresh || listed?.length ? listed : null
   // What the list is narrowed to, held here so it survives a visit to a node's
   // page. The order is the visitor's preference and outlives the tab.
   const [filters, setFilters] = useState<Filters>(() => {
@@ -712,7 +726,7 @@ export default function App() {
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 
         {open !== null ? (
-          !nodes ? (
+          !nodes || (!selected && !fresh) ? (
             <Skeleton className="h-96" />
           ) : selected ? (
             <Card className="flex-col bg-card p-4 sm:p-6">
