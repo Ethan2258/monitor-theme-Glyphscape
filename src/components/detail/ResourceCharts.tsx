@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from "react"
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react"
 
 import { Skeleton } from "@/components/ui/skeleton"
 import { axisBytes, bytes, clockFor, rate } from "@/lib/format"
@@ -70,8 +70,13 @@ function valueAxis(axis: { domain: number[]; ticks: number[] }, format: (v: numb
 /** The hovered row of a panel's chart, and the readout it puts over the title row. */
 function useReadout(d: Draw, text: (r: Row) => string) {
   const [row, setRow] = useState<Row | null>(null)
+  const [keyed, setKeyed] = useState(false)
+  const onActive = useCallback((row: Row | null, keyed: boolean) => {
+    setRow(row)
+    setKeyed(keyed)
+  }, [])
   const clock = clockFor(d.hours)
-  return [row ? <ReadoutLine row={row} clock={clock} text={text} /> : null, setRow, row && `${clock(row.ts)} ${text(row)}`] as const
+  return [row ? <ReadoutLine row={row} clock={clock} text={text} /> : null, onActive, row && keyed ? `${clock(row.ts)} ${text(row)}` : ""] as const
 }
 
 // The resource panels' grid, so the placeholder can take its shape.
@@ -245,7 +250,7 @@ const CpuPanel = memo(function CpuPanel({ d }: { d: Draw }) {
     { kind: "line", key: "cpu", stroke: "var(--color-ink)", solo: d.solo.has("cpu") },
   ], [d.solo])
   return (
-    <Panel title={d.peak.cpu === null ? "CPU" : `CPU · 峰值 ${pct(d.peak.cpu.toFixed(1))}`} readout={readout} announce said={said}>
+    <Panel title={d.peak.cpu === null ? "CPU" : `CPU · 峰值 ${pct(d.peak.cpu.toFixed(1))}`} readout={readout} said={said}>
       <Plot rows={d.rows} time={d.time} value={value} series={series} sync={syncOf(d.narrow)} focusable onActive={onActive} label="CPU 使用率，左右方向键查看各时段" />
     </Panel>
   )

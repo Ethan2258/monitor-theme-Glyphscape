@@ -169,7 +169,7 @@ export async function api<T>(path: string): Promise<T> {
  * sliver growing from the right edge.
  */
 export const SPEED_WINDOW = 10 * 60_000
-/** How far back entries are kept: a bucket more than is drawn, so that the line comes in from the left edge. */
+/** How far back entries are kept: a bucket more than is drawn, so that the line starts at the left edge (`lineFrom`). */
 export const SPEED_KEPT = SPEED_WINDOW + 90_000
 type Speeds = Map<number, { rx: number; tx: number }>
 export const speedHistory: { at: number; speeds: Speeds }[] = []
@@ -204,6 +204,21 @@ export function throughput(ids: Iterable<number>): { at: number; rx: number; tx:
     }
     return total
   })
+}
+
+/**
+ * `line` from `start` on, its first point worked out between the entries either
+ * side of it, so that it begins at the very edge of the plot. What lies before
+ * is left out rather than clipped: a burst just past the edge otherwise set the
+ * scale and pressed the line in view flat.
+ */
+export function lineFrom(line: { at: number; rx: number; tx: number }[], start: number) {
+  const first = line.findIndex((s) => s.at >= start)
+  if (first < 0) return []
+  if (first === 0 || line[first].at === start) return line.slice(first)
+  const a = line[first - 1], b = line[first]
+  const k = (start - a.at) / (b.at - a.at)
+  return [{ at: start, rx: a.rx + (b.rx - a.rx) * k, tx: a.tx + (b.tx - a.tx) * k }, ...line.slice(first)]
 }
 
 /**

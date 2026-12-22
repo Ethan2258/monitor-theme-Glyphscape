@@ -3,6 +3,8 @@ import {
   type ReactNode,
 } from "react"
 
+import { inView, nearest } from "@/lib/cursor"
+
 /**
  * The page's charts, drawn as one SVG each: the resource panels and the
  * latency chart. In place of recharts, which was 330 kB of the node page for
@@ -81,19 +83,6 @@ function yScale(axis: ValueAxis, top: number, bottom: number) {
   }
 }
 
-/** The index of the row nearest `ts`, by binary search over rows ordered in time. */
-function nearest(rows: Row[], ts: number): number {
-  let lo = 0
-  let hi = rows.length - 1
-  if (hi < 0) return -1
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1
-    if (rows[mid].ts < ts) lo = mid
-    else hi = mid
-  }
-  return Math.abs(rows[lo].ts - ts) <= Math.abs(rows[hi].ts - ts) ? lo : hi
-}
-
 const fmt = (n: number) => (Math.round(n * 10) / 10).toString()
 
 type Geometry = { w: number; h: number; left: number; right: number; top: number; bottom: number; x: (ts: number) => number; y: (v: number) => number }
@@ -166,8 +155,12 @@ export type PlotProps = {
   sync?: string
   /** Reached by Tab, its cursor moved with the arrow keys. */
   focusable?: boolean
-  /** The hovered row, for a readout drawn elsewhere (the panel's title row). */
-  onActive?: (row: Row | null) => void
+  /**
+   * The hovered row, for a readout drawn elsewhere (the panel's title row), and
+   * whether the arrow keys chose it: only then is it said to a screen reader,
+   * which a pointer crossing the plot would have talking all the while.
+   */
+  onActive?: (row: Row | null, keyed: boolean) => void
   /** A box pinned to the plot's top beside the cursor, for the hovered row. */
   tip?: (row: Row) => ReactNode
   label?: string
@@ -208,7 +201,8 @@ export const Plot = memo(function Plot({ rows, time, value, series, sync, focusa
     () => (sync ? sharedOf(sync).ts : null),
   )
   const cursor = sync ? group : own
-  const active = cursor === null ? -1 : nearest(rows, cursor)
+  const view = useMemo(() => inView(rows, time.domain), [rows, time.domain])
+  const active = cursor === null ? -1 : nearest(rows, cursor, view)
   const row = active >= 0 ? rows[active] : null
 
   const point = useCallback(
@@ -223,7 +217,13 @@ export const Plot = memo(function Plot({ rows, time, value, series, sync, focusa
     if (sync) setShared(sync, null)
   }, [sync])
 
-  useEffect(() => onActive?.(row), [row, onActive])
+  // The minute the arrow keys chose, until a pointer here or on another chart
+  // of the group chooses one.
+  const keyed = useRef<number | null>(null)
+  useEffect(() => {
+    if (keyed.current !== cursor) keyed.current = null
+    onActive?.(row, keyed.current !== null)
+  }, [row, cursor, onActive])
 
   // Cache the SVG's viewport x-offset on pointer enter/down so pointermove
   // computes the hovered row with zero synchronous layout reads.
@@ -246,7 +246,7 @@ export const Plot = memo(function Plot({ rows, time, value, series, sync, focusa
     if (x < g.left - 8 || x > g.right + 8) return null
     const [t0, t1] = time.domain
     const ts = t0 + ((x - g.left) / (g.right - g.left)) * (t1 - t0)
-    return nearest(rows, ts)
+    return nearest(rows, ts, view)
   }
   // A finger's cursor stays until a tap anywhere else.
   const touched = useRef(false)
@@ -263,17 +263,22 @@ export const Plot = memo(function Plot({ rows, time, value, series, sync, focusa
   })
 
   const onKey = (e: KeyboardEvent<SVGSVGElement>) => {
-    if (!rows.length) return
-    const now = active < 0 ? rows.length - 1 : active
+    const [first, last] = view
+    if (last < first) return
+    const now = active < 0 ? last : active
     const go = (i: number) => {
       e.preventDefault()
-      point(Math.max(0, Math.min(rows.length - 1, i)))
+      const to = Math.max(first, Math.min(last, i))
+      keyed.current = rows[to].ts
+      point(to)
     }
     if (e.key === "ArrowLeft") go(active < 0 ? now : now - 1)
     else if (e.key === "ArrowRight") go(active < 0 ? now : now + 1)
-    else if (e.key === "Home") go(0)
-    else if (e.key === "End") go(rows.length - 1)
-    else if (e.key === "Escape" && active >= 0) {
+    else if (e.key === "Home") go(first)
+    else if (e.key === "End") go(last)
+    // Only its own: with the cursor under a resting mouse, Escape is for
+    // whatever else it closes, the zoom above all.
+    else if (e.key === "Escape" && keyed.current !== null) {
       e.preventDefault()
       point(null)
     }
@@ -382,7 +387,6 @@ const Frame = memo(function Frame({ g, value, time, ticks }: { g: Geometry; valu
 /** The hovered minute: a dashed line down the plot and a dot on each line at it. */
 function Cursor({ g, row, series }: { g: Geometry; row: Row; series: Series[] }) {
   const x = g.x(row.ts)
-  if (x < g.left - 1 || x > g.right + 1) return null
   return (
     <g pointerEvents="none">
       <line x1={x} x2={x} y1={g.top} y2={g.bottom} stroke="var(--ring)" strokeDasharray="3 3" />

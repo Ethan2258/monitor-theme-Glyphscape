@@ -33,6 +33,21 @@ assert.equal(calls, 2)
   persist(engine, (e) => got.push(e), 1)
   assert.equal(got.length, 2, "at once")
 
+  // Fetched for something else meanwhile, as by opening the scene menu, it is
+  // handed over then rather than at the next try.
+  let up = false
+  const elsewhere = chunk(async () => {
+    if (!up) throw new TypeError("gone")
+    return "engine"
+  })
+  const late: string[] = []
+  persist(elsewhere, (e) => late.push(e), 60_000)
+  await new Promise((r) => setTimeout(r, 2))
+  up = true
+  await elsewhere.load()
+  await new Promise((r) => setTimeout(r, 2))
+  assert.deepEqual(late, ["engine"])
+
   let asked = 0
   const never = chunk<string>(async () => {
     asked++

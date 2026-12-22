@@ -242,6 +242,9 @@
     @apply bg-background text-foreground antialiased;
     font-feature-settings: "palt";
   }
+  /* The browser sets a button's back to normal, which drew the figures in one
+     (the node page's latencies) wider apart than those beside it. */
+  button { word-spacing: inherit; }
   ::selection { background: color-mix(in srgb, var(--foreground) 18%, transparent); }
 }
 
@@ -252,7 +255,7 @@
   --mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
 }
-/* The CPU chart takes keyboard focus for its cursor (detail/Plot.tsx); a click
+/* The CPU and latency charts take keyboard focus for their cursor (detail/Plot.tsx); a click
    leaves no focus box round the plot, keyboard focus a quiet ring. */
 .plot:focus:not(:focus-visible) {
   outline: none;

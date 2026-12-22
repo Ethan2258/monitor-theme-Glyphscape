@@ -3,7 +3,7 @@ import { InIcon, OutIcon } from "@/components/icons"
 
 import { daysLeft, deployed } from "@/components/NodeCard"
 import { Regions } from "@/components/Regions"
-import { SPEED_WINDOW, throughput, type Node } from "@/lib/api"
+import { lineFrom, SPEED_WINDOW, throughput, type Node } from "@/lib/api"
 import { monthly, remaining, sum, type Rates } from "@/lib/cost"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter, prefetchDetailHistory } from "@/lib/detail-cache"
 import { expiryTone, money, pct, rate, trafficBytes } from "@/lib/format"
@@ -108,17 +108,17 @@ const round2 = (n: number) => Math.round(n * 100) / 100
  */
 const Wake = memo(function Wake({ series }: { series: { at: number; rx: number; tx: number }[] }) {
   const paths = useMemo(() => {
-    const history = evenGrain(series)
-    if (history.length < 2) return null
-    const top = Math.max(...history.flatMap((s) => [s.rx, s.tx]), 1)
+    const even = evenGrain(series)
+    if (even.length < 2) return null
     // On a time axis: the newest at 现在, ten minutes back at the left edge. A
     // line with nothing older starts part-way across rather than stretching a few
     // seconds over the whole span.
-    const end = history[history.length - 1].at
+    const end = even[even.length - 1].at
+    const history = lineFrom(even, end - SPEED_WINDOW)
+    const top = Math.max(...history.flatMap((s) => [s.rx, s.tx]), 1)
     type P = [number, number][]
     const points = (pick: (s: { rx: number; tx: number }) => number): P =>
       history.map((s) => [
-        // Past the left edge for the bucket before it, which the drawing clips.
         round2(100 - ((end - s.at) / SPEED_WINDOW) * 100),
         round2(38 - (pick(s) / top) * 34),
       ])

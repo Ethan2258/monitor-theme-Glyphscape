@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import assert from "node:assert/strict"
-import { api, backfill, groupsOf, history, reuseNodes, safeNodes, sample, SPEED_KEPT, SPEED_WINDOW, speedHistory, throughput, Unwanted, widestGap, type Node } from "./api.ts"
+import { api, backfill, groupsOf, history, lineFrom, reuseNodes, safeNodes, sample, SPEED_KEPT, SPEED_WINDOW, speedHistory, throughput, Unwanted, widestGap, type Node } from "./api.ts"
 import { learnClock } from "./clock.ts"
 
 const node = { id: 1, metrics: { uptime: 100, cpu: 1, load: [0.1, 0.2, 0.3],
@@ -227,6 +227,11 @@ console.log("throughput is kept per node")
   sample([node], now)
   assert.deepEqual(throughput([31]).slice(0, 3).map((e) => e.rx), [0, 1, 2])
   assert.ok(speedHistory[0].at < now - SPEED_WINDOW && speedHistory[1].at > now - SPEED_WINDOW)
+  const line = [{ at: 0, rx: 100, tx: 0 }, { at: 60, rx: 40, tx: 30 }, { at: 70, rx: 1, tx: 1 }]
+  assert.deepEqual(lineFrom(line, 40), [{ at: 40, rx: 60, tx: 20 }, line[1], line[2]])
+  assert.deepEqual(lineFrom(line, 60), line.slice(1))
+  assert.deepEqual(lineFrom(line, -5), line)
+  assert.deepEqual(lineFrom(line, 71), [])
   console.log("the line starts at the left edge")
 }
 

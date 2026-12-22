@@ -214,14 +214,11 @@ export const LatencyChart = memo(function LatencyChart({
     [clock, keys, names, style],
   )
 
-  // The same in words for a screen reader, while the arrow keys move the cursor:
-  // a pointer's would have it talking all the while.
-  const plotBox = useRef<HTMLDivElement>(null)
+  // The same in words for a screen reader, while the arrow keys move the cursor.
   const [said, setSaid] = useState("")
   const onActive = useCallback(
-    (row: Row | null) => {
-      const keyed = row && plotBox.current?.querySelector(":focus-visible")
-      setSaid(keyed ? [clock(row.ts), ...keys.flatMap((key) => {
+    (row: Row | null, keyed: boolean) => {
+      setSaid(row && keyed ? [clock(row.ts), ...keys.flatMap((key) => {
         const name = names.get(Number(key.slice(1)))
         return name === undefined ? [] : [`${name} ${figure(row, key)}`]
       })].join("，") : "")
@@ -235,7 +232,7 @@ export const LatencyChart = memo(function LatencyChart({
     <div
       className="flex h-full flex-col gap-2"
       onKeyDown={(e) => {
-        // The first Escape puts the plot's own cursor away.
+        // The first Escape puts away a cursor the arrow keys placed.
         if (e.key === "Escape" && view && !e.defaultPrevented) {
           e.stopPropagation()
           reset()
@@ -261,7 +258,7 @@ export const LatencyChart = memo(function LatencyChart({
           </span>,
           controls,
         )}
-      <div ref={plotBox} className="min-h-0 flex-1 text-muted-foreground">
+      <div className="min-h-0 flex-1 text-muted-foreground">
         <Plot rows={drawn} time={time} value={yAxis} series={series} tip={tip} focusable onActive={onActive} label="网络延迟，左右方向键查看各时段" />
       </div>
       <span className="sr-only" aria-live="polite" aria-atomic="true">{said}</span>

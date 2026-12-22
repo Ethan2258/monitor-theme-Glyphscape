@@ -450,16 +450,13 @@ export default function App() {
     if (config) store("inkpond:scene-site", config.scene)
   }, [config])
   const pickScene = (choice: SceneChoice) => {
+    // Kept at once: the switch may wait on the engine, and a reload meanwhile
+    // would lose the choice.
+    store("inkpond:pond", choice === "off" ? "off" : "on")
+    if (choice !== "off") store("inkpond:scene", choice)
     const commit = () => {
-      if (choice === "off") {
-        store("inkpond:pond", "off")
-        setShown(false)
-        return
-      }
-      store("inkpond:pond", "on")
-      store("inkpond:scene", choice)
-      setShown(true)
-      setPickedScene(choice)
+      setShown(choice !== "off")
+      if (choice !== "off") setPickedScene(choice)
     }
     const nextWraith = choice === "wraith" && config?.pond !== false
     const prepare = () =>

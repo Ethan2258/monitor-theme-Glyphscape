@@ -476,7 +476,7 @@ export function PingSummaryLines({ lines, onClick, onIntent }: { lines: ProbeLin
     </span>
   ))
   // A flex line, whose baseline is its first row's: the label stays beside that.
-  const row = "inline-flex max-w-full flex-wrap justify-end gap-x-[1ch]"
+  const row = "inline-flex max-w-full flex-wrap justify-end gap-x-[0.35em]"
   if (!onClick) return <span className={row}>{content}</span>
   return (
     <button
