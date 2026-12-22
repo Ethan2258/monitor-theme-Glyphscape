@@ -100,6 +100,7 @@ export function pct(figure: string | number): string {
 
 export function uptime(seconds: number): string {
   if (!seconds) return "—"
+  if (seconds < 60) return "不到 1 分"
   const d = Math.floor(seconds / 86400)
   const h = Math.floor((seconds % 86400) / 3600)
   const m = Math.floor((seconds % 3600) / 60)

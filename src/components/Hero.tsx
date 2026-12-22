@@ -9,7 +9,6 @@ import { cancelIntentPrefetch, onIntentDown, onIntentEnter, prefetchDetailHistor
 import { expiryTone, money, pct, rate, trafficBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
-/** A figure and its unit, set apart: "24.2 KB/s" as 24.2 and KB/s. */
 /**
  * A figure that rolls to each new value over about half a second, easing out,
  * rather than jumping every two seconds. Only this span redraws while it rolls;
@@ -50,6 +49,8 @@ function RollingFigure({ value, format, className }: { value: number; format: (n
   return <Figure text={format(useRoll(value))} className={className} />
 }
 
+// A figure and its unit, set apart: "24.2 KB/s" as 24.2 and KB/s.
+//
 // `data-roll`: the scenes behind the head of the page re-measure what lies over
 // them once the figure settles, not on each of its frames (lib/pond.ts).
 function Figure({ text, className }: { text: string; className?: string }) {
@@ -62,10 +63,6 @@ function Figure({ text, className }: { text: string; className?: string }) {
   )
 }
 
-/**
- * The fleet's throughput over the last two minutes, one point per push: in,
- * sky; out, terracotta. Both on one scale, so the two stay comparable.
- */
 /**
  * The line's points at one grain: pushes two seconds apart averaged into ten
  * seconds, beside the hub's minute buckets that fill what came before. At their
@@ -105,6 +102,10 @@ function evenGrain(history: { at: number; rx: number; tx: number }[]) {
 
 const round2 = (n: number) => Math.round(n * 100) / 100
 
+/**
+ * The fleet's throughput over the last ten minutes: in, sky; out, terracotta.
+ * Both on one scale, so the two stay comparable.
+ */
 const Wake = memo(function Wake({ series }: { series: { at: number; rx: number; tx: number }[] }) {
   const paths = useMemo(() => {
     const history = evenGrain(series)
@@ -117,7 +118,8 @@ const Wake = memo(function Wake({ series }: { series: { at: number; rx: number; 
     type P = [number, number][]
     const points = (pick: (s: { rx: number; tx: number }) => number): P =>
       history.map((s) => [
-        round2(Math.max(0, 100 - ((end - s.at) / SPEED_WINDOW) * 100)),
+        // Past the left edge for the bucket before it, which the drawing clips.
+        round2(100 - ((end - s.at) / SPEED_WINDOW) * 100),
         round2(38 - (pick(s) / top) * 34),
       ])
     // Through every point, as a Catmull-Rom spline turned to cubic Béziers,

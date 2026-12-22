@@ -146,20 +146,25 @@ export function applyScene(wraith: boolean, animate = false) {
   fading = setTimeout(() => root.classList.remove("palette-fade"), FADE + 80)
 }
 
+/** How long a switch of scene waits for the engine of the one picked. */
+const ENGINE_WAIT = 1500
+let sceneSeq = 0
+
 /**
  * Switches both the scene canvas and its palette inside one unified view
- * transition, awaiting engine preload if needed so the new canvas is already
- * sized and painted before the browser captures the incoming snapshot.
+ * transition, the engine fetched first, so the new canvas is already sized and
+ * painted when the browser captures the incoming snapshot. Fetched before the
+ * transition rather than inside it, where the whole page stands still until it
+ * arrives: four seconds on a slow line. After `ENGINE_WAIT` the palette goes
+ * ahead and the scene follows. Of two picks made meanwhile, the later stands.
  */
 export function transitionScene(wraith: boolean, prepare: () => Promise<unknown> | void, commit: () => void): boolean {
-  if (!canCrossFade()) return false
-  hush(FADE + 80)
-  return crossFade(async () => {
-    try {
-      await prepare()
-    } catch {
-      // Scene mount will handle any error cleanly on its own.
-    }
+  if (!canCrossFade()) {
+    sceneSeq++
+    return false
+  }
+  const seq = ++sceneSeq
+  const change = () =>
     atOnce(() => {
       root.classList.toggle("wraith", wraith)
       commit()
@@ -167,7 +172,17 @@ export function transitionScene(wraith: boolean, prepare: () => Promise<unknown>
       syncRealm()
       syncGlobeTheme()
     })
-  })
+  const swap = () => {
+    if (seq !== sceneSeq) return
+    hush(FADE + 80)
+    // Hidden meanwhile, there is no transition to be had.
+    if (!crossFade(change)) change()
+  }
+  const engine = prepare()
+  // Failing, the scene asks for it again itself.
+  if (engine) void Promise.race([engine, new Promise((r) => setTimeout(r, ENGINE_WAIT))]).then(swap, swap)
+  else swap()
+  return true
 }
 
 /**

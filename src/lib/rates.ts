@@ -98,14 +98,24 @@ async function ask(source: (typeof SOURCES)[number]): Promise<Rates> {
   return { cny, date: String(date).slice(0, 10), live: true }
 }
 
+/** How long the sources are left alone once none could be reached: behind some
+ * networks none ever can, and every return to the tab asked all three again. */
+const RETRY = 10 * 60_000
+let failedAt = -Infinity
+
 /**
  * Every source at once, and the newest day any of them has. A CDN may hand out
  * a copy a day or two old, and one source may lag another; asking all of them
  * and keeping the latest is what makes the page move on to each new day.
+ *
+ * With none in reach they are left alone for `RETRY`.
  */
-async function fetchRates(): Promise<Rates | null> {
+export async function fetchRates(now = Date.now()): Promise<Rates | null> {
+  if (now >= failedAt && now - failedAt < RETRY) return null
   const answers = await Promise.allSettled(SOURCES.map(ask))
-  return mergeRates(answers.flatMap((a) => (a.status === "fulfilled" ? [a.value] : [])))
+  const rates = mergeRates(answers.flatMap((a) => (a.status === "fulfilled" ? [a.value] : [])))
+  if (!rates) failedAt = now
+  return rates
 }
 
 /**

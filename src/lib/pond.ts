@@ -1,3 +1,4 @@
+import { chunk, persist } from "@/lib/chunk"
 import type { Box, PondInstance } from "@/vendor/ascii-pond/pond.js"
 
 /**
@@ -91,20 +92,13 @@ export function followLayout(host: Element, measure: () => void): () => void {
 // the pond itself. Keeping the resolved module lets a scene switch mount
 // synchronously in a layout effect before a view transition captures its frame.
 type PondModule = typeof import("@/vendor/ascii-pond/pond.js")
-let loaded: PondModule | null = null
-let engine: Promise<PondModule> | null = null
-export const loadPondEngine = () =>
-  (engine ??= import("@/vendor/ascii-pond/pond.js")
-    .then((m) => (loaded = m))
-    .catch((e: unknown) => {
-      engine = null
-      throw e
-    }))
+const engine = chunk<PondModule>(() => import("@/vendor/ascii-pond/pond.js"))
+export const loadPondEngine = engine.load
 
 /**
  * Fetches the pond's engine ahead of need: on idle after the page has loaded,
  * and as the scene menu opens, so switching to it does not wait on the
- * network. A failure here is left for the real start to report.
+ * network. After a failure here the real start asks again.
  */
 export function preloadPond() {
   loadPondEngine().catch(() => {})
@@ -208,10 +202,8 @@ export type Fish = "auto" | "few" | "many"
  * figures.
  */
 export function startPond(canvas: HTMLCanvasElement, { feed, fish }: { feed: boolean; fish: Fish }): () => void {
-  let stopped = false
   let stop = () => {}
   const init = ({ mount }: PondModule) => {
-    if (stopped) return
     const started = mount(canvas, {
       // The page decides, through setPondTheme; the pond does not follow the
       // system on its own.
@@ -240,10 +232,9 @@ export function startPond(canvas: HTMLCanvasElement, { feed, fish }: { feed: boo
       started.destroy()
     }
   }
-  if (loaded) init(loaded)
-  else void loadPondEngine().then(init)
+  const giveUp = persist(engine, init)
   return () => {
-    stopped = true
+    giveUp()
     stop()
   }
 }

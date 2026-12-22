@@ -194,7 +194,8 @@ export const Plot = memo(function Plot({ rows, time, value, series, sync, focusa
   const drawn = useMemo(() => (g ? paths(rows, series, g) : []), [rows, series, g])
   const ticks = useMemo(() => (g ? fitTicks(time, g) : []), [time, g])
 
-  // The hovered row: this chart's own, or the one its sync group points at.
+  // The hovered minute: this chart's own, or the one its sync group points at.
+  // Held as a time, not a row's place: each refresh moves the rows on by one.
   const [own, setOwn] = useState<number | null>(null)
   const group = useSyncExternalStore(
     sync
@@ -206,13 +207,15 @@ export const Plot = memo(function Plot({ rows, time, value, series, sync, focusa
       : noSync,
     () => (sync ? sharedOf(sync).ts : null),
   )
-  const active = sync ? (group === null ? -1 : nearest(rows, group)) : own === null ? -1 : own
+  const cursor = sync ? group : own
+  const active = cursor === null ? -1 : nearest(rows, cursor)
   const row = active >= 0 ? rows[active] : null
 
   const point = useCallback(
     (i: number | null) => {
-      if (sync) setShared(sync, i === null ? null : rows[i]?.ts ?? null)
-      else setOwn(i)
+      const ts = i === null ? null : rows[i]?.ts ?? null
+      if (sync) setShared(sync, ts)
+      else setOwn(ts)
     },
     [sync, rows],
   )
@@ -401,17 +404,17 @@ function Cursor({ g, row, series }: { g: Geometry; row: Row; series: Series[] })
 function Tip({ g, x, children }: { g: Geometry; x: number; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
+  const room = g.right - g.left
   useLayoutEffect(() => {
     if (ref.current) setWidth(ref.current.offsetWidth)
-  }, [children])
-  const room = g.right - g.left
+  }, [children, room])
   let left = x + 10
   if (left + width > g.right) left = x - 10 - width
   left = Math.max(g.left, Math.min(left, g.right - width))
   return (
     <div
       ref={ref}
-      className="tnum pointer-events-none absolute z-10 rounded-lg border bg-popover px-2.5 py-1.5 text-xs text-foreground shadow-[0_6px_20px_rgb(0_0_0/0.14)]"
+      className="tnum pointer-events-none absolute z-10 w-max rounded-lg border bg-popover px-2.5 py-1.5 text-xs text-foreground shadow-[0_6px_20px_rgb(0_0_0/0.14)]"
       style={{ top: g.top, left, maxWidth: room, visibility: width ? "visible" : "hidden" }}
     >
       {children}

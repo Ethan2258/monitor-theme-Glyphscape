@@ -368,17 +368,10 @@ const CountsPanel = memo(function CountsPanel({ d }: { d: Draw }) {
  * and plain numbers, so the live push every two seconds -- a new `node` with the
  * same totals -- re-renders the facts above and not these.
  *
- * Drawn in stages (see `useStages`): the strip and CPU in the commit that
- * brings the answer, then memory, network, disk and the counts, one at a time. Until its turn a panel keeps the previous answer, or on its
- * first draw a skeleton of its size, so nothing below it moves. `onDrawn`
- * hears once the last panel holds the answer, which is when the page undims.
- *
  * `window` is the span the history was asked for, `plot` the width in pixels of
  * one panel's plot, which decides how many time labels fit, `widePlot` that of
  * a panel spanning both columns, null where the panels are one column, and
- * `solo` the series with a point no line reaches. `stage` names the answer:
- * `onDrawn` hears it once every panel holds it, and a refresh of the same
- * window keeps it, which is how the page knows not to dim for one.
+ * `solo` the series with a point no line reaches.
  */
 export const ResourceCharts = memo(function ResourceCharts({
   rows, window, plot, widePlot, narrow, solo, axes, peak, has, availability, hours, memTotal, swapTotal, diskTotal,

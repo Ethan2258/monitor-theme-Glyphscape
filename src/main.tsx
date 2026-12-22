@@ -11,6 +11,16 @@ import App from "./App.tsx"
 import { Fallback } from "./components/Fallback.tsx"
 import "./index.css"
 
+// The browser's own bar over a phone's page takes the page's colour: it followed
+// the system's, white over a page the visitor had set dark.
+const bar = Object.assign(document.createElement("meta"), { name: "theme-color" })
+const tint = () => {
+  bar.content = getComputedStyle(document.documentElement).getPropertyValue("--background").trim()
+}
+tint()
+document.head.append(bar)
+new MutationObserver(tint).observe(document.documentElement, { attributeFilter: ["class"] })
+
 const root = createRoot(document.getElementById("root")!)
 registerHomeUnmount(() => flushSync(() => root.unmount()))
 root.render(

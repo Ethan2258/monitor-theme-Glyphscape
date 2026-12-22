@@ -169,11 +169,13 @@ export async function api<T>(path: string): Promise<T> {
  * sliver growing from the right edge.
  */
 export const SPEED_WINDOW = 10 * 60_000
+/** How far back entries are kept: a bucket more than is drawn, so that the line comes in from the left edge. */
+export const SPEED_KEPT = SPEED_WINDOW + 90_000
 type Speeds = Map<number, { rx: number; tx: number }>
 export const speedHistory: { at: number; speeds: Speeds }[] = []
 
 function trimSpeeds(now: number) {
-  while (speedHistory.length && speedHistory[0].at < now - SPEED_WINDOW) speedHistory.shift()
+  while (speedHistory.length && speedHistory[0].at < now - SPEED_KEPT) speedHistory.shift()
 }
 
 export function sample(nodes: Node[], at = Date.now()) {
@@ -459,7 +461,7 @@ export function useNodes() {
       previous = new Map(safe.map((n) => [n.id, n]))
       const now = Date.now()
       lastReceived = now
-      if (gap) void backfill(safe.filter((n) => n.online && n.metrics).map((n) => n.id), now - SPEED_WINDOW, now)
+      if (gap) void backfill(safe.filter((n) => n.online && n.metrics).map((n) => n.id), now - SPEED_KEPT, now)
       gap = false
       sample(safe, now)
       // Not mid-way through a palette change, where a full re-render would stall it.

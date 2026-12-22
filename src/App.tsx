@@ -756,6 +756,7 @@ export default function App() {
         ) : (
           <NodeList
             nodes={sorted}
+            authed={me.authed}
             groups={view.groups}
             ungrouped={view.ungrouped}
             group={view.group}

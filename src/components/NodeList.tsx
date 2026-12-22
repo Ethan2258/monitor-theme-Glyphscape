@@ -42,11 +42,13 @@ function useWide() {
  * tabs once the operator has grouped anything, search and order at its end --
  * and the cards under it.
  */
-export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filters, onFilters, onOpen, onPrefetch, toolbar, price, ping, rates, primary, view, onView }: {
+export function NodeList({ nodes, authed, groups, ungrouped, group, shown, counts, filters, onFilters, onOpen, onPrefetch, toolbar, price, ping, rates, primary, view, onView }: {
   /** How many nodes are in each state, of those the group and country leave. */
   counts: Record<Status, number>
   /** Every node, in the operator's order. */
   nodes: Node[]
+  /** Whether the reader is signed in, and so runs the site. */
+  authed: boolean
   groups: string[]
   ungrouped: number
   /** The group tab in force: null for all of them, "" for the ungrouped. */
@@ -202,7 +204,9 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
 
       {nodes.length === 0 ? (
         <div className="py-10">
-          <EmptyState icon={ServerIcon} title="还没有节点">在 hub 后台添加节点并装好 agent，节点上报后会出现在这里。</EmptyState>
+          <EmptyState icon={ServerIcon} title="还没有节点">
+            {authed ? "在 hub 后台添加节点并装好 agent，节点上报后会出现在这里。" : "站点还没有公开任何节点。"}
+          </EmptyState>
         </div>
       ) : shown.length === 0 ? (
         <div className="py-10">
@@ -232,7 +236,7 @@ export function NodeList({ nodes, groups, ungrouped, group, shown, counts, filte
       ) : (
         <div className="grid items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" onPointerEnter={onPrefetch} onFocus={onPrefetch}>
           {shown.map((n) => (
-            <NodeCard key={n.id} node={n} price={priced} remarks={remarks} rates={rates} primary={primary} onOpen={onOpen} />
+            <NodeCard key={n.id} node={n} authed={authed} price={priced} remarks={remarks} rates={rates} primary={primary} onOpen={onOpen} />
           ))}
         </div>
       )}

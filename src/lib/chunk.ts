@@ -21,3 +21,36 @@ export function chunk<T>(fetchFile: () => Promise<T>): Chunk<T> {
       )),
   }
 }
+
+/**
+ * Hands `file` to `got` once it is here: at once if it already is, or else
+ * asked for, and again after `wait` ms, then twice that, until it comes or the
+ * function returned is called. For what draws itself when it can and has no
+ * place for a button to try again: a scene whose engine was lost to a dropped
+ * connection stayed blank until the page was reloaded.
+ */
+export function persist<T>(file: Chunk<T>, got: (part: T) => void, wait = 5_000): () => void {
+  let stopped = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const ready = file.ready()
+  if (ready !== null) got(ready)
+  else {
+    const ask = () => {
+      void file.load().then(
+        (part) => {
+          if (!stopped) got(part)
+        },
+        () => {
+          if (stopped) return
+          timer = setTimeout(ask, wait)
+          wait *= 2
+        },
+      )
+    }
+    ask()
+  }
+  return () => {
+    stopped = true
+    clearTimeout(timer)
+  }
+}

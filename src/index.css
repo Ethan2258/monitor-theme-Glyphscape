@@ -14,13 +14,13 @@
     @slot;
   }
 }
-/* A control drawn smaller than a fingertip answers one all the same: under a
-   finger it takes touches over a height of 44 px, centred on it, unchanged to
-   look at. In a strip that scrolls, the strip's padding has to hold it. */
 /* A figure drawn in background colours, which forced-colours mode would empty. */
 @utility keep-colors {
   forced-color-adjust: none;
 }
+/* A control drawn smaller than a fingertip answers one all the same: under a
+   finger it takes touches over a height of 44 px, centred on it, unchanged to
+   look at. In a strip that scrolls, the strip's padding has to hold it. */
 @utility tap {
   @media (pointer: coarse), (max-width: 39.9375rem) {
     position: relative;
@@ -117,7 +117,7 @@
   --marker: #e8906f;
 }
 
-/* The ghost realm's palettes (scene "wraith", lib/scene.ts): grey-green under an
+/* The ghost realm's palettes (scene "wraith", lib/realm.ts): grey-green under an
    overcast day and a moonless night, after the realm itself, so where it shows
    through, it and the page are one surface. Chosen by the root's `wraith`
    class; the realm's own page colour is its `page` in vendor/ascii-ghost. */
