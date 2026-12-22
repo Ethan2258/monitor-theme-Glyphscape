@@ -167,3 +167,14 @@ console.log("throughput is kept per node")
   assert.deepEqual(started.map((u) => u.split("?")[0]), ["/api/nodes/1/metrics", "/api/nodes/2/metrics"])
   console.log("a fill asked for during another runs after it")
 }
+
+// A clock set back leaves entries dated in the future at the front, where they
+// kept every later one from being trimmed.
+{
+  speedHistory.length = 0
+  const t0 = 2_000_000_000_000
+  sample([node], t0)
+  for (let i = 0; i < 3; i++) sample([node], t0 - 3_600_000 + i * 2_000)
+  assert.deepEqual(speedHistory.map((e) => e.at - t0), [-3_600_000, -3_598_000, -3_596_000])
+  console.log("a clock set back does not hold up the line")
+}
