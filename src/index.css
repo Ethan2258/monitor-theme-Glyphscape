@@ -10,15 +10,19 @@
 @custom-variant dark (&:is(.dark *));
 /* A finger for a pointer, or a phone's width: as COARSE in lib/pond.ts. */
 @custom-variant touch {
-  @media (pointer: coarse), (max-width: 639px) {
+  @media (pointer: coarse), (max-width: 39.9375rem) {
     @slot;
   }
 }
 /* A control drawn smaller than a fingertip answers one all the same: under a
    finger it takes touches over a height of 44 px, centred on it, unchanged to
    look at. In a strip that scrolls, the strip's padding has to hold it. */
+/* A figure drawn in background colours, which forced-colours mode would empty. */
+@utility keep-colors {
+  forced-color-adjust: none;
+}
 @utility tap {
-  @media (pointer: coarse), (max-width: 639px) {
+  @media (pointer: coarse), (max-width: 39.9375rem) {
     position: relative;
     &::after {
       content: "";
@@ -334,7 +338,25 @@
 /* In forced-colours mode its glyphs turn into unreadable blocks, and it is decoration. */
 @media (forced-colors: active) {
   .realm,
-  .scene-still-realm { display: none; }
+  .scene-still-realm,
+  .isolate:has(> .realm)::after { display: none; }
+}
+
+/* Forced colours drop every shadow and background, and with them the page's
+   focus ring and what marks a choice as made. Drawn as outlines instead, inside
+   the control, as some sit in strips that clip. */
+@media (forced-colors: active) {
+  [aria-pressed="true"],
+  [aria-checked="true"] {
+    outline: 2px solid ButtonText !important;
+    outline-offset: -2px !important;
+  }
+  :focus-visible {
+    outline: 3px solid Highlight !important;
+    outline-offset: -2px !important;
+  }
+  /* A border kept transparent until its tab is chosen is drawn here as well. */
+  [role="tab"][aria-selected="false"] { border-color: Canvas !important; }
 }
 
 /* Text over a scene -- the overview, a node's name -- carries a halo of the

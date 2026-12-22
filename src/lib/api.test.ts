@@ -1,6 +1,7 @@
 /// <reference types="node" />
 import assert from "node:assert/strict"
 import { api, backfill, groupsOf, history, reuseNodes, safeNodes, sample, speedHistory, throughput, Unwanted, widestGap, type Node } from "./api.ts"
+import { learnClock } from "./clock.ts"
 
 const node = { id: 1, metrics: { uptime: 100, cpu: 1, load: [0.1, 0.2, 0.3],
   mem_total: 1024, mem_used: 512, swap_total: 0, swap_used: 0, disk_total: 2048, disk_used: 1024,
@@ -167,3 +168,69 @@ console.log("throughput is kept per node")
   assert.deepEqual(started.map((u) => u.split("?")[0]), ["/api/nodes/1/metrics", "/api/nodes/2/metrics"])
   console.log("a fill asked for during another runs after it")
 }
+
+// A clock set back leaves entries dated in the future at the front, where they
+// kept every later one from being trimmed.
+{
+  speedHistory.length = 0
+  const t0 = 2_000_000_000_000
+  sample([node], t0)
+  for (let i = 0; i < 3; i++) sample([node], t0 - 3_600_000 + i * 2_000)
+  assert.deepEqual(speedHistory.map((e) => e.at - t0), [-3_600_000, -3_598_000, -3_596_000])
+  console.log("a clock set back does not hold up the line")
+}
+
+// With the stream refused by a proxy, every poll finds a gap behind it. A hub
+// that has no history for it is asked once, not on every poll.
+{
+  speedHistory.length = 0
+  let asked = 0
+  globalThis.fetch = (async () => {
+    asked++
+    return { ok: true, status: 200, json: async () => ({ metrics: [] }) }
+  }) as unknown as typeof fetch
+  const t0 = Date.now()
+  for (let i = 0; i < 6; i++) {
+    const now = t0 + i * 5_000
+    await backfill([11, 12], now - 600_000, now)
+    sample([node], now)
+  }
+  assert.equal(asked, 2, "one round for two nodes")
+  // Another minute lost is another round.
+  await backfill([11, 12], t0 - 500_000, t0 + 100_000)
+  assert.equal(asked, 4)
+  console.log("an unfillable gap is asked for once")
+}
+
+// The hub's stamps are placed on the browser's clock.
+{
+  speedHistory.length = 0
+  const now = Date.now()
+  const hub = Math.floor(now / 1000) - 3_600
+  learnClock([{ last_seen: hub, last_seen_ago: 0 }])
+  globalThis.fetch = (async () => ({ ok: true, status: 200, json: async () => ({ step: 60, metrics: [{ ts: hub - 330, net_rx: 1, net_tx: 1 }] }) })) as unknown as typeof fetch
+  await backfill([21], now - 600_000, now)
+  assert.equal(speedHistory.length, 1)
+  assert.ok(Math.abs(speedHistory[0].at - (now - 300_000)) < 2_000)
+  learnClock([{ last_seen: Math.floor(Date.now() / 1000), last_seen_ago: 0 }])
+  console.log("the fill follows the hub's clock")
+}
+
+// A round lost to a passing failure is asked again a minute on; one the hub
+// refuses is not.
+for (const [status, rounds] of [[502, 2], [403, 1]] as const) {
+  speedHistory.length = 0
+  let calls = 0
+  globalThis.fetch = (async () => {
+    calls++
+    return { ok: false, status, headers: new Headers(), text: async () => "" }
+  }) as unknown as typeof fetch
+  const t0 = Date.now()
+  for (let i = 0; i <= 12; i++) {
+    const now = t0 + i * 5_000
+    await backfill([status], now - 600_000, now)
+    sample([node], now)
+  }
+  assert.equal(calls, rounds, `HTTP ${status}`)
+}
+console.log("a failed fill is tried again")

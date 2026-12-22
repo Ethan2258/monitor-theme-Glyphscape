@@ -593,6 +593,8 @@ export function Globe({ countries, selected, onPick }: {
     }
 
     const down = (e: PointerEvent) => {
+      // The right button opens the browser's menu; it picks no country.
+      if (e.button !== 0) return
       wake()
       readOrigin()
       const p = at(e)
@@ -678,6 +680,8 @@ export function Globe({ countries, selected, onPick }: {
 
     const sized = new ResizeObserver(resize)
     sized.observe(canvas)
+    // Zooming the browser changes the pixels under the globe, not its size.
+    addEventListener("resize", resize)
     // Off screen nothing runs: the loop is stopped, and started again, from
     // the moment it left, when the globe comes back. A tab that is not showing
     // gets no frames anyway.
@@ -717,6 +721,7 @@ export function Globe({ countries, selected, onPick }: {
       wakeRef.current = null
       reduced.removeEventListener("change", wake)
       removeEventListener("scroll", clearOrigin, { capture: true })
+      removeEventListener("resize", resize)
       cancelAnimationFrame(raf)
       sized.disconnect()
       seen.disconnect()

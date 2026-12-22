@@ -1,0 +1,32 @@
+/// <reference types="node" />
+import assert from "node:assert/strict"
+
+const kept = new Map<string, string>()
+Object.assign(globalThis, {
+  sessionStorage: {
+    getItem: (k: string) => kept.get(k) ?? null,
+    setItem: (k: string, v: string) => void kept.set(k, v),
+    removeItem: (k: string) => void kept.delete(k),
+  },
+})
+const { readNodesSnapshot, recordMeSnapshot, recordNodesSnapshot } = await import("./admin.ts")
+
+// What outlives the page in this tab is what any visitor may see: an operator
+// who signs out by way of a full page load would otherwise leave the rest.
+const nodes = [
+  { id: 1, name: "a", public: true, ip: "203.0.113.7", hostname: "secret-host", remark: "secret-remark", public_remark: "ok" },
+  { id: 2, name: "hidden-node", public: false },
+]
+recordMeSnapshot({ authed: true, public_page: true })
+recordNodesSnapshot(nodes, true)
+const text = [...kept.values()].join("\n")
+for (const word of ["203.0.113.7", "secret-host", "secret-remark", "hidden-node"]) assert.ok(!text.includes(word), word)
+assert.ok(text.includes("public_remark"))
+// The page itself, and the panel it hands over to, keep the whole list.
+assert.equal(readNodesSnapshot()?.length, 2)
+
+// With the status page closed there is no list any visitor may see.
+recordMeSnapshot({ authed: true, public_page: false })
+recordNodesSnapshot(nodes, true)
+assert.equal(kept.size, 0)
+console.log("admin 校验通过")

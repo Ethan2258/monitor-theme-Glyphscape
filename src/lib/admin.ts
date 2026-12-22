@@ -1,3 +1,5 @@
+import type { Node } from "./api.ts"
+
 type ClickLike = {
   metaKey: boolean
   ctrlKey: boolean
@@ -17,12 +19,22 @@ type AdminShell = {
 
 const ME_KEY = "inkpond:me"
 const NODES_KEY = "inkpond:nodes"
+// What an anonymous visitor's list carries. Named rather than leaving out what
+// is known to be private, so a field a later hub adds for the panel is not kept
+// until it is listed here.
+const PUBLIC_FIELDS = [
+  "id", "name", "sort", "public", "online", "country", "group", "public_remark", "last_seen", "last_seen_ago",
+  "metrics", "os", "kernel", "arch", "virt", "cpu_name", "cpu_cores", "mem_total", "swap_total", "disk_total",
+  "agent_version", "price", "currency", "billing_cycle", "expires_at", "expires_in", "traffic_base", "traffic_limit",
+  "traffic_mode", "traffic_reset_day", "total_rx", "total_tx", "month_rx", "month_tx", "month_used", "month_start",
+  "day_rx", "day_tx",
+] as const satisfies readonly (keyof Node)[]
 const CONFIG_KEYS = ["inkpond:config", "inkpond:mode", "inkpond:scene-site"] as const
 
 let preloaded = false
 let shell: AdminShell | null = null
 let meSnapshot: unknown = null
-let nodesSnapshot: { nodes: unknown[]; admin: boolean } | null = null
+let nodesSnapshot: { nodes: unknown[]; admin?: boolean } | null = null
 let unmountHome: (() => void) | null = null
 let transitioning = false
 
@@ -72,9 +84,10 @@ function clearSnapshots(nodesOnly = false) {
 /** Records the latest `/api/me` response so `/admin/` and navigations can mount without waiting on it. */
 export function recordMeSnapshot(me: unknown) {
   meSnapshot = me
-  const m = me as { public_page?: boolean; authed?: boolean } | null
-  if (m && (m.public_page || m.authed)) writeSession(ME_KEY, me)
-  else removeSession(ME_KEY)
+  if ((me as { public_page?: boolean } | null)?.public_page) return writeSession(ME_KEY, me)
+  // A closed page keeps nothing, the list included if it came first.
+  removeSession(ME_KEY)
+  removeSession(NODES_KEY)
 }
 
 /** Returns the in-memory or session-cached `/api/me` response, if any. */
@@ -82,10 +95,17 @@ export function readMeSnapshot<T>(): T | null {
   return (meSnapshot as T | null) ?? readSession<T>(ME_KEY)
 }
 
-/** Records the latest `/api/nodes` payload for `/admin/` handoff and immediate return mounts. */
+/**
+ * Records the latest `/api/nodes` payload for `/admin/` handoff and immediate return mounts.
+ *
+ * In memory whole, for the handoff; in the tab's storage, which outlives a sign
+ * out, only what any visitor may see. An operator's own list, with addresses,
+ * private remarks and unlisted nodes, was otherwise still there afterwards.
+ */
 export function recordNodesSnapshot(nodes: unknown[], admin?: boolean) {
-  if (typeof admin === "boolean") nodesSnapshot = { nodes, admin }
-  writeSession(NODES_KEY, nodes)
+  nodesSnapshot = { nodes, admin }
+  if ((meSnapshot as { public_page?: boolean } | null)?.public_page === false) return
+  writeSession(NODES_KEY, (nodes as Node[]).filter((n) => n.public !== false).map((n) => Object.fromEntries(PUBLIC_FIELDS.map((key) => [key, n[key]]))))
 }
 
 /** Returns the in-memory or session-cached node list, if any. */
@@ -165,7 +185,8 @@ function loadAdminCss(target: AdminShell): Promise<HTMLElement> {
 function installFetchSnapshot(): () => void {
   const realFetch = window.fetch.bind(window)
   let usedMe = !meSnapshot
-  let usedNodes = !nodesSnapshot
+  // A hub whose list does not say whose it is: the panel asks for its own.
+  let usedNodes = typeof nodesSnapshot?.admin !== "boolean"
 
   const timer = setTimeout(() => {
     usedMe = true

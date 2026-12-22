@@ -156,7 +156,7 @@ export function RangeControl({ window, value, onChange, label, inset }: {
       // pointer 5 px further each side, 24 px in all, the least a target
       // should be; the two handles side by side were 14 px each. A finger's 44
       // reach outwards only, leaving the stretch between them to be dragged.
-      className={`absolute inset-y-0 z-10 -ml-[7px] flex w-3.5 cursor-ew-resize touch-none items-center justify-center gap-[3px] rounded-[3px] bg-primary before:absolute before:-inset-x-[5px] before:-inset-y-0.5 before:content-[''] touch:before:-inset-y-3 ${mode === "from" ? "touch:before:-left-[25px]" : "touch:before:-right-[25px]"} ${RING}`}
+      className={`keep-colors absolute inset-y-0 z-10 -ml-[7px] flex w-3.5 cursor-ew-resize touch-none items-center justify-center gap-[3px] rounded-[3px] bg-primary before:absolute before:-inset-x-[5px] before:-inset-y-0.5 before:content-[''] touch:before:-inset-y-3 ${mode === "from" ? "touch:before:-left-[25px]" : "touch:before:-right-[25px]"} ${RING}`}
       style={{ left: at(ts) }}
     >
       <span className="h-2 w-px bg-primary-foreground/80" />

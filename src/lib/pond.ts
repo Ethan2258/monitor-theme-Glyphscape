@@ -18,7 +18,7 @@ const root = document.documentElement
  */
 export const SCENE_FPS = 30
 
-const COARSE = matchMedia("(pointer: coarse), (max-width: 639px)")
+const COARSE = matchMedia("(pointer: coarse), (max-width: 39.9375rem)")
 
 /**
  * The pixel density the character scenes are drawn at: 1x on a phone (a

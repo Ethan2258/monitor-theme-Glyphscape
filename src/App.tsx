@@ -1,10 +1,11 @@
-import { lazy, startTransition, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { flushSync } from "react-dom"
 import { EmptyState } from "@/components/EmptyState"
 import { BackIcon, DoorIcon, RippleIcon, SearchIcon } from "@/components/icons"
 import { SceneMenu, ThemeMenu, type SceneChoice, type ThemeChoice } from "@/components/ThemeMenu"
 
 import { Hero } from "@/components/Hero"
+import { late } from "@/components/Late"
 import { NodeHead } from "@/components/NodeCard"
 import { NodeList } from "@/components/NodeList"
 import { SceneStage } from "@/components/SceneStage"
@@ -13,6 +14,7 @@ import { Card } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { openAdmin, preloadAdmin, readMeSnapshot, recordMeSnapshot } from "@/lib/admin"
 import { api, useNodes } from "@/lib/api"
+import { chunk } from "@/lib/chunk"
 import { cachedConfig, DEFAULTS, loadConfig, type Config } from "@/lib/config"
 import { chooseFilters, isSortKey, narrow, NO_FILTERS, searchNodes, type FilterChoice, type Filters } from "@/lib/filter"
 import { applyPalette, applyScene, canCrossFade, transitionPalette, transitionScene } from "@/lib/palette"
@@ -57,18 +59,40 @@ type Me = { authed: boolean; github: boolean; site_name: string; public_page: bo
 // has arrived the component is used directly: `lazy` alone would suspend on its
 // first render anyway, and React then holds the fallback up for a few hundred
 // milliseconds even though the code is already here.
-type DetailComponent = typeof import("@/components/NodeDetail").NodeDetail
-let detailReady: DetailComponent | null = null
-let detailRequest: Promise<{ default: DetailComponent }> | null = null
-const loadDetail = () =>
-  (detailRequest ??= import("@/components/NodeDetail").then((m) => {
-    detailReady = m.NodeDetail
-    return { default: m.NodeDetail }
-  }))
-const LazyDetail = lazy(loadDetail)
+const detailFile = chunk(() => import("@/components/NodeDetail").then((m) => m.NodeDetail))
 const prefetchDetail = () => {
-  void loadDetail()
+  // The page asks again itself.
+  detailFile.load().catch(() => {})
 }
+const Detail = late(detailFile, <Skeleton className="h-[34rem]" />, (retry) => (
+  <EmptyState
+    alert
+    title="节点页加载失败"
+    action={{
+      label: "重试",
+      onClick: () => {
+        const page = location.pathname
+        detailFile.load().then(
+          () => {
+            document.getElementById("nodes")?.focus({ preventScroll: true })
+            retry()
+          },
+          // Not to be had while the site answers, the file is most likely gone
+          // with an upgrade of the theme, and the page as it is now names the
+          // new one. Offline, a reload would lose the page that still works.
+          () =>
+            fetch(page, { cache: "no-store" })
+              .then((res) => {
+                if (res.ok && location.pathname === page) location.reload()
+              })
+              .catch(() => {}),
+        )
+      },
+    }}
+  >
+    网络中断，或主题刚刚更新过。
+  </EmptyState>
+))
 
 // Storage can be switched off for the site, and then even reading it throws.
 function stored(key: string): string | null {
@@ -138,10 +162,9 @@ function useNodeRoute() {
   }
   const [route, setRoute] = useState(() => read(false))
   const current = useRef(route)
-  // Where the list was scrolled to when a node was opened, and which node it
-  // was, so that coming back returns to the same card, focus and all.
+  // Where the list was scrolled to when a node was opened, so that coming back
+  // returns there.
   const listScroll = useRef(0)
-  const opened = useRef<number | null>(null)
   const scrolls = useRef(new Map<string, number>())
   const entry = useRef("")
   const leaveList = (scroll: number) => {
@@ -190,11 +213,12 @@ function useNodeRoute() {
           : next.focus === null
             ? null
             // The card's link, its keyboard way in (NodeLink).
-            : document.querySelector<HTMLElement>(`[data-node="${next.focus}"] a[href]`)
+            // Or the list, where a filter leaves that card out.
+            : document.querySelector<HTMLElement>(`[data-node="${next.focus}"] a[href]`) ?? document.getElementById("nodes")
       if (target) {
         // Guard against `content-visibility: auto` intrinsic-height drift when
         // returning to a card far down the list.
-        if (next.focus !== "title" && next.focus !== null) {
+        if (next.focus !== "title" && target.id !== "nodes") {
           const r = target.getBoundingClientRect()
           if (r.bottom < 0 || r.top > innerHeight) target.scrollIntoView({ block: "center", behavior: "instant" })
         }
@@ -235,7 +259,6 @@ function useNodeRoute() {
     const path = next === null ? "/" : tab === "latency" ? `/node/${next}?tab=latency` : `/node/${next}`
     if (next !== null && from === null) {
       leaveList(scrollY)
-      opened.current = next
       history.replaceState({ ...(history.state as EntryState), scroll: scrollY }, "")
     }
     if (location.pathname + location.search !== path) {
@@ -245,7 +268,7 @@ function useNodeRoute() {
     const back = next === null && from !== null
     arrive.current = {
       top: back ? listScroll.current : 0,
-      focus: next === null ? (back ? opened.current : null) : "title",
+      focus: next === null ? (back ? from : null) : "title",
       charts: next !== null && tab === "latency",
     }
     const target = { id: next, tab: next === null ? ("resources" as const) : tab, navigated: true }
@@ -482,7 +505,9 @@ export default function App() {
         : INITIAL_ICON
   useEffect(() => syncFavicon(iconHref), [iconHref])
   const rates = useRates(config ? config.live_rates : null)
-  const { nodes, error, closed } = useNodes()
+  const { nodes: listed, fresh, error, closed } = useNodes()
+  // An empty snapshot says only that no node is public.
+  const nodes = fresh || listed?.length ? listed : null
   // What the list is narrowed to, held here so it survives a visit to a node's
   // page. The order is the visitor's preference and outlives the tab.
   const [filters, setFilters] = useState<Filters>(() => {
@@ -524,7 +549,7 @@ export default function App() {
     // Once the page is up: the node page, the panel, and both scene engines,
     // so neither a click on a card nor a switch of scene waits on the network.
     const runIdle = () => {
-      void loadDetail()
+      prefetchDetail()
       preloadAdmin()
       preloadPond()
       preloadRealm()
@@ -548,7 +573,8 @@ export default function App() {
 
   const sorted = useMemo(() => [...(nodes ?? [])].sort((a, b) => a.sort - b.sort || a.id - b.id), [nodes])
   const selected = sorted.find((n) => n.id === open)
-  const effectiveSort = filters.sort === "ping" && !settings.show_ping ? "default" : filters.sort
+  // An order kept from before the operator hid the toolbar has no control left to undo it.
+  const effectiveSort = !settings.show_toolbar || (filters.sort === "ping" && !settings.show_ping) ? "default" : filters.sort
   const pingIds = useMemo(() => sorted.filter((n) => n.cpu_cores > 0 || n.mem_total > 0).map((n) => n.id), [sorted])
   const pingRanks = usePingRanks(pingIds, effectiveSort === "ping" && open === null, ping)
   // The search box answers each key at once; the list it narrows follows a beat
@@ -599,7 +625,6 @@ export default function App() {
   if (!me.public_page && !me.authed) return null
 
   const primary = settings.primary_currency
-  const Detail = detailReady ?? LazyDetail
   const notice = settings.notice.trim()
 
   return (
@@ -627,8 +652,9 @@ export default function App() {
       )}
       {/* The head of the page, with its scene behind it: the header, then the
           overview or a node's name. `scene-band` marks it for index.css, which
-          lets this one element keep its transition during a palette blend. */}
-      <div ref={headRef} className={cn("scene-band relative isolate", activeScene === "wraith" && "tall-scene")}>
+          lets this one element keep its transition during a palette blend.
+          Above the list, which the header's menus can reach down over. */}
+      <div ref={headRef} className={cn("scene-band relative isolate z-10", activeScene === "wraith" && "tall-scene")}>
         <SceneStage hostRef={headRef} scene={activeScene} feed={config.pond_feed} fish={config.pond_fish} />
         <header className="relative z-20 mx-auto flex w-full max-w-[1320px] items-center gap-1 px-4 py-4 sm:px-6">
           {/* The site name is the way back to the list. The icon follows the
@@ -700,21 +726,19 @@ export default function App() {
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 
         {open !== null ? (
-          !nodes ? (
+          !nodes || (!selected && !fresh) ? (
             <Skeleton className="h-96" />
           ) : selected ? (
             <Card className="flex-col bg-card p-4 sm:p-6">
-              <Suspense fallback={<Skeleton className="h-[34rem]" />}>
-                <Detail
-                  node={selected}
-                  historyDays={me.history_days ?? 7}
-                  price={settings.show_price}
-                  rates={rates}
-                  primary={primary}
-                  tab={detailTab}
-                  onTab={setDetailTab}
-                />
-              </Suspense>
+              <Detail
+                node={selected}
+                historyDays={me.history_days ?? 7}
+                price={settings.show_price}
+                rates={rates}
+                primary={primary}
+                tab={detailTab}
+                onTab={setDetailTab}
+              />
             </Card>
           ) : (
             <div className="py-10">

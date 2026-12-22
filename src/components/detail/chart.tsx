@@ -150,7 +150,7 @@ export function decimalAxis(max: number): { domain: [number, number]; ticks: num
   return { domain: [0, top], ticks }
 }
 
-const narrowQuery = "(max-width: 639px)"
+const narrowQuery = "(max-width: 39.9375rem)"
 const subscribe = (change: () => void) => {
   const media = matchMedia(narrowQuery)
   media.addEventListener("change", change)
@@ -221,17 +221,18 @@ export function Swatch({ color, dash }: { color: string; dash?: string }) {
  * keyboard focus: the panels beside it share the cursor, and a mouse over any
  * of them would otherwise have it talking.
  */
-export function Panel({ title, keys, readout, announce = false, said, children }: {
+export function Panel({ title, keys, readout, announce = false, said, className = "", children }: {
   title: string
   keys?: Key[]
   readout?: ReactNode
   announce?: boolean
   said?: string | null
+  className?: string
   children: ReactNode
 }) {
   const [keyed, setKeyed] = useState(false)
   return (
-    <div className="min-w-0">
+    <div className={`min-w-0 ${className}`}>
       <div className="relative mb-2 flex h-5 items-center justify-between gap-3">
         <h3 className="truncate text-xs leading-4 font-medium text-muted-foreground">{title}</h3>
         {keys && (

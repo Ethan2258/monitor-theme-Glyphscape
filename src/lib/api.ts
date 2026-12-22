@@ -1,6 +1,7 @@
 import { startTransition, useEffect, useState } from "react"
 
 import { readNodesSnapshot, recordNodesSnapshot } from "./admin.ts"
+import { hubOffset, learnClock } from "./clock.ts"
 import { whenStill } from "./still.ts"
 
 export type Metrics = {
@@ -176,6 +177,9 @@ function trimSpeeds(now: number) {
 }
 
 export function sample(nodes: Node[], at = Date.now()) {
+  // A clock set back leaves entries from its future: at the front of the line,
+  // they kept everything after them from being trimmed.
+  while (speedHistory.length && speedHistory[speedHistory.length - 1].at > at) speedHistory.pop()
   const speeds: Speeds = new Map()
   for (const n of nodes) {
     if (n.online && n.metrics) speeds.set(n.id, { rx: n.metrics.net_rx, tx: n.metrics.net_tx })
@@ -282,18 +286,27 @@ export async function backfill(ids: number[], from: number, to: number) {
     again = [ids, from, to]
     return
   }
-  if (widestGap(from, to) <= 60_000) return
+  // Nor twice for the same stretch of the same nodes. What a hub did not have,
+  // or keeps from visitors, stays a hole, and with the stream refused by a proxy
+  // every poll came back to it: 390 requests in a minute on 30 nodes. A round
+  // lost to a failure that may pass is asked again, a minute later.
+  const key = ids.join()
+  const since = asked.key === key && (asked.settled || to - asked.to < 60_000) ? Math.min(to, Math.max(from, asked.to)) : from
+  if (widestGap(since, to) <= 60_000) return
   filling = true
+  let settled = false
   try {
-    await fill(ids, from, to)
+    settled = await fill(ids, from, to)
   } finally {
     filling = false
+    asked = { key, to, settled }
     const next = again
     again = null
     if (next) await backfill(...next)
   }
 }
 let filling = false
+let asked = { key: "", to: 0, settled: true }
 let again: [number[], number, number] | null = null
 
 /** The longest stretch of the line between `from` and `to` (ms) with no entry on it. */
@@ -309,7 +322,8 @@ export function widestGap(from: number, to: number): number {
   return Math.max(widest, to - last)
 }
 
-async function fill(ids: number[], from: number, to: number) {
+/** False when a failure that may pass, the network's or the hub's own, left the stretch unanswered. */
+async function fill(ids: number[], from: number, to: number): Promise<boolean> {
   type Bucket = { ts: number; net_rx: number; net_tx: number }
   const hours = Math.min(24, Math.max(1, Math.ceil((Date.now() - from) / 3_600_000)))
   const minutes = Math.ceil((Date.now() - from) / 60_000) + 2
@@ -322,13 +336,14 @@ async function fill(ids: number[], from: number, to: number) {
           .then((h) => ({ id, metrics: (h?.metrics ?? []).slice(-minutes), step: h?.step ?? 60 }))))
       answers.push(...got)
     }
-  } catch {
-    return
+  } catch (e) {
+    return e instanceof ApiError && e.status >= 400 && e.status < 500
   }
   const filled = new Map<number, Speeds>()
   for (const { id, metrics, step } of answers) {
     for (const b of metrics) {
-      const at = b.ts * 1000 + (step * 1000) / 2
+      // The hub's stamp, on the browser's clock as the rest of the line is.
+      const at = b.ts * 1000 + (step * 1000) / 2 - hubOffset()
       if (at < from || at >= to) continue
       if (speedHistory.some((e) => Math.abs(e.at - at) < 30_000)) continue
       let speeds = filled.get(at)
@@ -336,10 +351,11 @@ async function fill(ids: number[], from: number, to: number) {
       speeds.set(id, { rx: b.net_rx, tx: b.net_tx })
     }
   }
-  if (!filled.size) return
+  if (!filled.size) return true
   for (const [at, speeds] of filled) speedHistory.push({ at, speeds })
   speedHistory.sort((a, b) => a.at - b.at)
   trimSpeeds(Date.now())
+  return true
 }
 
 /** A malformed report must not remove every other node from the page. */
@@ -420,6 +436,9 @@ export function useNodes() {
   // on the fallback fetch the reconnect starts; a close allows a client to
   // re-query its state but cannot compel it.
   const [closed, setClosed] = useState(false)
+  // False while the list is still the snapshot of an earlier page, which lacks
+  // the nodes only an operator sees: one missing from it may yet arrive.
+  const [fresh, setFresh] = useState(false)
 
   useEffect(() => {
     let socket: WebSocket | null = null
@@ -435,6 +454,7 @@ export function useNodes() {
     let lastReceived = 0
     let previous = new Map<number, Node>()
     const receive = (list: Node[]) => {
+      learnClock(list)
       const safe = reuseNodes(previous, safeNodes(list))
       previous = new Map(safe.map((n) => [n.id, n]))
       const now = Date.now()
@@ -448,7 +468,10 @@ export function useNodes() {
         // scenes' frames rather than as one long task: the first, at 1 ms a card
         // on a desktop and several times that on a phone, took 77 ms for 30
         // nodes and 147 ms for 100; then each push.
-        startTransition(() => setNodes(safe))
+        startTransition(() => {
+          setNodes(safe)
+          setFresh(true)
+        })
         setError(null)
         setClosed(false)
       })
@@ -564,6 +587,8 @@ export function useNodes() {
       opened.onerror = () => opened.close()
       opened.onclose = () => {
         if (silent) clearTimeout(silent)
+        // Five seconds at least with nothing arriving: filled once it returns.
+        gap = true
         poll ??= setInterval(fetchOnce, 5000)
         retry = setTimeout(connect, 5000)
       }
@@ -615,7 +640,10 @@ export function useNodes() {
     document.addEventListener("visibilitychange", visibility)
     // A reload or a link away does not always hide the page first.
     addEventListener("pagehide", save)
-    resume()
+    // Opened in a background tab, it fetches once, for the title and the first
+    // look, and streams from when it is shown.
+    if (document.hidden) void fetchOnce()
+    else resume()
 
     return () => {
       document.removeEventListener("visibilitychange", visibility)
@@ -624,5 +652,5 @@ export function useNodes() {
     }
   }, [])
 
-  return { nodes, error, closed }
+  return { nodes, fresh, error, closed }
 }

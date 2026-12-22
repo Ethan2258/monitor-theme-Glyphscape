@@ -53,9 +53,7 @@ const CHECK = 3600_000
 /** At most this long between asking the sources, whatever the cache says. */
 const FRESH = 6 * 3600_000
 
-/** Today in the visitor's calendar, as the sources write a date: 2026-11-13. */
-const today = () => new Date().toLocaleDateString("sv-SE")
-/** The day before `date`, in the same form. */
+/** The day before `date`, both as the sources write a date: 2026-11-13. */
 const dayBefore = (date: string) => new Date(new Date(`${date}T12:00:00`).getTime() - 86400_000).toLocaleDateString("sv-SE")
 
 function cached(): (Rates & { at: number }) | null {
@@ -72,12 +70,19 @@ function cached(): (Rates & { at: number }) | null {
  * publish a day's rates some hours into the next, so rates dated yesterday
  * are current; older ones, or ones fetched on an earlier day, are asked for
  * again. And never kept longer than six hours either way.
+ *
+ * Nor asked for twice in an hour, whatever their date: over a weekend, with
+ * only the ECB in reach, Friday's are the newest there are, and every return to
+ * the tab asked all three sources again.
  */
-function current(saved: Rates & { at: number }): boolean {
-  const now = today()
-  return Date.now() - saved.at < FRESH
-    && new Date(saved.at).toLocaleDateString("sv-SE") === now
-    && saved.date >= dayBefore(now)
+export function current(saved: Rates & { at: number }, now = Date.now()): boolean {
+  const age = now - saved.at
+  if (age < 0) return false
+  // A minute under the hour: the hourly look comes round a moment before the
+  // answer it is to replace is an hour old.
+  if (age < CHECK - 60_000) return true
+  const day = (at: number) => new Date(at).toLocaleDateString("sv-SE")
+  return age < FRESH && day(saved.at) === day(now) && saved.date >= dayBefore(day(now))
 }
 
 async function ask(source: (typeof SOURCES)[number]): Promise<Rates> {

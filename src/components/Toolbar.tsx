@@ -53,19 +53,20 @@ export function Toolbar({ query, sort, view, ping = true, onQuery, onSort, onVie
   const current = sorts.find((s) => s.value === sort)?.label ?? sorts[0].label
   return (
     <div className="flex w-full items-center gap-2 sm:w-auto xl:ml-auto">
-      <label className="group/search relative min-w-0 flex-1 sm:flex-initial">
-        <span className="sr-only">搜索节点</span>
+      <div className="group/search relative min-w-0 flex-1 sm:flex-initial">
         <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
         <input
           ref={inputRef}
           type="text"
+          aria-label="搜索节点"
           aria-keyshortcuts={MAC ? "Meta+K" : "Control+K"}
           inputMode="search"
           enterKeyHint="search"
           value={query}
           onChange={(e) => onQuery(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key !== "Escape") return
+            // An Escape that cancels what an input method is composing is its own.
+            if (e.key !== "Escape" || e.nativeEvent.isComposing) return
             e.preventDefault()
             if (query) onQuery("")
             else inputRef.current?.blur()
@@ -94,7 +95,7 @@ export function Toolbar({ query, sort, view, ping = true, onQuery, onSort, onVie
             {MAC ? "⌘K" : "Ctrl K"}
           </kbd>
         )}
-      </label>
+      </div>
       <ChoiceMenu
         label="排序方式"
         title={`排序：${current}`}

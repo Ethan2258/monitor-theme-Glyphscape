@@ -75,7 +75,7 @@ function useReadout(d: Draw, text: (r: Row) => string) {
 }
 
 // The resource panels' grid, so the placeholder can take its shape.
-export const RESOURCE_GRID = "grid gap-x-10 gap-y-7 lg:grid-cols-2 lg:[&>*:last-child:nth-child(even)]:col-span-2"
+export const RESOURCE_GRID = "grid gap-x-10 gap-y-7 lg:grid-cols-2"
 
 /**
  * What stands in for the resource panels on the first load, at their height: an
@@ -87,7 +87,7 @@ export function ResourceSkeleton() {
     <div className={RESOURCE_GRID} aria-busy>
       <Skeleton className="h-[52px] lg:col-span-2" />
       {Array.from({ length: 5 }, (_, i) => (
-        <Skeleton key={i} className="h-[188px]" />
+        <Skeleton key={i} className={`h-[188px] ${i === 4 ? "lg:col-span-2" : ""}`} />
       ))}
     </div>
   )
@@ -124,12 +124,6 @@ type Draw = {
   // laid out across that width; null where the panels are one column.
   wide: { time: TimeAxis; dense: boolean } | null
 }
-
-/** The time axis and dash decision a panel draws with: the full-width ones for a last panel that spans. */
-const across = (d: Draw, last: boolean) => (last && d.wide ? d.wide : d)
-
-/** Whether `d`'s last panel spans both columns: the grid widens a last panel in an even place (see `RESOURCE_GRID`). */
-const lastSpans = (d: Draw) => d.wide !== null && ((d.availability ? 1 : 0) + 4 + (d.has.counts ? 1 : 0)) % 2 === 0
 
 /**
  * The window as one strip, left to right: green where the node was reporting
@@ -198,7 +192,7 @@ const UptimeStrip = memo(function UptimeStrip({ availability, hours, narrow }: {
         )}
       </h3>
       <div
-        className="flex h-6 gap-px"
+        className="keep-colors flex h-6 gap-px"
         style={{ marginLeft: CHART_MARGIN.left + axisWidth(narrow), marginRight: CHART_MARGIN.right }}
         onPointerEnter={(e) => {
           measureBox(e.currentTarget)
@@ -325,7 +319,6 @@ const NetworkPanel = memo(function NetworkPanel({ d }: { d: Draw }) {
  */
 const DiskPanel = memo(function DiskPanel({ d }: { d: Draw }) {
   const [readout, onActive] = useReadout(d, diskText)
-  const { time } = across(d, !d.has.counts && lastSpans(d))
   const value = useMemo(() => {
     const disk = decimalAxis(d.diskTotal)
     return valueAxis(disk, unitTick(disk.domain[1]), d.narrow)
@@ -335,7 +328,7 @@ const DiskPanel = memo(function DiskPanel({ d }: { d: Draw }) {
   ], [d.solo])
   return (
     <Panel title={`硬盘 · ${bytes(d.diskTotal)}`} readout={readout}>
-      <Plot rows={d.rows} time={time} value={value} series={series} sync={syncOf(d.narrow)} onActive={onActive} label="硬盘用量" />
+      <Plot rows={d.rows} time={d.time} value={value} series={series} sync={syncOf(d.narrow)} onActive={onActive} label="硬盘用量" />
     </Panel>
   )
 })
@@ -343,9 +336,9 @@ const DiskPanel = memo(function DiskPanel({ d }: { d: Draw }) {
 /** Open sockets and running processes, each bucket's average. Only a hub that keeps them in history has this panel. */
 const CountsPanel = memo(function CountsPanel({ d }: { d: Draw }) {
   const [readout, onActive] = useReadout(d, countText)
-  // Two columns wide where it is last in an even place, so its axis is laid
-  // out across that width rather than one column's.
-  const { time, dense } = across(d, lastSpans(d))
+  // The fifth panel, after two rows of two: it spans both columns, so its axis
+  // is laid out across that width rather than one column's.
+  const { time, dense } = d.wide ?? d
   const udp = dense ? undefined : "5 3"
   const procs = dense ? undefined : "2 3"
   const value = useMemo(() => valueAxis(d.axes.counts, countTick, d.narrow), [d.axes.counts, d.narrow])
@@ -356,6 +349,7 @@ const CountsPanel = memo(function CountsPanel({ d }: { d: Draw }) {
   ], [d.solo, udp, procs])
   return (
     <Panel
+      className="lg:col-span-2"
       title="连接与进程"
       keys={[
         { label: "TCP", color: "var(--color-chart-1)" },
