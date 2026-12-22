@@ -11,6 +11,23 @@ import App from "./App.tsx"
 import { Fallback } from "./components/Fallback.tsx"
 import "./index.css"
 
+// The browser's own bar over a phone's page takes the page's colour: it followed
+// the system's, white over a page the visitor had set dark.
+const bar = Object.assign(document.createElement("meta"), { name: "theme-color" })
+const tint = () => {
+  bar.content = getComputedStyle(document.documentElement).getPropertyValue("--background").trim()
+}
+tint()
+document.head.append(bar)
+new MutationObserver(tint).observe(document.documentElement, { attributeFilter: ["class"] })
+// Where the palette blends on the root itself (`.palette-fade`), the class can go
+// while the colour is still on its way: read again once it is there.
+for (const over of ["transitionend", "transitioncancel"] as const) {
+  document.documentElement.addEventListener(over, (e) => {
+    if (e.target === e.currentTarget && e.propertyName === "--background") tint()
+  })
+}
+
 const root = createRoot(document.getElementById("root")!)
 registerHomeUnmount(() => flushSync(() => root.unmount()))
 root.render(

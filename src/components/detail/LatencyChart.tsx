@@ -203,8 +203,9 @@ export const LatencyChart = memo(function LatencyChart({
           const name = names.get(id)
           if (name === undefined) return null
           return (
-            <div key={key} className="whitespace-nowrap" style={{ color: style(id).stroke }}>
-              {name} <span className="text-foreground">{figure(row, key)}</span>
+            <div key={key} className="flex gap-1.5 whitespace-nowrap" style={{ color: style(id).stroke }}>
+              <span className="min-w-0 truncate">{name}</span>
+              <span className="shrink-0 text-foreground">{figure(row, key)}</span>
             </div>
           )
         })}
@@ -213,13 +214,26 @@ export const LatencyChart = memo(function LatencyChart({
     [clock, keys, names, style],
   )
 
+  // The same in words for a screen reader, while the arrow keys move the cursor.
+  const [said, setSaid] = useState("")
+  const onActive = useCallback(
+    (row: Row | null, keyed: boolean) => {
+      setSaid(row && keyed ? [clock(row.ts), ...keys.flatMap((key) => {
+        const name = names.get(Number(key.slice(1)))
+        return name === undefined ? [] : [`${name} ${figure(row, key)}`]
+      })].join("，") : "")
+    },
+    [clock, keys, names],
+  )
+
   const inset = useMemo(() => ({ left: CHART_MARGIN.left + axisWidth(narrow), right: CHART_MARGIN.right }), [narrow])
 
   return (
     <div
       className="flex h-full flex-col gap-2"
       onKeyDown={(e) => {
-        if (e.key === "Escape" && view) {
+        // The first Escape puts away a cursor the arrow keys placed.
+        if (e.key === "Escape" && view && !e.defaultPrevented) {
           e.stopPropagation()
           reset()
         }
@@ -245,8 +259,9 @@ export const LatencyChart = memo(function LatencyChart({
           controls,
         )}
       <div className="min-h-0 flex-1 text-muted-foreground">
-        <Plot rows={drawn} time={time} value={yAxis} series={series} tip={tip} label="网络延迟" />
+        <Plot rows={drawn} time={time} value={yAxis} series={series} tip={tip} focusable onActive={onActive} label="网络延迟，左右方向键查看各时段" />
       </div>
+      <span className="sr-only" aria-live="polite" aria-atomic="true">{said}</span>
       {/* Drag either handle, or the window between them, to zoom into a
           stretch of the trend. Left off a phone, where a handle small enough
           to fit under the chart is too small for a finger and the ranges above

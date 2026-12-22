@@ -3,13 +3,12 @@ import { InIcon, OutIcon } from "@/components/icons"
 
 import { daysLeft, deployed } from "@/components/NodeCard"
 import { Regions } from "@/components/Regions"
-import { SPEED_WINDOW, throughput, type Node } from "@/lib/api"
+import { lineFrom, SPEED_WINDOW, throughput, type Node } from "@/lib/api"
 import { monthly, remaining, sum, type Rates } from "@/lib/cost"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter, prefetchDetailHistory } from "@/lib/detail-cache"
 import { expiryTone, money, pct, rate, trafficBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
-/** A figure and its unit, set apart: "24.2 KB/s" as 24.2 and KB/s. */
 /**
  * A figure that rolls to each new value over about half a second, easing out,
  * rather than jumping every two seconds. Only this span redraws while it rolls;
@@ -50,6 +49,8 @@ function RollingFigure({ value, format, className }: { value: number; format: (n
   return <Figure text={format(useRoll(value))} className={className} />
 }
 
+// A figure and its unit, set apart: "24.2 KB/s" as 24.2 and KB/s.
+//
 // `data-roll`: the scenes behind the head of the page re-measure what lies over
 // them once the figure settles, not on each of its frames (lib/pond.ts).
 function Figure({ text, className }: { text: string; className?: string }) {
@@ -62,10 +63,6 @@ function Figure({ text, className }: { text: string; className?: string }) {
   )
 }
 
-/**
- * The fleet's throughput over the last two minutes, one point per push: in,
- * sky; out, terracotta. Both on one scale, so the two stay comparable.
- */
 /**
  * The line's points at one grain: pushes two seconds apart averaged into ten
  * seconds, beside the hub's minute buckets that fill what came before. At their
@@ -105,19 +102,24 @@ function evenGrain(history: { at: number; rx: number; tx: number }[]) {
 
 const round2 = (n: number) => Math.round(n * 100) / 100
 
+/**
+ * The fleet's throughput over the last ten minutes: in, sky; out, terracotta.
+ * Both on one scale, so the two stay comparable.
+ */
 const Wake = memo(function Wake({ series }: { series: { at: number; rx: number; tx: number }[] }) {
   const paths = useMemo(() => {
-    const history = evenGrain(series)
-    if (history.length < 2) return null
-    const top = Math.max(...history.flatMap((s) => [s.rx, s.tx]), 1)
+    const even = evenGrain(series)
+    if (even.length < 2) return null
     // On a time axis: the newest at 现在, ten minutes back at the left edge. A
     // line with nothing older starts part-way across rather than stretching a few
     // seconds over the whole span.
-    const end = history[history.length - 1].at
+    const end = even[even.length - 1].at
+    const history = lineFrom(even, end - SPEED_WINDOW)
+    const top = Math.max(...history.flatMap((s) => [s.rx, s.tx]), 1)
     type P = [number, number][]
     const points = (pick: (s: { rx: number; tx: number }) => number): P =>
       history.map((s) => [
-        round2(Math.max(0, 100 - ((end - s.at) / SPEED_WINDOW) * 100)),
+        round2(100 - ((end - s.at) / SPEED_WINDOW) * 100),
         round2(38 - (pick(s) / top) * 34),
       ])
     // Through every point, as a Catmull-Rom spline turned to cubic Béziers,

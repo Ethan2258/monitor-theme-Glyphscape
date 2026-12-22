@@ -9,7 +9,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "check": "node scripts/check-version.mjs && oxlint && npm test && tsc -b",
-    "test": "node src/lib/format.test.ts && node src/lib/api.test.ts && node src/lib/cost.test.ts && node src/lib/globe.test.ts && node src/lib/filter.test.ts && node src/lib/latency.test.ts && node src/lib/traffic.test.ts && node src/lib/detail-cache.test.ts && node src/lib/chunk.test.ts && node src/lib/clock.test.ts && node src/lib/admin.test.ts && node src/lib/rates.test.ts",
+    "test": "node src/lib/format.test.ts && node src/lib/api.test.ts && node src/lib/cost.test.ts && node src/lib/globe.test.ts && node src/lib/filter.test.ts && node src/lib/latency.test.ts && node src/lib/traffic.test.ts && node src/lib/detail-cache.test.ts && node src/lib/chunk.test.ts && node src/lib/cursor.test.ts && node src/lib/clock.test.ts && node src/lib/admin.test.ts && node src/lib/rates.test.ts",
     "preview": "vite preview",
     "land": "node scripts/landmask.mjs",
     "pack": "npm run build && node scripts/pack.mjs"

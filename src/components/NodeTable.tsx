@@ -87,7 +87,7 @@ function SortHeader({
  * eye travel. Every column is a figure the cards carry, in the same order --
  * who and where, state, CPU, memory, disk, live speed, this period's traffic,
  * and what it costs -- so the two views read alike. Below a laptop's width the
- * table scrolls sideways rather than squeezing its columns.
+ * list falls back to cards (`useWide` in NodeList.tsx).
  */
 export function NodeTable({ nodes, price, ping = true, rates, primary, onOpen, sort, onSort }: {
   nodes: Node[]

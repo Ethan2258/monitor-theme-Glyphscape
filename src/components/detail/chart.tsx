@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore, type ReactNode } from "react"
+import { useSyncExternalStore, type ReactNode } from "react"
 
 import { tickClock, timeTicks } from "@/lib/format"
 import { MARGIN, type Row, type TimeAxis } from "./Plot"
@@ -215,22 +215,18 @@ export function Swatch({ color, dash }: { color: string; dash?: string }) {
  *
  * The row is also where `readout`, the hovered or touched minute's line
  * (`ReadoutLine`), is drawn, over the title, while the pointer is on the plot.
- * `announce` is for the one panel that takes keyboard focus (the CPU's): its
- * arrow keys move the cursor, and `said`, the same minute as words, is read out
- * by a screen reader from a hidden live region. Only while its plot holds
- * keyboard focus: the panels beside it share the cursor, and a mouse over any
- * of them would otherwise have it talking.
+ * `said` is for the one panel that takes keyboard focus (the CPU's): the minute
+ * its arrow keys chose, in words, read out by a screen reader from a hidden live
+ * region, and empty while a pointer moves the cursor.
  */
-export function Panel({ title, keys, readout, announce = false, said, className = "", children }: {
+export function Panel({ title, keys, readout, said, className = "", children }: {
   title: string
   keys?: Key[]
   readout?: ReactNode
-  announce?: boolean
-  said?: string | null
+  said?: string
   className?: string
   children: ReactNode
 }) {
-  const [keyed, setKeyed] = useState(false)
   return (
     <div className={`min-w-0 ${className}`}>
       <div className="relative mb-2 flex h-5 items-center justify-between gap-3">
@@ -247,17 +243,9 @@ export function Panel({ title, keys, readout, announce = false, said, className 
         )}
         {readout}
       </div>
-      <div
-        className="h-40 w-full text-muted-foreground"
-        onFocus={announce ? (e) => setKeyed(e.target.matches(":focus-visible")) : undefined}
-        onBlur={announce ? () => setKeyed(false) : undefined}
-      >
-        {children}
-      </div>
-      {announce && (
-        <span className="sr-only" aria-live="polite" aria-atomic="true">
-          {keyed ? said : ""}
-        </span>
+      <div className="h-40 w-full text-muted-foreground">{children}</div>
+      {said !== undefined && (
+        <span className="sr-only" aria-live="polite" aria-atomic="true">{said}</span>
       )}
     </div>
   )

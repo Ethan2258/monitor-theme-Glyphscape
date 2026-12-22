@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import assert from "node:assert/strict"
-import { api, backfill, groupsOf, history, reuseNodes, safeNodes, sample, speedHistory, throughput, Unwanted, widestGap, type Node } from "./api.ts"
+import { api, backfill, groupsOf, history, lineFrom, reuseNodes, safeNodes, sample, SPEED_KEPT, SPEED_WINDOW, speedHistory, throughput, Unwanted, widestGap, type Node } from "./api.ts"
 import { learnClock } from "./clock.ts"
 
 const node = { id: 1, metrics: { uptime: 100, cpu: 1, load: [0.1, 0.2, 0.3],
@@ -214,6 +214,25 @@ console.log("throughput is kept per node")
   assert.ok(Math.abs(speedHistory[0].at - (now - 300_000)) < 2_000)
   learnClock([{ last_seen: Math.floor(Date.now() / 1000), last_seen_ago: 0 }])
   console.log("the fill follows the hub's clock")
+}
+
+// The line reaches the left edge: the bucket before the window's start is kept
+// as well, for the stretch between it and the first one inside.
+{
+  speedHistory.length = 0
+  const now = Date.now()
+  const ts = Math.floor((now - SPEED_WINDOW) / 1000) - 50
+  globalThis.fetch = (async () => ({ ok: true, status: 200, json: async () => ({ step: 60, metrics: [0, 1, 2].map((i) => ({ ts: ts + i * 60, net_rx: i, net_tx: 0 })) }) })) as unknown as typeof fetch
+  await backfill([31], now - SPEED_KEPT, now)
+  sample([node], now)
+  assert.deepEqual(throughput([31]).slice(0, 3).map((e) => e.rx), [0, 1, 2])
+  assert.ok(speedHistory[0].at < now - SPEED_WINDOW && speedHistory[1].at > now - SPEED_WINDOW)
+  const line = [{ at: 0, rx: 100, tx: 0 }, { at: 60, rx: 40, tx: 30 }, { at: 70, rx: 1, tx: 1 }]
+  assert.deepEqual(lineFrom(line, 40), [{ at: 40, rx: 60, tx: 20 }, line[1], line[2]])
+  assert.deepEqual(lineFrom(line, 60), line.slice(1))
+  assert.deepEqual(lineFrom(line, -5), line)
+  assert.deepEqual(lineFrom(line, 71), [])
+  console.log("the line starts at the left edge")
 }
 
 // A round lost to a passing failure is asked again a minute on; one the hub

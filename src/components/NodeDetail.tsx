@@ -1,7 +1,7 @@
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react"
 
 import { Skeleton } from "@/components/ui/skeleton"
-import { daysLeft } from "@/components/NodeCard"
+import { daysLeft, deployed } from "@/components/NodeCard"
 import { LatencyChart, type PingRow } from "@/components/detail/LatencyChart"
 import { ResourceCharts, ResourceSkeleton } from "@/components/detail/ResourceCharts"
 import {
@@ -930,7 +930,7 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
   const offset = useHubOffset()
   const pingLines = useMemo(
     () => (pingSettings.show ? probeLines(pingEntry?.data, pingSettings.probes, pingSettings.hours, offset) : []),
-    [pingSettings.show, pingEntry?.data, pingSettings.probes, pingSettings.hours, offset],
+    [pingSettings.show, pingEntry, pingSettings.probes, pingSettings.hours, offset],
   )
   const warmLatencyTab = useCallback(() => {
     void prefetchDetailHistory(nodeId, "latency", 6)
@@ -975,9 +975,11 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
         <Fact label="系统" value={parts(osName(node.os), node.kernel)} />
         <Fact
           label="CPU"
-          value={node.cpu_name ? `${cpuName(node.cpu_name)} × ${node.cpu_cores}` : `${node.cpu_cores} 核`}
+          value={node.cpu_name ? `${cpuName(node.cpu_name)} × ${node.cpu_cores}` : node.cpu_cores > 0 ? `${node.cpu_cores} 核` : null}
         />
-        <Fact label="内存 / 硬盘" value={`${bytes(node.mem_total)} / ${bytes(node.disk_total)}`} />
+        {/* A machine never connected has told nothing of itself: said once, not as "0 核" and "0 B". */}
+        <Fact label="内存 / 硬盘" value={deployed(node) ? `${bytes(node.mem_total)} / ${bytes(node.disk_total)}` : null} />
+        <Fact label="配置" value={deployed(node) ? null : "首次上报后显示"} />
         <Fact
           label="架构"
           value={parts(node.arch, node.virt !== "none" ? node.virt : "", m ? `${m.procs} 进程` : "")}

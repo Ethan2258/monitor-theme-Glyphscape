@@ -6,6 +6,7 @@
  * page changes (lib/pond.ts, followLayout).
  */
 
+import { chunk, persist } from "@/lib/chunk"
 import { followLayout, SCENE_FPS, sceneDpr } from "@/lib/pond"
 import type { Sky } from "@/vendor/ascii-ghost/scene.js"
 
@@ -25,15 +26,8 @@ export function setRealmTheme(dark: boolean, duration = 0) {
 // the realm itself. Keeping the resolved module lets a scene switch mount
 // synchronously in a layout effect before a view transition captures its frame.
 type RealmModule = typeof import("@/vendor/ascii-ghost/scene.js")
-let loaded: RealmModule | null = null
-let engine: Promise<RealmModule> | null = null
-export const loadRealmEngine = () =>
-  (engine ??= import("@/vendor/ascii-ghost/scene.js")
-    .then((m) => (loaded = m))
-    .catch((e: unknown) => {
-      engine = null
-      throw e
-    }))
+const engine = chunk<RealmModule>(() => import("@/vendor/ascii-ghost/scene.js"))
+export const loadRealmEngine = engine.load
 
 let warmed = false
 
@@ -68,8 +62,8 @@ function warmGlyphs() {
  * Fetches the realm's engine ahead of need: on idle after the page has loaded,
  * and as the scene menu opens, and warms its glyphs once it is here. Fetched
  * on the click itself, as before, the first switch to the ghosts waited on the
- * network and the parse on top of setting the scene up. A failure here is left
- * for the real start to report.
+ * network and the parse on top of setting the scene up. After a failure here the
+ * real start asks again.
  */
 export function preloadRealm() {
   loadRealmEngine()
@@ -97,11 +91,9 @@ export function syncRealm() {
  * synchronously so switching scenes never flashes a blank frame.
  */
 export function startRealm(canvas: HTMLCanvasElement): () => void {
-  let stopped = false
   let unfollow = () => {}
   let started: Sky | null = null
   const init = ({ mount }: RealmModule) => {
-    if (stopped) return
     started = mount(canvas, {
       theme: root.classList.contains("dark") ? "dark" : "light",
       leftTree: false,
@@ -111,10 +103,9 @@ export function startRealm(canvas: HTMLCanvasElement): () => void {
     sky = started
     if (canvas.parentElement) unfollow = followLayout(canvas.parentElement, () => started?.measure())
   }
-  if (loaded) init(loaded)
-  else void loadRealmEngine().then(init)
+  const giveUp = persist(engine, init)
   return () => {
-    stopped = true
+    giveUp()
     unfollow()
     if (started) {
       if (sky === started) sky = null

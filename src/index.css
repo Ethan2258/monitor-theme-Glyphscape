@@ -14,13 +14,13 @@
     @slot;
   }
 }
-/* A control drawn smaller than a fingertip answers one all the same: under a
-   finger it takes touches over a height of 44 px, centred on it, unchanged to
-   look at. In a strip that scrolls, the strip's padding has to hold it. */
 /* A figure drawn in background colours, which forced-colours mode would empty. */
 @utility keep-colors {
   forced-color-adjust: none;
 }
+/* A control drawn smaller than a fingertip answers one all the same: under a
+   finger it takes touches over a height of 44 px, centred on it, unchanged to
+   look at. In a strip that scrolls, the strip's padding has to hold it. */
 @utility tap {
   @media (pointer: coarse), (max-width: 39.9375rem) {
     position: relative;
@@ -117,7 +117,7 @@
   --marker: #e8906f;
 }
 
-/* The ghost realm's palettes (scene "wraith", lib/scene.ts): grey-green under an
+/* The ghost realm's palettes (scene "wraith", lib/realm.ts): grey-green under an
    overcast day and a moonless night, after the realm itself, so where it shows
    through, it and the page are one surface. Chosen by the root's `wraith`
    class; the realm's own page colour is its `page` in vendor/ascii-ghost. */
@@ -242,6 +242,9 @@
     @apply bg-background text-foreground antialiased;
     font-feature-settings: "palt";
   }
+  /* The browser sets a button's back to normal, which drew the figures in one
+     (the node page's latencies) wider apart than those beside it. */
+  button { word-spacing: inherit; }
   ::selection { background: color-mix(in srgb, var(--foreground) 18%, transparent); }
 }
 
@@ -252,7 +255,7 @@
   --mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
 }
-/* The CPU chart takes keyboard focus for its cursor (detail/Plot.tsx); a click
+/* The CPU and latency charts take keyboard focus for their cursor (detail/Plot.tsx); a click
    leaves no focus box round the plot, keyboard focus a quiet ring. */
 .plot:focus:not(:focus-visible) {
   outline: none;

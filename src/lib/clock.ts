@@ -7,8 +7,10 @@ import { useSyncExternalStore } from "react"
  *
  * Learnt from the live list, where `last_seen + last_seen_ago` is the hub's own
  * now, in whole seconds. That and the time in transit make it good to a few
- * seconds, so an offset under `SLACK` counts as none, and one that moves by
- * less keeps its value.
+ * seconds, so an offset that moves by less than `SLACK` keeps its value, and
+ * one that small to begin with counts as none. In that order: a hub five
+ * seconds off otherwise went from none to five and back between pushes, and
+ * every latency strip was worked out again each time.
  */
 const SLACK = 5_000
 let offset = 0
@@ -22,9 +24,8 @@ export function learnClock(nodes: { last_seen: number; last_seen_ago?: number | 
   const node = nodes.find((n) => n.last_seen > 0 && typeof n.last_seen_ago === "number")
   if (!node) return
   const next = (node.last_seen + node.last_seen_ago!) * 1000 - Date.now()
-  const settled = Math.abs(next) < SLACK ? 0 : Math.abs(next - offset) < SLACK ? offset : next
-  if (settled === offset) return
-  offset = settled
+  if (Math.abs(next - offset) < SLACK) return
+  offset = Math.abs(next) < SLACK ? 0 : next
   listeners.forEach((notify) => notify())
 }
 

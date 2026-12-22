@@ -342,9 +342,11 @@ export const CardPing = memo(function CardPing({ id, onOpen }: { id: number; onO
   }, [show])
   const entry = useNodePing(id, hours, show && near)
   const offset = useHubOffset()
+  // Of the entry, not its data alone: after a failed refresh the data is the
+  // same, but its last reading may by now be too old to stand as the current one.
   const lines = useMemo(
     () => (show ? probeLines(entry?.data, probes, hours, offset) : []),
-    [show, entry?.data, probes, hours, offset],
+    [show, entry, probes, hours, offset],
   )
   if (!show) return null
   // Answered with no probes at all: nothing to show, and no space kept, a later
@@ -405,9 +407,11 @@ export const PingCell = memo(function PingCell({ id, onOpen }: { id: number; onO
   }, [show])
   const entry = useNodePing(id, hours, show && near)
   const offset = useHubOffset()
+  // Of the entry, not its data alone: after a failed refresh the data is the
+  // same, but its last reading may by now be too old to stand as the current one.
   const lines = useMemo(
     () => (show ? probeLines(entry?.data, probes, hours, offset) : []),
-    [show, entry?.data, probes, hours, offset],
+    [show, entry, probes, hours, offset],
   )
   const clickable = !!onOpen && lines.length > 0
   const cellTip = lines.length
@@ -461,15 +465,19 @@ export const PingCell = memo(function PingCell({ id, onOpen }: { id: number; onO
 export function PingSummaryLines({ lines, onClick, onIntent }: { lines: ProbeLine[]; onClick?: () => void; onIntent?: () => void }) {
   if (!lines.length) return null
   const content = lines.map((l, i) => (
-    <span key={l.id}>
-      {i > 0 && <span className="text-muted-foreground"> · </span>}
+    // Whole on a line of its own before it breaks; the name breaks, never the
+    // figure or the dot after it.
+    <span key={l.id} className="max-w-full wrap-anywhere">
+      <span className="text-muted-foreground">{l.name} </span>
       <span className="whitespace-nowrap">
-        <span className="text-muted-foreground">{l.name} </span>
         <span className={latencyTone(l.latest)}>{ms(l.latest)}</span>
+        {i < lines.length - 1 && <span className="text-muted-foreground"> ·</span>}
       </span>
     </span>
   ))
-  if (!onClick) return <span>{content}</span>
+  // A flex line, whose baseline is its first row's: the label stays beside that.
+  const row = "inline-flex max-w-full flex-wrap justify-end gap-x-[0.35em]"
+  if (!onClick) return <span className={row}>{content}</span>
   return (
     <button
       type="button"
@@ -477,7 +485,7 @@ export function PingSummaryLines({ lines, onClick, onIntent }: { lines: ProbeLin
       onFocus={onIntent}
       onClick={onClick}
       data-tip="查看网络延迟图表"
-      className="touch:relative touch:-my-3 touch:py-3 cursor-pointer rounded-sm text-right outline-none hover:underline hover:decoration-border hover:underline-offset-4 focus-visible:ring-[3px] focus-visible:ring-focus"
+      className={cn(row, "touch:relative touch:-my-3 touch:py-3 cursor-pointer rounded-sm text-right outline-none hover:underline hover:decoration-border hover:underline-offset-4 focus-visible:ring-[3px] focus-visible:ring-focus")}
     >
       {content}
     </button>

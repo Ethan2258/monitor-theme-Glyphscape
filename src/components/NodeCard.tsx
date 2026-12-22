@@ -270,8 +270,10 @@ const CardHead = memo(function CardHead({ node, name, os, virt, arch, days, stat
  * id, so a card whose node did not move is skipped outright, and one whose did
  * draws again only the parts that changed.
  */
-export const NodeCard = memo(function NodeCard({ node, price, remarks, rates, primary, onOpen }: {
+export const NodeCard = memo(function NodeCard({ node, authed, price, remarks, rates, primary, onOpen }: {
   node: Node
+  /** Whether the reader runs the site, and can do something about a node not set up. */
+  authed: boolean
   /** Whether to draw the price row: the operator's setting, and some node having a price. */
   price: boolean
   /**
@@ -315,7 +317,7 @@ export const NodeCard = memo(function NodeCard({ node, price, remarks, rates, pr
       // content-visibility: a push re-renders every card whose figures moved,
       // and on a phone styling and laying out the thirty cards below the fold
       // took most of each push's frame. Off screen the browser now skips them,
-      // holding each at its last measured height (330px until it has one), so
+      // holding each at its last measured height (380px until it has one), so
       // the scrollbar does not jump as they come into view.
       //
       // The link's focus is drawn as a ring round the whole card rather than
@@ -429,7 +431,7 @@ export const NodeCard = memo(function NodeCard({ node, price, remarks, rates, pr
         /* Never connected: nothing to plot, so the card stays short rather than
            padding out to match its neighbours. */
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          还没有接入。在后台生成安装命令并执行一次。
+          {authed ? "还没有接入。在后台生成安装命令并执行一次。" : "还没有接入，首次上报后显示数据。"}
         </p>
       )}
     </Card>
