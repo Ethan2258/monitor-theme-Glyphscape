@@ -587,7 +587,9 @@ export function Globe({ countries, selected, onPick }: {
       canvas.style.cursor = "grabbing"
     }
     const move = (e: PointerEvent) => {
-      wake()
+      // Not dragging, a frame on its way will do: woken for every move, a globe
+      // at rest was drawn as often as the pointer reported itself.
+      if (drag || !raf) wake()
       const p = at(e)
       if (e.pointerType !== "touch") cursor = p
       if (!drag) {
