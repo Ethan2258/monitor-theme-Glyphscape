@@ -5,13 +5,15 @@ import { daysLeft, deployed } from "@/components/NodeCard"
 import { Regions } from "@/components/Regions"
 import { lineFrom, SPEED_WINDOW, throughput, type Node } from "@/lib/api"
 import { monthly, remaining, sum, type Rates } from "@/lib/cost"
+import { cancelFrame, requestBeat } from "@/lib/beat"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter, prefetchDetailHistory } from "@/lib/detail-cache"
 import { expiryTone, money, pct, rate, trafficBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
 /**
  * A figure that rolls to each new value over about half a second, easing out,
- * rather than jumping every two seconds. Only this span redraws while it rolls;
+ * rather than jumping every two seconds. Only this span redraws while it rolls,
+ * in step with the scene behind it (lib/beat.ts);
  * with reduced motion it jumps.
  */
 const STILL = matchMedia("(prefers-reduced-motion: reduce)")
@@ -37,10 +39,10 @@ function useRoll(target: number, ms = 550): number {
       const value = from + (target - from) * (1 - (1 - k) ** 3)
       now.current = value
       setShown(value)
-      if (k < 1) frame = requestAnimationFrame(step)
+      if (k < 1) frame = requestBeat(step)
     }
-    frame = requestAnimationFrame(step)
-    return () => cancelAnimationFrame(frame)
+    frame = requestBeat(step)
+    return () => cancelFrame(frame)
   }, [target, ms, still])
   return still ? target : shown
 }

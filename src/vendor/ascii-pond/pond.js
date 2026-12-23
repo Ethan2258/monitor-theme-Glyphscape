@@ -673,7 +673,7 @@ export function mount(target, options = {}) {
     const rect = canvas.getBoundingClientRect();
     // [patch] Sync inView immediately (e.g. after scrollTo(0, 0) on route swap) so the loop resumes without waiting for IntersectionObserver.
     inView = rect.bottom > 0 && rect.top < innerHeight && rect.width > 0 && rect.height > 0;
-    if (inView && running && !raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
+    if (inView && running && !raf) { last = performance.now(); raf = nextFrame(frame); }
     if (rect.width < 1 || rect.height < 1) return;
     // [patch] The cap is an option: a phone draws the pond at 1x. Skip no-op resizes.
     const cap = typeof o.maxDpr === "function" ? o.maxDpr() : o.maxDpr;
@@ -736,6 +736,9 @@ export function mount(target, options = {}) {
   let last = performance.now(), acc = 0, wakeAcc = 0, measured = 0, running = true, stale = false, inView = true;
   // [patch] When the last frame was drawn, for the `fps` cap, and the pending frame, so it can be cancelled.
   let drawnAt = 0, raf = 0;
+  // [patch] `requestFrame` / `cancelFrame`: the host's own clock, so what it draws beside the pond
+  // lands in the same frame and nothing wakes in between. Absent, the display's.
+  const nextFrame = o.requestFrame ?? ((f) => requestAnimationFrame(f)), dropFrame = o.cancelFrame ?? ((id) => cancelAnimationFrame(id));
   // Copy moves under a fixed pond on scroll: re-measure on the next frame, not the next periodic one.
   const onScroll = () => { stale = true; };
   // [patch] Scrolled out of sight, an embedded pond stops altogether -- no stepping, no drawing, no
@@ -744,11 +747,11 @@ export function mount(target, options = {}) {
   const sight = new IntersectionObserver(([e]) => {
     inView = e.isIntersecting;
     stale ||= inView;
-    if (inView && running && !raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
+    if (inView && running && !raf) { last = performance.now(); raf = nextFrame(frame); }
   });
   /** [patch] Starts the loop where it has stopped, or draws a still pond once more. */
   function wake() {
-    if (running && inView && !raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
+    if (running && inView && !raf) { last = performance.now(); raf = nextFrame(frame); }
   }
   const instance = {
     pond, renderer, canvas,
@@ -769,7 +772,7 @@ export function mount(target, options = {}) {
     },
     destroy() {
       running = false;
-      cancelAnimationFrame(raf); // [patch]
+      dropFrame(raf); // [patch]
       observer.disconnect();
       sight.disconnect();
       removeEventListener("pointermove", onMove);
@@ -798,7 +801,7 @@ export function mount(target, options = {}) {
     // [patch] Capped at `fps`: a frame that comes too soon after the last one drawn is skipped,
     // and the time carries over to the next. 2 ms of slack, so a 60 Hz display, whose frames land
     // a little either side of 33.3 ms apart, keeps an even 30 rather than dropping to 20.
-    if (o.fps > 0 && now - drawnAt < 1000 / o.fps - 2) { raf = requestAnimationFrame(frame); return; }
+    if (o.fps > 0 && now - drawnAt < 1000 / o.fps - 2) { raf = nextFrame(frame); return; }
     drawnAt = now;
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
@@ -816,7 +819,7 @@ export function mount(target, options = {}) {
       renderer.render(pond);
     }
     o.onFrame?.(instance);
-    raf = requestAnimationFrame(frame); // [patch] kept, to cancel
+    raf = nextFrame(frame); // [patch] kept, to cancel
   }
 
   addEventListener("pointermove", onMove, { passive: true });
@@ -832,7 +835,7 @@ export function mount(target, options = {}) {
   observer.observe(canvas);
   sight.observe(canvas);
   resize();
-  if (!raf && inView) raf = requestAnimationFrame(frame); // [patch] kept, to cancel
+  if (!raf && inView) raf = nextFrame(frame); // [patch] kept, to cancel
   return instance;
 }
 

@@ -6,11 +6,14 @@
  * page changes (lib/pond.ts, followLayout).
  */
 
+import { cancelFrame, requestBeat } from "@/lib/beat"
 import { chunk, persist } from "@/lib/chunk"
-import { followLayout, SCENE_FPS, sceneDpr } from "@/lib/pond"
+import { followLayout, SCENE_FPS, sceneDpr, setCardless } from "@/lib/pond"
 import type { Sky } from "@/vendor/ascii-ghost/scene.js"
 
 let sky: Sky | null = null
+// Mounted in this very task: measured and painted already, so a sync has nothing to add.
+let fresh = false
 
 const root = document.documentElement
 
@@ -31,46 +34,58 @@ export const loadRealmEngine = engine.load
 
 let warmed = false
 
+/** By when the scene has looked for a graphics card: 1.2 s after its start, on idle, half a second at most. */
+const CARD_KNOWN = 2500
+
+/** What the realm is started with, on the page and to warm it. */
+const options = () => ({
+  theme: root.classList.contains("dark") ? "dark" : "light",
+  leftTree: false,
+  fps: SCENE_FPS,
+  requestFrame: requestBeat,
+  cancelFrame,
+  maxDpr: sceneDpr,
+} as const)
+
 /**
- * Draws every glyph the realm uses, once, in the font and at the size it will
- * draw them, on a scratch canvas, so the browser has looked the font up and
- * rasterised the glyphs before the first switch to the ghosts rather than in
- * its first frame. Measured on the first switch at 1440: that frame went from
- * 166 ms to 105 ms. The font and the size follow scene.js's `font()` and
- * `layout()` (cell width W/165, clamped to 6-10 px; height 1.35 times it; the
- * font 0.8 of the height); if they drift apart this only warms the wrong size.
+ * Draws the realm itself for two frames on a low canvas nobody sees, so the
+ * first switch to the ghosts meets nothing for the first time: not the font and
+ * its glyphs, and not the ways of drawing the scene uses, for each of which the
+ * graphics card first compiles a program -- 150 ms and more, all of it in the
+ * first frames of the switch. As wide as the page, for the glyphs' size goes by
+ * the width. Not needed where the realm is on the page already.
  */
-function warmGlyphs() {
-  if (warmed) return
+function warmRealm({ mount }: RealmModule) {
+  if (warmed || sky) return
   warmed = true
-  const width = document.querySelector(".scene-band")?.clientWidth || innerWidth
-  const cw = Math.min(10, Math.max(6, Math.round(width / 165)))
-  const size = Math.round(Math.round(cw * 1.35) * 0.8)
-  const scratch = document.createElement("canvas")
-  scratch.width = scratch.height = 64
-  const ctx = scratch.getContext("2d")
-  if (!ctx) return
-  const scale = Math.min(sceneDpr(), devicePixelRatio || 1)
-  ctx.setTransform(scale, 0, 0, scale, 0, 0)
-  ctx.font = `600 ${size}px "Geist Mono", ui-monospace, Consolas, Menlo, monospace`
-  for (const glyph of " .:-=+*#%@~,'\"") ctx.fillText(glyph, 4, 16)
-  // Reading a pixel back makes the browser draw now, not at the next frame.
-  ctx.getImageData(0, 0, 1, 1)
+  const canvas = document.createElement("canvas")
+  canvas.setAttribute("aria-hidden", "true")
+  canvas.style.cssText = "position:absolute;top:0;left:0;width:100%;height:160px;opacity:0;pointer-events:none;z-index:-1"
+  document.body.append(canvas)
+  const scene = mount(canvas, options())
+  // A canvas hands its drawing over at the end of the frame, so it stays for that.
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      scene.destroy()
+      canvas.remove()
+    }),
+  )
 }
 
 /**
  * Fetches the realm's engine ahead of need: on idle after the page has loaded,
- * and as the scene menu opens, and warms its glyphs once it is here. Fetched
+ * and as the scene menu opens, and warms it once it is here. Fetched
  * on the click itself, as before, the first switch to the ghosts waited on the
  * network and the parse on top of setting the scene up. After a failure here the
  * real start asks again.
  */
 export function preloadRealm() {
   loadRealmEngine()
-    .then(() => {
+    .then((engine) => {
       if (warmed) return
-      if (typeof requestIdleCallback === "function") requestIdleCallback(warmGlyphs, { timeout: 2000 })
-      else setTimeout(warmGlyphs, 200)
+      const warm = () => warmRealm(engine)
+      if (typeof requestIdleCallback === "function") requestIdleCallback(warm, { timeout: 2000 })
+      else setTimeout(warm, 200)
     })
     .catch(() => {})
 }
@@ -80,7 +95,7 @@ export function preloadRealm() {
  * route or scene view transition captures the exact new size with zero flash.
  */
 export function syncRealm() {
-  if (!sky) return
+  if (!sky || fresh) return
   sky.resize()
   sky.measure()
   sky.redraw()
@@ -93,20 +108,25 @@ export function syncRealm() {
 export function startRealm(canvas: HTMLCanvasElement): () => void {
   let unfollow = () => {}
   let started: Sky | null = null
+  let look: ReturnType<typeof setTimeout> | undefined
   const init = ({ mount }: RealmModule) => {
-    started = mount(canvas, {
-      theme: root.classList.contains("dark") ? "dark" : "light",
-      leftTree: false,
-      fps: SCENE_FPS,
-      maxDpr: sceneDpr,
-    })
+    started = mount(canvas, options())
     sky = started
+    fresh = true
+    queueMicrotask(() => {
+      fresh = false
+    })
+    look = setTimeout(() => {
+      const gpu = started?.stats().gpu
+      if (gpu !== undefined && setCardless(!gpu)) started?.resize()
+    }, CARD_KNOWN)
     if (canvas.parentElement) unfollow = followLayout(canvas.parentElement, () => started?.measure())
   }
   const giveUp = persist(engine, init)
   return () => {
     giveUp()
     unfollow()
+    clearTimeout(look)
     if (started) {
       if (sky === started) sky = null
       started.destroy()
