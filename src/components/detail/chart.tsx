@@ -215,12 +215,15 @@ export function Swatch({ color, dash }: { color: string; dash?: string }) {
  *
  * The row is also where `readout`, the hovered or touched minute's line
  * (`ReadoutLine`), is drawn, over the title, while the pointer is on the plot.
+ * `note` is what the title's metric is measured against, or its peak, in
+ * figures beside the name.
  * `said` is for the one panel that takes keyboard focus (the CPU's): the minute
  * its arrow keys chose, in words, read out by a screen reader from a hidden live
  * region, and empty while a pointer moves the cursor.
  */
-export function Panel({ title, keys, readout, said, className = "", children }: {
+export function Panel({ title, note, keys, readout, said, className = "", children }: {
   title: string
+  note?: string
   keys?: Key[]
   readout?: ReactNode
   said?: string
@@ -230,7 +233,10 @@ export function Panel({ title, keys, readout, said, className = "", children }: 
   return (
     <div className={`min-w-0 ${className}`}>
       <div className="relative mb-2 flex h-5 items-center justify-between gap-3">
-        <h3 className="truncate text-xs leading-4 font-medium text-muted-foreground">{title}</h3>
+        <h3 className="truncate text-xs leading-4 font-medium">
+          {title}
+          {note && <span className="tnum ml-2 font-normal text-muted-foreground">{note}</span>}
+        </h3>
         {keys && (
           <div className="flex shrink-0 items-center gap-3 text-[11px] leading-4 text-muted-foreground">
             {keys.map((k) => (
@@ -274,4 +280,4 @@ export function Placeholder({ className, tone = "muted", children }: {
 }
 
 /** The focus ring every control on the page draws, after the theme's own buttons. */
-export const RING = "outline-none focus-visible:ring-[3px] focus-visible:ring-focus"
+export const RING = "outline-none focus-visible:ring-2 focus-visible:ring-focus"

@@ -1,5 +1,5 @@
-// Types for the part of ascii-ghost this theme touches. The engine is vendored
-// unchanged from https://github.com/Ethan2258/ascii-ghost (see README.md beside
+// Types for the part of ascii-ghost this theme touches. The engine is vendored,
+// with a few changes, from https://github.com/Ethan2258/ascii-ghost (see README.md beside
 // this file); this declaration is the theme's.
 export type Sky = {
   /** Re-reads the boxes the ghosts keep clear of (`[data-sky-avoid]`). */

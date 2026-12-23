@@ -2,6 +2,7 @@ import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useStat
 import { createPortal } from "react-dom"
 
 import { clockFor } from "@/lib/format"
+import { overviewLines } from "@/lib/overview"
 import { axisWidth, CHART_MARGIN, isDense, niceAxis, PALETTE, pct, RING, timeAxis } from "./chart"
 import { Plot, type Row, type Series, type ValueAxis } from "./Plot"
 import { RangeControl, type Range } from "./RangeControl"
@@ -226,6 +227,13 @@ export const LatencyChart = memo(function LatencyChart({
     [clock, keys, names],
   )
 
+  // The whole window in small, for the zoom's track: each probe's trend, on one
+  // scale, at no more points than the track has room to show.
+  const overview = useMemo(() => {
+    const drawn = overviewLines(rows, probes.map((p) => `m${p.id}`), window, 300)
+    return probes.map((p, i) => ({ key: String(p.id), d: drawn[i], stroke: style(p.id).stroke }))
+  }, [rows, probes, window, style])
+
   const inset = useMemo(() => ({ left: CHART_MARGIN.left + axisWidth(narrow), right: CHART_MARGIN.right }), [narrow])
 
   return (
@@ -266,7 +274,7 @@ export const LatencyChart = memo(function LatencyChart({
           stretch of the trend. Left off a phone, where a handle small enough
           to fit under the chart is too small for a finger and the ranges above
           already offer the hour. */}
-      {!narrow && <RangeControl window={window} value={view} onChange={zoomTo} label={clock} inset={inset} />}
+      {!narrow && <RangeControl window={window} value={view} onChange={zoomTo} label={clock} lines={overview} inset={inset} />}
     </div>
   )
 })

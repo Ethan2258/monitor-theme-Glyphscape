@@ -4,7 +4,7 @@ import { history, Unwanted } from "@/lib/api"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter } from "@/lib/detail-cache"
 import { useHubOffset } from "@/lib/clock"
 import { pct } from "@/lib/format"
-import { blockTier, MID_MS, pickProbes, recent, SLOW_MS } from "@/lib/latency"
+import { blockTier, MID_MS, pickProbes, recent, shortNames, SLOW_MS } from "@/lib/latency"
 import { cn } from "@/lib/utils"
 
 /**
@@ -270,17 +270,26 @@ function hhmm(sec: number): string {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`
 }
 
+// The card's three columns, shared by its rows so the strips line up: the
+// longest name, at most, then the strip with all the room there is, then the
+// figure, held wide enough for "111 ms 12 %" that one more digit moves nothing.
+// A browser without subgrid (Chrome before 117) gets the same three, set.
+const PING_GRID = "grid grid-cols-[fit-content(5.5rem)_minmax(0,1fr)_minmax(4.25rem,auto)] gap-x-3 gap-y-1.5"
+const PING_ROW =
+  "col-span-3 grid grid-cols-[3.25rem_minmax(0,1fr)_4.75rem] items-center gap-x-3 supports-[grid-template-columns:subgrid]:grid-cols-subgrid"
+
 /** A probe's row: name, strip, latest, loss. */
 function ProbeRow({ line, hours }: { line: ProbeLine; hours: number }) {
   const step = (hours * 3600) / SLOTS
   const summary = `最近 ${hours} 小时 · 常态 ${line.typical === null ? "—" : ms(line.typical)}${line.loss > 0 ? ` · 丢包 ${line.loss.toFixed(1)} %` : ""}\n绿 <${MID_MS} ms · 黄 ${MID_MS}–${SLOW_MS} ms · 红 ≥${SLOW_MS} ms / 超时\n颜色越深，比这条线平时越慢`
   return (
-    <div className="grid grid-cols-[4.25rem_minmax(0,1fr)_5rem] items-center gap-2 text-xs">
+    <div className={`${PING_ROW} text-xs`}>
       <span className="truncate text-muted-foreground transition-colors group-hover/ping:text-foreground" data-tip={`${line.name} · ${summary}`}>{line.name}</span>
-      {/* No hint of its own, and no gaps to fall into: each slot wraps the 1 px
-          hairline after it as padding around the painted bar, so all 30 bars
-          keep identical width and corners while a pointer sweeping across goes
-          slot to slot with zero long-summary flashes in between. */}
+      {/* No hint of its own, and no gaps to fall into: the 1 px hairline after
+          each bar is the slot's own padding, which its colour stops short of,
+          so a pointer sweeping across goes slot to slot. One element a slot:
+          a bar inside each made these two thirds of a card's elements, and
+          every change of palette restyles them all. */}
       <span
         className="keep-colors -mr-px flex h-2.5 min-w-0"
         role="img"
@@ -289,11 +298,10 @@ function ProbeRow({ line, hours }: { line: ProbeLine; hours: number }) {
         {line.slots.map((v, i) => (
           <span
             key={i}
-            className="h-full min-w-0 flex-1 pr-px"
+            // The right corners a pixel more: the padding takes that much off.
+            className={cn("h-full min-w-0 flex-1 rounded-l-[1px] rounded-r-[2px] bg-clip-content pr-px", shade(v, line.typical))}
             data-tip={`${hhmm(line.start + i * step)} · ${v === undefined ? "无数据" : ms(v)}`}
-          >
-            <span className={cn("block h-full w-full rounded-[1px]", shade(v, line.typical))} />
-          </span>
+          />
         ))}
       </span>
       <span className={cn("tnum text-right whitespace-nowrap", latencyTone(line.latest))} data-tip={summary}>
@@ -372,18 +380,19 @@ export const CardPing = memo(function CardPing({ id, onOpen }: { id: number; onO
           }
         } : undefined}
         className={cn(
-          "space-y-1.5 rounded-md pt-1",
-          clickable && "group/ping -mx-1.5 -mb-1 cursor-pointer px-1.5 pb-1 transition-colors outline-none hover:bg-secondary/50 focus-visible:ring-[3px] focus-visible:ring-focus",
+          PING_GRID,
+          "rounded-md pt-1",
+          clickable && "group/ping -mx-1.5 -mb-1 cursor-pointer px-1.5 pb-1 transition-colors outline-none hover:bg-secondary/50 focus-visible:ring-2 focus-visible:ring-focus",
         )}
       >
         {lines.length
           ? lines.map((l) => <ProbeRow key={l.id} line={l} hours={hours} />)
           : entry?.failed
           // At the height of the rows it stands for.
-          ? <p className="flex h-15 items-center text-xs text-muted-foreground">延迟暂时读取不到，稍后自动重试</p>
+          ? <p className="col-span-3 flex h-15 items-center text-xs text-muted-foreground">延迟暂时读取不到，稍后自动重试</p>
           : [0, 1, 2].map((i) => (
-              <div key={i} className="grid h-4 grid-cols-[4.25rem_minmax(0,1fr)_5rem] items-center gap-2" aria-hidden>
-                <span className="h-2.5 rounded bg-muted" />
+              <div key={i} className={`${PING_ROW} h-4`} aria-hidden>
+                <span className="h-2.5 w-6 rounded bg-muted" />
                 <span className="h-2.5 rounded bg-muted/60" />
                 <span className="h-2.5 rounded bg-muted" />
               </div>
@@ -394,8 +403,10 @@ export const CardPing = memo(function CardPing({ id, onOpen }: { id: number; onO
 })
 
 /**
- * A table row's latency cell: the chosen probes' latest round trips on one
- * line, their names beneath. Asks once the row nears the screen.
+ * A table row's latency cell: the first three chosen probes' latest round
+ * trips, each over what tells its name from the others'; the column's heading
+ * gives the unit, and the hint every probe in full. Asks once the row nears the
+ * screen.
  */
 export const PingCell = memo(function PingCell({ id, onOpen }: { id: number; onOpen?: OpenNode }) {
   const { show, probes, hours } = useContext(PingConfig)
@@ -413,6 +424,8 @@ export const PingCell = memo(function PingCell({ id, onOpen }: { id: number; onO
     () => (show ? probeLines(entry?.data, probes, hours, offset) : []),
     [show, entry, probes, hours, offset],
   )
+  const first = lines.slice(0, 3)
+  const names = shortNames(first.map((l) => l.name))
   const clickable = !!onOpen && lines.length > 0
   const cellTip = lines.length
     ? `${lines.map((l) => `${l.name} ${ms(l.latest)}${l.loss >= 1 ? ` · 丢包 ${l.loss.toFixed(1)} %` : ""}`).join("\n")}${clickable ? "\n点击查看延迟图表" : ""}`
@@ -438,22 +451,22 @@ export const PingCell = memo(function PingCell({ id, onOpen }: { id: number; onO
       } : undefined}
       className={cn(
         "tnum min-w-0 text-xs",
-        clickable && "group/ping -mx-1.5 cursor-pointer rounded-md px-1.5 py-1 transition-colors outline-none hover:bg-secondary focus-visible:ring-[3px] focus-visible:ring-focus",
+        clickable && "group/ping -mx-1.5 cursor-pointer rounded-md px-1.5 py-1 transition-colors outline-none hover:bg-card hover:ring-1 hover:ring-border dark:hover:bg-secondary focus-visible:ring-2 focus-visible:ring-focus",
       )}
     >
       {!show ? null : lines.length ? (
-        <>
-          <div className="truncate">
-            {lines.map((l, i) => (
-              <span key={l.id} className={latencyTone(l.latest)}>
-                {i > 0 && <span className="text-muted-foreground"> · </span>}
+        <div className={cn("flex", lines.length > 3 ? "gap-x-2" : "gap-x-3")}>
+          {first.map((l, i) => (
+            <span key={l.id} className="min-w-0 flex-1">
+              <span className={cn("block truncate", latencyTone(l.latest))}>
                 {l.latest === undefined ? "—" : l.latest === null ? "超时" : l.latest < 1 ? "<1" : Math.round(l.latest)}
               </span>
-            ))}
-            {lines.some((l) => typeof l.latest === "number") && <span className="text-muted-foreground"> ms</span>}
-          </div>
-          <div className="mt-0.5 truncate text-[11px] text-muted-foreground transition-colors group-hover/ping:text-foreground">{lines.map((l) => l.name).join(" · ")}</div>
-        </>
+              {/* On two lines where one will not hold what tells it apart: "北京 / 电信". */}
+              <span className="mt-0.5 line-clamp-2 font-sans text-[11px] [word-spacing:normal] text-balance wrap-anywhere text-muted-foreground transition-colors group-hover/ping:text-foreground">{names[i]}</span>
+            </span>
+          ))}
+          {lines.length > 3 && <span className="mt-4.5 shrink-0 text-[11px] text-muted-foreground">+{lines.length - 3}</span>}
+        </div>
       ) : (
         <span className="text-muted-foreground">{entry ? "—" : "…"}</span>
       )}
@@ -485,7 +498,7 @@ export function PingSummaryLines({ lines, onClick, onIntent }: { lines: ProbeLin
       onFocus={onIntent}
       onClick={onClick}
       data-tip="查看网络延迟图表"
-      className={cn(row, "touch:relative touch:-my-3 touch:py-3 cursor-pointer rounded-sm text-right outline-none hover:underline hover:decoration-border hover:underline-offset-4 focus-visible:ring-[3px] focus-visible:ring-focus")}
+      className={cn(row, "touch:relative touch:-my-3 touch:py-3 cursor-pointer rounded-sm text-right outline-none hover:underline hover:decoration-border hover:underline-offset-4 focus-visible:ring-2 focus-visible:ring-focus")}
     >
       {content}
     </button>

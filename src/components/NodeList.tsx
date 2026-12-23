@@ -6,7 +6,7 @@ import { Flag } from "@/components/Flag"
 import { SearchIcon, ServerIcon } from "@/components/icons"
 import { NodeCard } from "@/components/NodeCard"
 import { NodeTable } from "@/components/NodeTable"
-import { Toolbar, type View } from "@/components/Toolbar"
+import { RAISED, Toolbar, type View } from "@/components/Toolbar"
 import type { Node } from "@/lib/api"
 import { countryName } from "@/lib/countries"
 import type { Rates } from "@/lib/cost"
@@ -78,9 +78,6 @@ export function NodeList({ nodes, authed, groups, ungrouped, group, shown, count
   ]
   // A hub that has never filled in a price would otherwise show 免费 on every card.
   const priced = price && nodes.some((n) => n.price > 0)
-  // Whether the cards keep a line for the operator's remark: on all of them if
-  // any shown has one, so the rows line up, and on none otherwise.
-  const remarks = shown.some((n) => n.public_remark)
   const wide = useWide()
   const tools = toolbar && nodes.length > 1
   // Without the toolbar there is no button back to the cards.
@@ -132,7 +129,7 @@ export function NodeList({ nodes, authed, groups, ungrouped, group, shown, count
                 onClick={() => onFilters({ group: value, region: null })}
                 className={cn(
                   "tap inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset touch:h-9",
-                  group === value ? "bg-card font-medium shadow-xs" : "text-muted-foreground hover:text-foreground",
+                  group === value ? `${RAISED} font-medium` : "text-muted-foreground hover:text-foreground",
                 )}
               >
                 {label}
@@ -152,7 +149,7 @@ export function NodeList({ nodes, authed, groups, ungrouped, group, shown, count
             }}
             aria-label={`清除地区筛选：${countryName(filters.region)}`}
             data-tip="清除地区筛选"
-            className="tap inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-foreground/50 bg-secondary px-2.5 text-xs text-foreground transition-colors outline-none hover:border-foreground/70 focus-visible:ring-[3px] focus-visible:ring-focus touch:h-9 max-sm:px-3"
+            className="tap inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-foreground/50 bg-secondary px-2.5 text-xs text-foreground transition-colors outline-none hover:border-foreground/70 focus-visible:ring-2 focus-visible:ring-focus touch:h-9 max-sm:px-3"
           >
             <Flag code={filters.region} named className="h-2.5 w-3.5 rounded-[2px]" />
             {countryName(filters.region)}
@@ -175,7 +172,7 @@ export function NodeList({ nodes, authed, groups, ungrouped, group, shown, count
                     onFilters({ status: on ? null : key })
                   }}
                   className={cn(
-                    "tap inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-focus touch:h-9 max-sm:px-3",
+                    "tap inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus touch:h-9 max-sm:px-3",
                     on
                       ? "border-foreground/50 bg-secondary text-foreground"
                       : "text-muted-foreground hover:border-ring hover:text-foreground",
@@ -236,7 +233,7 @@ export function NodeList({ nodes, authed, groups, ungrouped, group, shown, count
       ) : (
         <div className="grid items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" onPointerEnter={onPrefetch} onFocus={onPrefetch}>
           {shown.map((n) => (
-            <NodeCard key={n.id} node={n} authed={authed} price={priced} remarks={remarks} rates={rates} primary={primary} onOpen={onOpen} />
+            <NodeCard key={n.id} node={n} authed={authed} price={priced} rates={rates} primary={primary} onOpen={onOpen} />
           ))}
         </div>
       )}

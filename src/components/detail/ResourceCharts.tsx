@@ -182,10 +182,10 @@ const UptimeStrip = memo(function UptimeStrip({ availability, hours, narrow }: {
   }
   return (
     <div className="lg:col-span-2">
-      <h3 className="mb-2 flex h-5 items-center justify-between gap-3 text-xs leading-4 font-medium text-muted-foreground">
+      <h3 className="mb-2 flex h-5 items-center justify-between gap-3 text-xs leading-4 font-medium">
         <span className="shrink-0">在线率</span>
         {shown ? (
-          <span className="tnum truncate text-foreground">
+          <span className="tnum truncate">
             {clock(shown.from)} – {clock(shown.to)} · {shown.up === null ? "无记录" : share(shown.up)}
           </span>
         ) : (
@@ -250,7 +250,7 @@ const CpuPanel = memo(function CpuPanel({ d }: { d: Draw }) {
     { kind: "line", key: "cpu", stroke: "var(--color-ink)", solo: d.solo.has("cpu") },
   ], [d.solo])
   return (
-    <Panel title={d.peak.cpu === null ? "CPU" : `CPU · 峰值 ${pct(d.peak.cpu.toFixed(1))}`} readout={readout} said={said}>
+    <Panel title="CPU" note={d.peak.cpu === null ? undefined : `峰值 ${pct(d.peak.cpu.toFixed(1))}`} readout={readout} said={said}>
       <Plot rows={d.rows} time={d.time} value={value} series={series} sync={syncOf(d.narrow)} focusable onActive={onActive} label="CPU 使用率，左右方向键查看各时段" />
     </Panel>
   )
@@ -274,7 +274,8 @@ const MemoryPanel = memo(function MemoryPanel({ d }: { d: Draw }) {
   ], [d.solo, d.has.swap, dash])
   return (
     <Panel
-      title={`内存 · ${bytes(d.memTotal)}${d.has.swap ? ` · Swap ${bytes(d.swapTotal)}` : ""}`}
+      title="内存"
+      note={`${bytes(d.memTotal)}${d.has.swap ? ` · Swap ${bytes(d.swapTotal)}` : ""}`}
       keys={d.has.swap ? [
         { label: "内存", color: "var(--color-chart-1)" },
         { label: "Swap", color: "var(--color-chart-3)", dash },
@@ -311,7 +312,7 @@ const NetworkPanel = memo(function NetworkPanel({ d }: { d: Draw }) {
     { kind: "line", key: "tx", stroke: "var(--color-tx)", solo: d.solo.has("tx") },
   ], [d.solo])
   return (
-    <Panel title={d.peak.net ? `网络 · 峰值 ↓ ${rate(d.peak.net.rx)} ↑ ${rate(d.peak.net.tx)}` : "网络"} keys={NET_KEYS} readout={readout}>
+    <Panel title="网络" note={d.peak.net ? `峰值 ↓ ${rate(d.peak.net.rx)} ↑ ${rate(d.peak.net.tx)}` : undefined} keys={NET_KEYS} readout={readout}>
       <Plot rows={d.rows} time={d.time} value={value} series={series} sync={syncOf(d.narrow)} onActive={onActive} label="网络速率" />
     </Panel>
   )
@@ -332,7 +333,7 @@ const DiskPanel = memo(function DiskPanel({ d }: { d: Draw }) {
     { kind: "area", key: "disk_used", stroke: "var(--color-chart-4)", fillOpacity: 0.15, solo: d.solo.has("disk_used") },
   ], [d.solo])
   return (
-    <Panel title={`硬盘 · ${bytes(d.diskTotal)}`} readout={readout}>
+    <Panel title="硬盘" note={bytes(d.diskTotal)} readout={readout}>
       <Plot rows={d.rows} time={d.time} value={value} series={series} sync={syncOf(d.narrow)} onActive={onActive} label="硬盘用量" />
     </Panel>
   )

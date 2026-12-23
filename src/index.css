@@ -41,7 +41,7 @@
    the globe; amber for what will need it soon. Everything else is ink.
    Amber is a step darker than the ochre it was, #9a6b1c, which gave only 4.25:1
    on the paper, and the offline grey a step darker than #9a958e, whose dot was
-   2.9:1 on a card; now 5.1:1 and 3.3:1. */
+   2.9:1 on a card; now 5.1:1 and 4.3:1, and 3.6:1 on the globe. */
 :root {
   color-scheme: light;
   --radius: 0.75rem;
@@ -64,7 +64,7 @@
   --destructive: #b84a32;
   --warn: #8a5f14;
   --online: #5f8a52;
-  --offline: #8f8a83;
+  --offline: #7d7871;
   /* Charts: ink for one series; sky for what comes in and terracotta for what
      goes out; then ochre, sage and heather for further latency probes, each also
      told apart by its dash. */
@@ -214,7 +214,7 @@
   --color-destructive: var(--destructive);
   --color-border: var(--border);
   --color-ring: var(--ring);
-  /* Keyboard focus: the ink at 60 %, at least 3.7:1 against every surface of
+  /* Keyboard focus: the ink at 60 %, at least 3.6:1 against every surface of
      all four palettes, where the ring at half strength was 1.6:1 (WCAG 1.4.11
      asks 3:1). Only focus takes it; hover borders keep the softer ring. */
   --color-focus: color-mix(in srgb, var(--foreground) 60%, transparent);
@@ -237,15 +237,30 @@
   * { @apply border-border outline-focus; }
   /* Reserve the scrollbar's width on every page: without it, leaving a route
      whose content exceeds the fold widens the page. */
-  html { scrollbar-gutter: stable; }
+  html {
+    scrollbar-gutter: stable;
+    /* In the palette's own colours: the system's was a white strip down the side
+       of the grey sky. The thumb at 55 %, 3.2:1 and up against the page. */
+    scrollbar-color: color-mix(in srgb, var(--foreground) 55%, var(--background)) var(--background);
+  }
   body {
+    /* A menu that scrolls shows its own colour behind the thumb, not the page's. */
+    scrollbar-color: color-mix(in srgb, var(--foreground) 55%, var(--background)) transparent;
     @apply bg-background text-foreground antialiased;
     font-feature-settings: "palt";
   }
   /* The browser sets a button's back to normal, which drew the figures in one
      (the node page's latencies) wider apart than those beside it. */
   button { word-spacing: inherit; }
-  ::selection { background: color-mix(in srgb, var(--foreground) 18%, transparent); }
+  /* On the body, from which Chrome hands it down: said of every element, it had
+     Chrome restyle the whole page as a view transition began, ahead of the
+     snapshot a change of palette or of page waits for, and made each restyling
+     a fifth longer. Firefox and Safari do not hand it down (`app-region` tells
+     them apart), nor does Chrome before 131, which keeps its own blue. */
+  body::selection { background: color-mix(in srgb, var(--foreground) 18%, transparent); }
+  @supports not (-webkit-app-region: none) {
+    ::selection { background: color-mix(in srgb, var(--foreground) 18%, transparent); }
+  }
 }
 
 /* Every figure is set in the pond's monospace: digits of one width keep live
@@ -310,6 +325,19 @@
   /* The top fades too: the realm darkens its sky overhead, and the header sits there. */
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 160px, #000 calc(100% - 90px), transparent);
   mask-image: linear-gradient(to bottom, transparent, #000 160px, #000 calc(100% - 90px), transparent);
+}
+/* Beside a scrollbar, whose strip is the page's plain colour, the right edge
+   fades as well: the darkened sky and the ground ended there on a line. */
+@media (pointer: fine) {
+  .realm,
+  .scene-still-realm {
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 160px, #000 calc(100% - 90px), transparent),
+      linear-gradient(to left, transparent, rgb(0 0 0 / 45%) 2rem, #000 6rem);
+    mask-image: linear-gradient(to bottom, transparent, #000 160px, #000 calc(100% - 90px), transparent),
+      linear-gradient(to left, transparent, rgb(0 0 0 / 45%) 2rem, #000 6rem);
+    -webkit-mask-composite: source-in;
+    mask-composite: intersect;
+  }
 }
 .realm[hidden] { display: none; }
 /* Over the light realm's grey sky, secondary text takes one step darker to stay legible. */
@@ -394,7 +422,7 @@
 @property --destructive { syntax: "<color>"; inherits: true; initial-value: #b84a32; }
 @property --warn { syntax: "<color>"; inherits: true; initial-value: #8a5f14; }
 @property --online { syntax: "<color>"; inherits: true; initial-value: #5f8a52; }
-@property --offline { syntax: "<color>"; inherits: true; initial-value: #8f8a83; }
+@property --offline { syntax: "<color>"; inherits: true; initial-value: #7d7871; }
 @property --ink { syntax: "<color>"; inherits: true; initial-value: #3b3936; }
 @property --rx { syntax: "<color>"; inherits: true; initial-value: #4f7ea6; }
 @property --tx { syntax: "<color>"; inherits: true; initial-value: #c8623f; }
@@ -416,6 +444,14 @@
    is named by a class: `:not(:has(> .realm))` asked every element on the page
    about its children on each frame of the blend. */
 :root.palette-fade *:not(.scene-band) {
+  transition: none !important;
+}
+/* Under a snapshot (`crossFade`) no colour may still be on its way: the new page
+   has to be whole as it is uncovered. By name, the transitions of colour and
+   the veil above, rather than `*`, which had every element on the page restyled
+   once more when the class came off. */
+:root.palette-swap .transition-colors,
+:root.palette-swap .isolate::after {
   transition: none !important;
 }
 

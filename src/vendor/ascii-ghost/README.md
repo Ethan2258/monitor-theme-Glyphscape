@@ -1,7 +1,7 @@
 # ascii-ghost
 
-`scene.js`、`wraith.js`、`util.js` 取自 [Ethan2258/ascii-ghost](https://github.com/Ethan2258/ascii-ghost)
-的提交 `5faad1ce52d0febdfd09c4dcc737f3cd799a4c08`，许可证见同目录的 `LICENSE`（MIT）。`scene.js` 有几处标了 `[patch]` 的改动，其余两个文件原样。
+`scene.js`、`wraith.js`、`glyphs.js`、`util.js` 取自 [Ethan2258/ascii-ghost](https://github.com/Ethan2258/ascii-ghost)
+的提交 `db0fe91be25905e20d830ee34479babd3966ffab`，许可证见同目录的 `LICENSE`（MIT）。`scene.js` 有几处标了 `[patch]` 的改动，其余三个文件原样（导入地址里的 `?v=` 是上游给浏览器缓存用的，打包后不留痕迹）。
 
 `scene.d.ts` 是本主题为它写的类型声明，不属于上游。用法在 `src/lib/realm.ts`：
 本主题传 `leftTree: false`（不画左边那棵小枯树，免得它长在左对齐的读数上）、`fps: 30`，
@@ -11,7 +11,9 @@
 
 `scene.js`：
 
-- 暴露 `resize()` 并在每次 `resize()` 后立刻 `drawScene(time)`、同步刷新 `inView`：路由切换或高度变化时不再先拉伸 80 ms、清空变白再重绘。
+- 暴露 `resize()`，并在其中同步刷新 `inView`；首次挂载也在 `resize()` 里当场画好，不像上游分几步加载：切换场景时要在同一帧截取画面。
+- 只认名字恰好是 Geist Mono 的字体：本主题自己的 Geist Mono Variable 场景并不用，后到的子集却会让留存的各层白画一遍。
+- 雾里浮现的低语整句留在画面内：390 px 宽的手机约 65 列，最长一句占 30 列，原来会伸出右边缘。
 - 仅高度变化时下一帧立即重排，仅宽度变化时保留 80 ms 防抖。
 - 缓存最近 2 个尺寸的静态地形/天空/暗角层（首页与详情页），往返切换无需反复重建。
 - 画布离开视口时停掉 `requestAnimationFrame` 循环，回到视口（IntersectionObserver 或 `resize()` 判定）再启动；原来离屏时仍按屏幕刷新率空转。

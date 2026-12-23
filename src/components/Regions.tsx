@@ -8,7 +8,7 @@ import { countryName } from "@/lib/countries"
 import { cn } from "@/lib/utils"
 
 /**
- * The globe, and the land it draws, in a file of their own: 21 kB the first
+ * The globe, and the land it draws, in a file of their own: 28 kB the first
  * paint does not wait on. Fetched as soon as this module runs, alongside the
  * page's own first render, so it is usually there before the summary is; until
  * then an empty square of the globe's own size holds its place. If it cannot be
@@ -72,7 +72,7 @@ export function Regions({ nodes, selected, onPick }: {
   const fold = !all && regions.length > SHOWN + 1
   const listed = fold ? regions.filter((r, i) => i < SHOWN || r.code === selected) : regions
   const chip =
-    "tap inline-flex h-9 items-center gap-1.5 rounded-full border sm:h-7 touch:h-9 bg-card px-2.5 text-xs shadow-xs transition-colors outline-none hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-focus"
+    "tap inline-flex h-9 items-center gap-1.5 rounded-full border sm:h-7 touch:h-9 bg-card px-2.5 text-xs shadow-xs transition-colors outline-none hover:border-ring focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-focus"
 
   return (
     <div data-pond-avoid="" data-sky-ignore="" className="flex min-w-0 flex-col items-center gap-3 sm:gap-4 lg:w-[28.5rem]">

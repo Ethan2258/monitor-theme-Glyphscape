@@ -15,7 +15,8 @@ const root = document.documentElement
  * a second rather than the display's 60 or 120. Their fish and ghosts drift
  * slowly enough that 30 reads as smooth, and at full rate the realm alone kept
  * the main thread busy nearly all the time, slowing the globe and the live
- * figures beside it on a phone. The globe keeps the full rate.
+ * figures beside it on a phone. The globe turns at the same rate by itself, and
+ * at the display's while it is dragged, flung or brought round to a country.
  */
 export const SCENE_FPS = 30
 

@@ -39,14 +39,18 @@ function shift([a, b]: Range, mode: Mode, dt: number, [w0, w1]: Range, min: numb
  * hands on the final range directly. A range that is the whole window is
  * handed on as null.
  *
+ * `lines` are drawn along the track, the whole window in small, so the stretch
+ * to pick is one the reader can see: paths in a box of 100 by 100.
+ *
  * `inset` is the space left and right of the plot within the chart, which the
  * track keeps clear of so its ends sit under the plot's.
  */
-export function RangeControl({ window, value, onChange, label, inset }: {
+export function RangeControl({ window, value, onChange, label, lines, inset }: {
   window: Range
   value: Range | null
   onChange: (range: Range | null, final: boolean) => void
   label: (ts: number) => string
+  lines: readonly { key: string; d: string; stroke: string }[]
   inset: { left: number; right: number }
 }) {
   const track = useRef<HTMLDivElement>(null)
@@ -156,11 +160,11 @@ export function RangeControl({ window, value, onChange, label, inset }: {
       // pointer 5 px further each side, 24 px in all, the least a target
       // should be; the two handles side by side were 14 px each. A finger's 44
       // reach outwards only, leaving the stretch between them to be dragged.
-      className={`keep-colors absolute inset-y-0 z-10 -ml-[7px] flex w-3.5 cursor-ew-resize touch-none items-center justify-center gap-[3px] rounded-[3px] bg-primary before:absolute before:-inset-x-[5px] before:-inset-y-0.5 before:content-[''] touch:before:-inset-y-3 ${mode === "from" ? "touch:before:-left-[25px]" : "touch:before:-right-[25px]"} ${RING}`}
+      className={`keep-colors absolute inset-y-0 z-10 -ml-[7px] flex w-3.5 cursor-ew-resize touch-none items-center justify-center gap-[3px] rounded-[5px] border border-foreground/50 bg-card shadow-xs transition-colors hover:border-foreground/80 before:absolute before:-inset-x-[5px] before:-inset-y-0.5 before:content-[''] touch:before:-inset-y-3 ${mode === "from" ? "touch:before:-left-[25px]" : "touch:before:-right-[25px]"} ${RING}`}
       style={{ left: at(ts) }}
     >
-      <span className="h-2 w-px bg-primary-foreground/80" />
-      <span className="h-2 w-px bg-primary-foreground/80" />
+      <span className="h-2.5 w-px bg-foreground/60" />
+      <span className="h-2.5 w-px bg-foreground/60" />
     </div>
   )
 
@@ -168,19 +172,29 @@ export function RangeControl({ window, value, onChange, label, inset }: {
     <div
       ref={track}
       data-range-control
-      className="relative h-5 shrink-0 touch-none select-none"
+      className="relative h-7 shrink-0 touch-none select-none"
       style={{ marginLeft: inset.left, marginRight: inset.right }}
     >
       {/* The track: clear, edged in the grid's hairline. */}
-      <div className="absolute inset-0 rounded-[3px] border border-border" />
+      <div className="absolute inset-0 rounded-[5px] border border-border" />
       {/* The stretch in view, in the theme's accent; dragged, it pans. */}
       <div
         aria-hidden
         onPointerDown={grab("move")}
         {...pointer}
-        className={`absolute inset-y-0 bg-accent ${draft ? "cursor-grabbing" : "cursor-grab"}`}
+        className={`absolute inset-y-0 bg-accent/70 ${draft ? "cursor-grabbing" : "cursor-grab"}`}
         style={{ left: at(range[0]), right: `calc(100% - ${at(range[1])})` }}
       />
+      <svg
+        aria-hidden
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        className="pointer-events-none absolute inset-x-0 inset-y-1 h-5 w-full overflow-visible"
+      >
+        {lines.map((l) => (
+          <path key={l.key} d={l.d} fill="none" stroke={l.stroke} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+        ))}
+      </svg>
       {handle("from", range[0], "缩放起点")}
       {handle("to", range[1], "缩放终点")}
     </div>
