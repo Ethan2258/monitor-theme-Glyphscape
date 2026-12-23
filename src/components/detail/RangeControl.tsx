@@ -192,7 +192,7 @@ export function RangeControl({ window, value, onChange, label, lines, inset }: {
         className="pointer-events-none absolute inset-x-0 inset-y-1 h-5 w-full overflow-visible"
       >
         {lines.map((l) => (
-          <path key={l.key} d={l.d} fill="none" stroke={l.stroke} strokeWidth={1} strokeOpacity={0.7} vectorEffect="non-scaling-stroke" />
+          <path key={l.key} d={l.d} fill="none" stroke={l.stroke} strokeWidth={1} vectorEffect="non-scaling-stroke" />
         ))}
       </svg>
       {handle("from", range[0], "缩放起点")}

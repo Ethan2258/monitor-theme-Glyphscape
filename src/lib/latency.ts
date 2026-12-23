@@ -63,20 +63,25 @@ export function pickProbes(probes: Record<string, string>, wanted: string): [num
 }
 
 /** The separators a probe's name is cut at. */
-const BREAK = /[\s\-_·/|:：]/
+const BREAK = /[\s\-_·/|:：()（）]/
+/** What each carrier is called in as little room as a CT or a CMCC takes. */
+const BRIEF = ["电信", "联通", "移动"]
 
 /**
  * The names as short as they stay telling: under the table's figures there is
  * room for a couple of characters, and "北京电信", "北京联通" and "北京移动" cut to
- * width were "北京…" three times. Carriers that all differ go by the carrier;
+ * width were "北京…" three times. Carriers that all differ go by the carrier,
+ * the long English names by the Chinese;
  * other names lose what they share at the front or the back, up to a separator,
  * or a place name in Han characters, which stand with none, off the front.
  */
 export function shortNames(names: string[]): string[] {
   if (names.length < 2) return names
-  const carriers = names.map((name) => CARRIERS.map((re) => re.exec(name)?.[0]).filter(Boolean))
-  const kinds = new Set(names.map((name) => CARRIERS.findIndex((re) => re.test(name))))
-  if (carriers.every((found) => found.length === 1) && kinds.size === names.length) return carriers.map(([found]) => found!)
+  const carriers = names.map((name) => CARRIERS.flatMap((re, i) => {
+    const word = re.exec(name)?.[0]
+    return word ? [{ i, word: /^[a-z]{5,}$/i.test(word) ? BRIEF[i] : word }] : []
+  }))
+  if (carriers.every((found) => found.length === 1) && new Set(carriers.map(([c]) => c.i)).size === names.length) return carriers.map(([c]) => c.word)
   const [first] = names
   let head = 0
   let tail = 0
@@ -88,7 +93,7 @@ export function shortNames(names: string[]): string[] {
     while (same >= 2 && names.some((n) => n.length - same < 2)) same--
     if (same >= 2) head = same
   }
-  const cut = names.map((n) => n.slice(head, Math.max(head, n.length - tail)).trim())
+  const cut = names.map((n) => n.slice(head, n.length - tail).trim())
   return cut.every(Boolean) ? cut : names
 }
 

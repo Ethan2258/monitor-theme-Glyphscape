@@ -35,6 +35,13 @@ const a = at(overviewLines(six(0), ["m1"], window, 100)[0], 0)
 const b = at(overviewLines(later, ["m1"], [from + 60, from + 361 * 60], 100)[0], 1)
 ok([...b].filter((x) => a.has(x)).length > b.size * 0.9, "刷新后取的还是那些点")
 
+// Samples outside the window are left out, of the scale as well: the hub's first bucket may start before it.
+const wide = [{ ts: from - 60, m1: 900 }, { ts: from, m1: 10 }, { ts: from + 180 * 60, m1: 90 }, { ts: from + 360 * 60, m1: 50 }, { ts: from + 400 * 60, m1: -900 }]
+ok(overviewLines(wide, ["m1"], window, 300)[0] === "M0.00,100.0L50.00,0.0L100.00,50.0", "窗口外的样本不画，高值在上")
+// A timeout is a gap in the samples, not a zero.
+const lost = [{ ts: from, m1: 40 }, { ts: from + 60, m1: null }, { ts: from + 120, m1: 60 }]
+ok(overviewLines(lost, ["m1"], [from, from + 120], 300)[0] === "M0.00,100.0L100.00,0.0", "超时不当成 0")
+
 ok(overviewLines([], ["m1"], window, 300)[0] === "", "没有数据时是空线")
 ok(!/NaN|Infinity/.test(overviewLines([{ ts: from, m1: 40 }], ["m1", "m2"], window, 300).join()), "只有一个点也不出错")
 

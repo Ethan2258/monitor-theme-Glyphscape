@@ -232,7 +232,7 @@ const Price = memo(function Price({ price, currency, billing_cycle, days, rates,
 export function About({ remark, kind }: { remark: string | undefined; kind: string }) {
   if (!remark) return <span className="block truncate">{kind}</span>
   return (
-    <span className="flex h-[1lh] min-w-0 flex-wrap overflow-hidden" data-tip={`${remark}\n${kind}`}>
+    <span className="flex h-[1lh] min-w-0 flex-wrap overflow-clip" data-tip={`${remark}\n${kind}`}>
       <span className="max-w-full truncate">{remark}</span>
       <span className="whitespace-pre"> · {kind}</span>
     </span>

@@ -189,7 +189,7 @@ function Stat({ label, children, foot, wide = false }: { label: string; children
   return (
     // Two to a row on a phone; above it all in one row, a hairline between each.
     // `wide` takes a share and a half, for a figure that is two figures.
-    <div className={cn("min-w-0 sm:min-w-[8.5rem] sm:border-l sm:pl-5 sm:first:border-l-0 sm:first:pl-0", wide ? "sm:flex-[1.5]" : "sm:flex-1")}>
+    <div className={cn("min-w-0 sm:min-w-[8rem] sm:border-l sm:pl-5 sm:first:border-l-0 sm:first:pl-0", wide ? "sm:flex-[1.5]" : "sm:flex-1")}>
       <dt className="text-xs text-muted-foreground">{label}</dt>
       {/* The figures' own font sits a pixel off the text's and made its line that
           much taller: held to the line's height, so the lines beneath line up. */}

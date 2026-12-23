@@ -54,7 +54,7 @@ export function Toolbar({ query, sort, view, ping = true, onQuery, onSort, onVie
   const sorts = SORTS.filter(([key]) => ping || key !== "ping").map(([value, label]) => ({ value, label }))
   const current = sorts.find((s) => s.value === sort)?.label ?? sorts[0].label
   return (
-    <div className="flex w-full items-center gap-2 sm:w-auto sm:flex-[1_1_18rem] xl:ml-auto xl:flex-none">
+    <div className="flex w-full items-center gap-2 sm:w-auto sm:flex-[1_1_18rem] lg:flex-[1_1_14.5rem] xl:ml-auto xl:flex-none">
       <div className="group/search relative min-w-0 flex-1 xl:w-44 xl:flex-none">
         <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
         <input

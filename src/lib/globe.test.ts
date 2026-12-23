@@ -154,7 +154,8 @@ for (const [what, lat, lon] of [["the Pacific at 16.5°S", -16.5, -130], ["the A
 for (const [what, lat, lon] of [["Brazil at 16.5°S", -16.5, -50], ["Chukotka", 66.5, 179.5], ["Chukotka past 180°", 66.5, -175.5], ["Siberia at 66.5°N", 66.5, 100], ["the South Pole", -89.5, 0.5]] as const) {
   ok(isLand(lat, lon), `${what} is land`)
 }
-ok(isLand(60.5, 540.5 - 360) === isLand(60.5, -179.5), "isLand wraps past 180°")
+ok(isLand(71.5, 180.5) && isLand(71.5, -179.5), "isLand wraps past 180° (Wrangel Island)")
+ok(isLand(66.5, 100 - 360) && !isLand(40, -40 + 360), "isLand wraps a whole turn either way")
 
 // The dots drawn are the land's, in the frame the globe projects from: x east, y north, z at longitude 0.
 const drawn = landDots()
@@ -169,6 +170,9 @@ const closest = (lat: number, lon: number) => {
 for (const [what, lat, lon] of [["Xi'an", 34, 109], ["Kansas", 38, -98], ["the Sahara", 23, 10], ["the Amazon", -5, -62], ["Alice Springs", -24, 134]] as const) {
   ok(closest(lat, lon) < 2.5, `a dot at ${what} (${closest(lat, lon).toFixed(1)}°)`)
 }
+let top = 0
+for (let i = 1; i < drawn.length; i += 3) top = Math.max(top, Math.abs(drawn[i]))
+ok(top <= Math.sin((82.001 * Math.PI) / 180), "no dot crowds the poles")
 for (const [what, lat, lon] of [["the South Pacific", -40, -120], ["the North Atlantic", 40, -40], ["the Indian Ocean", -30, 80]] as const) {
   ok(closest(lat, lon) > 10, `no dot in ${what} (${closest(lat, lon).toFixed(1)}°)`)
 }

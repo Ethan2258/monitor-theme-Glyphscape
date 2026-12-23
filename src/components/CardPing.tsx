@@ -451,20 +451,21 @@ export const PingCell = memo(function PingCell({ id, onOpen }: { id: number; onO
       } : undefined}
       className={cn(
         "tnum min-w-0 text-xs",
-        clickable && "group/ping -mx-1.5 cursor-pointer rounded-md px-1.5 py-1 transition-colors outline-none hover:bg-secondary focus-visible:ring-2 focus-visible:ring-focus",
+        clickable && "group/ping -mx-1.5 cursor-pointer rounded-md px-1.5 py-1 transition-colors outline-none hover:bg-card hover:ring-1 hover:ring-border focus-visible:ring-2 focus-visible:ring-focus",
       )}
     >
       {!show ? null : lines.length ? (
-        <div className={cn("flex items-end", lines.length > 3 ? "gap-x-2" : "gap-x-3")}>
+        <div className={cn("flex", lines.length > 3 ? "gap-x-2" : "gap-x-3")}>
           {first.map((l, i) => (
             <span key={l.id} className="min-w-0 flex-1">
               <span className={cn("block truncate", latencyTone(l.latest))}>
                 {l.latest === undefined ? "—" : l.latest === null ? "超时" : l.latest < 1 ? "<1" : Math.round(l.latest)}
               </span>
-              <span className="mt-0.5 block truncate text-[11px] text-muted-foreground transition-colors group-hover/ping:text-foreground">{names[i]}</span>
+              {/* On two lines where one will not hold what tells it apart: "北京 / 电信". */}
+              <span className="mt-0.5 line-clamp-2 font-sans text-[11px] text-balance wrap-anywhere text-muted-foreground transition-colors group-hover/ping:text-foreground">{names[i]}</span>
             </span>
           ))}
-          {lines.length > 3 && <span className="shrink-0 text-[11px] text-muted-foreground">+{lines.length - 3}</span>}
+          {lines.length > 3 && <span className="mt-4.5 shrink-0 text-[11px] text-muted-foreground">+{lines.length - 3}</span>}
         </div>
       ) : (
         <span className="text-muted-foreground">{entry ? "—" : "…"}</span>

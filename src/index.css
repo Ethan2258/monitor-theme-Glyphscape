@@ -64,7 +64,7 @@
   --destructive: #b84a32;
   --warn: #8a5f14;
   --online: #5f8a52;
-  --offline: #8f8a83;
+  --offline: #7d7871;
   /* Charts: ink for one series; sky for what comes in and terracotta for what
      goes out; then ochre, sage and heather for further latency probes, each also
      told apart by its dash. */
@@ -422,7 +422,7 @@
 @property --destructive { syntax: "<color>"; inherits: true; initial-value: #b84a32; }
 @property --warn { syntax: "<color>"; inherits: true; initial-value: #8a5f14; }
 @property --online { syntax: "<color>"; inherits: true; initial-value: #5f8a52; }
-@property --offline { syntax: "<color>"; inherits: true; initial-value: #8f8a83; }
+@property --offline { syntax: "<color>"; inherits: true; initial-value: #7d7871; }
 @property --ink { syntax: "<color>"; inherits: true; initial-value: #3b3936; }
 @property --rx { syntax: "<color>"; inherits: true; initial-value: #4f7ea6; }
 @property --tx { syntax: "<color>"; inherits: true; initial-value: #c8623f; }
