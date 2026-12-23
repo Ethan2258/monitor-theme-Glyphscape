@@ -72,7 +72,7 @@ export function Regions({ nodes, selected, onPick }: {
   const fold = !all && regions.length > SHOWN + 1
   const listed = fold ? regions.filter((r, i) => i < SHOWN || r.code === selected) : regions
   const chip =
-    "tap inline-flex h-9 items-center gap-1.5 rounded-full border sm:h-7 touch:h-9 bg-card px-2.5 text-xs shadow-xs transition-colors outline-none hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-focus"
+    "tap inline-flex h-9 items-center gap-1.5 rounded-full border sm:h-7 touch:h-9 bg-card px-2.5 text-xs shadow-xs transition-colors outline-none hover:border-ring focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-focus"
 
   return (
     <div data-pond-avoid="" data-sky-ignore="" className="flex min-w-0 flex-col items-center gap-3 sm:gap-4 lg:w-[28.5rem]">

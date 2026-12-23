@@ -12,7 +12,10 @@ const MAC = /mac|iphone|ipad/i.test(navigator.platform)
 
 // One look for both controls, at the height of the group tabs beside them.
 const FIELD =
-  "h-10 rounded-lg border bg-card text-base sm:h-[34px] touch:h-11 outline-none transition-colors hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-focus md:text-xs"
+  "h-10 rounded-lg border bg-card text-base sm:h-[34px] touch:h-11 outline-none transition-colors hover:border-ring focus-visible:border-focus focus-visible:ring-1 focus-visible:ring-focus md:text-xs"
+
+/** The chosen segment of a segmented control: a step up from its trough, which in the dark is lighter, not darker. */
+export const RAISED = "bg-card shadow-xs dark:bg-[color-mix(in_srgb,var(--foreground)_13%,var(--card))]"
 
 /**
  * Search and order, at the end of the row the group tabs are on. Deliberately
@@ -33,10 +36,9 @@ export function Toolbar({ query, sort, view, ping = true, onQuery, onSort, onVie
   onSort: (sort: SortKey) => void
   onView: (view: View) => void
 }) {
-  // Pushed to the row's end only from xl, where it fits on the row beside the
-  // tabs and chips. Narrower, it wraps onto a line of its own, and pushed right
-  // there it would hang off the end of an empty line; from the left, it reads
-  // as the list's second row of controls.
+  // At the row's end from xl, where there is room to spare. Narrower, it takes
+  // what the tabs and chips leave of a row, or a row of its own, the search
+  // field growing to fill it, so its end lines up with the cards' below.
   const inputRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -52,8 +54,8 @@ export function Toolbar({ query, sort, view, ping = true, onQuery, onSort, onVie
   const sorts = SORTS.filter(([key]) => ping || key !== "ping").map(([value, label]) => ({ value, label }))
   const current = sorts.find((s) => s.value === sort)?.label ?? sorts[0].label
   return (
-    <div className="flex w-full items-center gap-2 sm:w-auto xl:ml-auto">
-      <div className="group/search relative min-w-0 flex-1 sm:flex-initial">
+    <div className="flex w-full items-center gap-2 sm:w-auto sm:flex-[1_1_14rem] xl:ml-auto xl:flex-none">
+      <div className="group/search relative min-w-0 flex-1 xl:w-44 xl:flex-none">
         <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
         <input
           ref={inputRef}
@@ -72,7 +74,7 @@ export function Toolbar({ query, sort, view, ping = true, onQuery, onSort, onVie
             else inputRef.current?.blur()
           }}
           placeholder="搜索"
-          className={`${FIELD} w-full pr-7 pl-8 placeholder:text-muted-foreground sm:w-44`}
+          className={`${FIELD} w-full pr-7 pl-8 placeholder:text-muted-foreground`}
         />
         {query ? (
           <button
@@ -117,8 +119,8 @@ export function Toolbar({ query, sort, view, ping = true, onQuery, onSort, onVie
             aria-label={label}
             aria-pressed={view === value}
             onClick={() => onView(value)}
-            className={`tap inline-flex size-[30px] touch:size-10 items-center justify-center rounded-md transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-focus ${
-              view === value ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
+            className={`tap inline-flex size-[30px] touch:size-10 items-center justify-center rounded-md transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+              view === value ? `${RAISED} text-foreground` : "text-muted-foreground hover:text-foreground"
             }`}
           >
             <Icon className="size-4" />

@@ -22,7 +22,7 @@ const COLUMNS_NO_PING = "grid grid-cols-[minmax(12rem,2.4fr)_minmax(5.5rem,1fr)_
 
 /** A percentage over a thin bar: red past 90 %, amber past `warn`, eased on the compositor like Meter.tsx. */
 const Bar = memo(function Bar({ pct, foot, warn }: { pct: number | null; foot?: string; warn?: number }) {
-  if (pct === null) return <span className="text-muted-foreground">—</span>
+  if (pct === null) return <span className="tnum text-xs text-muted-foreground">—</span>
   const filled = Math.min(100, Math.max(0, pct))
   const hot = pct >= 90
   const warned = !hot && warn !== undefined && pct >= warn
@@ -47,12 +47,15 @@ const Bar = memo(function Bar({ pct, foot, warn }: { pct: number | null; foot?: 
 
 function SortHeader({
   label,
+  unit,
   sortKey,
   activeSort,
   asc = false,
   onSort,
 }: {
   label: string
+  /** The unit of the column's bare figures. */
+  unit?: string
   sortKey: SortKey
   activeSort?: SortKey
   asc?: boolean
@@ -67,11 +70,11 @@ function SortHeader({
         onClick={() => onSort(active ? "default" : sortKey)}
         data-tip={active ? "点击恢复默认排序" : `按${label}排序`}
         className={cn(
-          "-mx-1.5 -my-1 inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-left transition-colors outline-none hover:bg-secondary/70 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-focus",
+          "-mx-1.5 -my-1 inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-left transition-colors outline-none hover:bg-secondary/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus",
           active && "font-medium text-foreground",
         )}
       >
-        <span className="truncate">{label}</span>
+        <span className="truncate">{label}{unit && ` ${unit}`}</span>
         {active && (
           <span aria-hidden className="tnum shrink-0 text-[10px] leading-none text-muted-foreground">
             {asc ? "↑" : "↓"}
@@ -112,7 +115,7 @@ export function NodeTable({ nodes, price, ping = true, rates, primary, onOpen, s
           <SortHeader label="内存" sortKey="mem" activeSort={sort} onSort={onSort} />
           <SortHeader label="硬盘" sortKey="disk" activeSort={sort} onSort={onSort} />
           <SortHeader label="网速" sortKey="speed" activeSort={sort} onSort={onSort} />
-          {ping && <SortHeader label="延迟" sortKey="ping" activeSort={sort} asc onSort={onSort} />}
+          {ping && <SortHeader label="延迟" unit="ms" sortKey="ping" activeSort={sort} asc onSort={onSort} />}
           <SortHeader label="本期流量" sortKey="traffic" activeSort={sort} onSort={onSort} />
           {price
             ? <SortHeader label="价格 · 剩余" sortKey="price" activeSort={sort} onSort={onSort} />
@@ -169,7 +172,7 @@ const Row = memo(function Row({ n, price, ping, rates, primary, onOpen }: {
       // was too faint to follow from row to row.
       className={cn(
         columns,
-        "cursor-pointer border-b px-5 py-3 transition-colors last:border-b-0 hover:bg-secondary/50 has-[a:focus-visible]:bg-secondary/50 has-[a:focus-visible]:ring-[3px] has-[a:focus-visible]:ring-focus has-[a:focus-visible]:ring-inset",
+        "cursor-pointer border-b px-5 py-3 transition-colors last:border-b-0 hover:bg-secondary/50 has-[a:focus-visible]:bg-secondary/50 has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-focus has-[a:focus-visible]:ring-inset",
         "[content-visibility:auto] [contain-intrinsic-block-size:auto_70px]",
         !n.online && "text-muted-foreground",
       )}

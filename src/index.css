@@ -237,7 +237,11 @@
   * { @apply border-border outline-focus; }
   /* Reserve the scrollbar's width on every page: without it, leaving a route
      whose content exceeds the fold widens the page. */
-  html { scrollbar-gutter: stable; }
+  html {
+    scrollbar-gutter: stable;
+    /* In the palette's own colours: the system's was a white strip down the side of the grey sky. */
+    scrollbar-color: color-mix(in srgb, var(--foreground) 38%, var(--background)) var(--background);
+  }
   body {
     @apply bg-background text-foreground antialiased;
     font-feature-settings: "palt";
@@ -310,6 +314,19 @@
   /* The top fades too: the realm darkens its sky overhead, and the header sits there. */
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 160px, #000 calc(100% - 90px), transparent);
   mask-image: linear-gradient(to bottom, transparent, #000 160px, #000 calc(100% - 90px), transparent);
+}
+/* Beside a scrollbar, whose strip is the page's plain colour, the right edge
+   fades as well: the darkened sky and the ground ended there on a line. */
+@media (pointer: fine) {
+  .realm,
+  .scene-still-realm {
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 160px, #000 calc(100% - 90px), transparent),
+      linear-gradient(to left, transparent, rgb(0 0 0 / 45%) 2rem, #000 6rem);
+    mask-image: linear-gradient(to bottom, transparent, #000 160px, #000 calc(100% - 90px), transparent),
+      linear-gradient(to left, transparent, rgb(0 0 0 / 45%) 2rem, #000 6rem);
+    -webkit-mask-composite: source-in;
+    mask-composite: intersect;
+  }
 }
 .realm[hidden] { display: none; }
 /* Over the light realm's grey sky, secondary text takes one step darker to stay legible. */

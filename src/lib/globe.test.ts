@@ -1,3 +1,4 @@
+import { LAND_BITS, LAND_H, LAND_W } from "./land.ts"
 import { cruiseLat, cruiseSpeed, lattice, nearestRegion, regionsOf, shortestArc, springStep, wrapLon } from "./globe.ts"
 
 let failed = 0
@@ -149,6 +150,22 @@ for (let i = 0; i < total; i++) {
 ok(least > GAP * 0.7, `lattice dots never crowd (${least.toFixed(2)})`)
 ok(most < GAP * 1.15, `lattice leaves no holes (${most.toFixed(2)})`)
 ok(heights.size > total * 0.98, "lattice has no rows of latitude")
+
+// The land bitmap. Rings that run over the antimeridian were once filled across
+// the whole map: Fiji's drew a line of land round the world, Chukotka's swapped
+// land for sea along its rows, and the South Pole was open water.
+const cells = Uint8Array.from(atob(LAND_BITS), (c) => c.charCodeAt(0))
+const landAt = (lat: number, lon: number) => {
+  const k = Math.floor(90 - lat) * LAND_W + Math.floor(lon + 180)
+  return ((cells[k >> 3] >> (7 - (k & 7))) & 1) === 1
+}
+eq(cells.length, (LAND_W * LAND_H) / 8, "land bitmap is whole")
+for (const [what, lat, lon] of [["the Pacific at 16.5°S", -16.5, -130], ["the Atlantic at 16.5°S", -16.5, -20], ["the Bering Sea", 60.5, -179.5], ["the Norwegian Sea", 66.5, 0.5], ["the North Pole", 89.5, 0.5]] as const) {
+  ok(!landAt(lat, lon), `${what} is sea`)
+}
+for (const [what, lat, lon] of [["Brazil at 16.5°S", -16.5, -50], ["Chukotka", 66.5, 179.5], ["Chukotka past 180°", 66.5, -175.5], ["Siberia at 66.5°N", 66.5, 100], ["the South Pole", -89.5, 0.5]] as const) {
+  ok(landAt(lat, lon), `${what} is land`)
+}
 
 if (failed) {
   console.error(`\n${failed} 项不通过`)

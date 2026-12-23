@@ -119,7 +119,7 @@ function parts(...items: (string | undefined | null)[]): React.ReactNode {
 function Facts({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="min-w-0">
-      <h2 className="mb-1 text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">{title}</h2>
+      <h2 className="mb-1.5 text-[13px] font-medium">{title}</h2>
       <dl>{children}</dl>
     </section>
   )
@@ -967,9 +967,9 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
           a single topic would be just a box. Two across from md, one on a
           phone -- a kernel version or a CPU model needs about 270px to stay
           whole. The cost sits under the traffic rather than in a third column:
-          two rows of its own beside the machine's seven left that column mostly
+          two rows of its own beside the machine's eight left that column mostly
           empty, and the two short lists stacked come out about as tall as the
-          machine's. */}
+          machine's, one fact a row. */}
       <div className="grid gap-x-10 gap-y-6 md:grid-cols-2">
       <Facts title="机器">
         <Fact label="系统" value={parts(osName(node.os), node.kernel)} />
@@ -978,21 +978,14 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
           value={node.cpu_name ? `${cpuName(node.cpu_name)} × ${node.cpu_cores}` : node.cpu_cores > 0 ? `${node.cpu_cores} 核` : null}
         />
         {/* A machine never connected has told nothing of itself: said once, not as "0 核" and "0 B". */}
-        <Fact label="内存 / 硬盘" value={deployed(node) ? `${bytes(node.mem_total)} / ${bytes(node.disk_total)}` : null} />
         <Fact label="配置" value={deployed(node) ? null : "首次上报后显示"} />
-        <Fact
-          label="架构"
-          value={parts(node.arch, node.virt !== "none" ? node.virt : "", m ? `${m.procs} 进程` : "")}
-        />
+        <Fact label="架构" value={parts(node.arch, node.virt !== "none" ? node.virt : "")} />
         <Fact label="负载" value={m ? m.load.map((n) => n.toFixed(2)).join(" · ") : null} />
-        <Fact
-          label="Swap / 连接"
-          value={
-            m
-              ? parts(node.swap_total > 0 ? pair(m.swap_used, node.swap_total) : "", `TCP ${m.tcp}`, `UDP ${m.udp}`)
-              : null
-          }
-        />
+        {/* In use and in all, as on the card; what it has, once it has gone. */}
+        <Fact label="内存" value={deployed(node) ? (m ? pair(m.mem_used, m.mem_total) : bytes(node.mem_total)) : null} />
+        <Fact label="Swap" value={node.swap_total > 0 ? (m ? pair(m.swap_used, node.swap_total) : bytes(node.swap_total)) : null} />
+        <Fact label="硬盘" value={deployed(node) ? (m ? pair(m.disk_used, m.disk_total) : bytes(node.disk_total)) : null} />
+        <Fact label="连接 / 进程" value={m ? parts(`TCP ${m.tcp}`, `UDP ${m.udp}`, `${m.procs} 进程`) : null} />
         <Fact label="主机名 / 地址" value={parts(node.hostname, node.ip)} />
       </Facts>
       <div className="min-w-0 space-y-6">
@@ -1036,15 +1029,15 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
             </span>
           ))}
         />
-        {/* Said when the term runs out today or has run out, rather than the
-            line going without a word: what is left of such a plan is nothing. */}
+        {/* A term that runs out today or has run out leaves nothing, and says
+            so in figures: the line above already says when. */}
         <Fact
           label="剩余价值"
           value={
             worth !== null ? (
               `${both(worth)} · 剩 ${days} 天`
             ) : price && days !== null && days <= 0 && node.price > 0 ? (
-              <span className={expiryTone(days)}>{days === 0 ? "今天到期" : `已过期 ${-days} 天`}</span>
+              <span className="text-muted-foreground">{both(0)}</span>
             ) : null
           }
         />

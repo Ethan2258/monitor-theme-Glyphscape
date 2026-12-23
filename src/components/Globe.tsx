@@ -4,6 +4,8 @@ import { countryName } from "@/lib/countries"
 import { placeOf } from "@/lib/places"
 import {
   cruiseLat,
+  cruiseSpeed,
+  lattice,
   type Region,
   regionsOf,
   shortestArc,
@@ -36,22 +38,16 @@ function isLand(lat: number, lon: number): number {
 /** Degrees between neighbouring dots of land. */
 const SPACING = 2.3
 
-// The land as dots on the sphere, unit vectors in the Earth's own frame. Rows of
-// latitude, each holding as many dots as its circumference has room for and
-// every other row shifted by half a step, so the dots lie evenly over the whole
-// globe in a loose hexagonal weave rather than crowding at the poles.
+// The land as dots on the sphere, unit vectors in the Earth's own frame: the
+// dots of an even lattice (lib/globe.ts) that fall on land, short of the poles.
 let dots: Float32Array | null = null
 function landDots(): Float32Array {
   if (dots) return dots
   const out: number[] = []
-  let row = 0
-  for (let lat = -82; lat <= 82; lat += SPACING, row++) {
-    const count = Math.max(1, Math.round((360 * Math.cos(lat * RAD)) / SPACING))
-    for (let i = 0; i < count; i++) {
-      const lon = -180 + ((i + (row % 2) * 0.5) * 360) / count
-      if (!isLand(lat, lon)) continue
-      out.push(Math.cos(lat * RAD) * Math.sin(lon * RAD), Math.sin(lat * RAD), Math.cos(lat * RAD) * Math.cos(lon * RAD))
-    }
+  const all = lattice(SPACING)
+  for (let i = 0; i < all.length; i += 3) {
+    const lat = Math.asin(all[i + 1]) * DEG
+    if (Math.abs(lat) <= 82 && isLand(lat, Math.atan2(all[i], all[i + 2]) * DEG)) out.push(all[i], all[i + 1], all[i + 2])
   }
   return (dots = new Float32Array(out))
 }
@@ -65,9 +61,7 @@ const LIGHT = (() => {
 
 /** Room around the sphere for a marker's ring to spread into. */
 const PAD = 14
-/** Steady eastward rotation speed when idling (degrees per second). */
-const CRUISE_SPEED = 14
-/** How long after a drag the globe waits before resuming its cruise (ms). */
+/** How long the globe holds still after a drag, and on first sight, facing the nodes, before it cruises (ms). */
 const REST = 1500
 /** Critically damped spring frequency (rad/s) for turning to a picked country. */
 const AIM_OMEGA = 7.5
@@ -186,7 +180,7 @@ export function Globe({ countries, selected, onPick }: {
     let lastTip: { code: string | null; x: number; y: number } = { code: null, x: 0, y: 0 }
     let pointerInside = false
     let cursor: { x: number; y: number } | null = null
-    let restUntil = 0
+    let restUntil = savedView ? 0 : performance.now() + REST
     let colors = readColors(canvas)
     let hits: { code: string; x: number; y: number; reach: number }[] = []
     let raf = 0
@@ -205,7 +199,7 @@ export function Globe({ countries, selected, onPick }: {
     const maxDots = points.length / 3
     const bucketBuf = Array.from({ length: BUCKETS }, () => new Float32Array(maxDots * 3))
     const bucketLen = new Int32Array(BUCKETS)
-    let cachedGrad: { key: string; halo: CanvasGradient; shade: CanvasGradient } | null = null
+    let cachedGrad: { key: string; halo: CanvasGradient; shade: CanvasGradient; glow: CanvasGradient } | null = null
 
     const resize = () => {
       canvasOrigin = null
@@ -257,8 +251,9 @@ export function Globe({ countries, selected, onPick }: {
       ctx.clearRect(0, 0, size, size)
       pulsing = false
 
-      // A faint halo round the sphere, then the sphere: paper, a little lighter
-      // where the light falls and a little darker towards the rim.
+      // A faint halo round the sphere, then the sphere: paper, lighter where the
+      // light falls and darker away from it, so it stands as a ball rather than
+      // lies as a disc.
       const gradKey = `${size}:${colors.dark ? 1 : 0}:${colors.wraith ? 1 : 0}`
       if (!cachedGrad || cachedGrad.key !== gradKey) {
         const haloColor = colors.dark
@@ -268,13 +263,17 @@ export function Globe({ countries, selected, onPick }: {
         halo.addColorStop(0, haloColor)
         halo.addColorStop(1, "rgba(0,0,0,0)")
 
-        const shadeColor = colors.dark
-          ? "rgba(0,0,0,0.22)"
-          : colors.wraith ? "rgba(29,35,33,0.07)" : "rgba(38,37,35,0.07)"
-        const shade = ctx.createRadialGradient(cx, cy, r * 0.82, cx, cy, r)
-        shade.addColorStop(0, "rgba(0,0,0,0)")
-        shade.addColorStop(1, shadeColor)
-        cachedGrad = { key: gradKey, halo, shade }
+        const ink = colors.dark ? "0,0,0" : colors.wraith ? "29,35,33" : "58,48,36"
+        const lx = cx + LIGHT[0] * r * 0.62, ly = cy - LIGHT[1] * r * 0.62
+        const shade = ctx.createRadialGradient(lx, ly, r * 0.5, lx, ly, r * 1.42)
+        shade.addColorStop(0, `rgba(${ink},0)`)
+        shade.addColorStop(0.55, `rgba(${ink},${colors.dark ? 0.16 : 0.035})`)
+        shade.addColorStop(1, `rgba(${ink},${colors.dark ? 0.5 : 0.17})`)
+        const light = colors.dark ? (colors.wraith ? "216,223,220" : "255,247,240") : "255,255,255"
+        const glow = ctx.createRadialGradient(lx, ly, 0, lx, ly, r * 0.95)
+        glow.addColorStop(0, `rgba(${light},${colors.dark ? 0.075 : 0.5})`)
+        glow.addColorStop(1, `rgba(${light},0)`)
+        cachedGrad = { key: gradKey, halo, shade, glow }
       }
       ctx.fillStyle = cachedGrad.halo
       ctx.fillRect(0, 0, size, size)
@@ -284,6 +283,8 @@ export function Globe({ countries, selected, onPick }: {
       ctx.fillStyle = colors.globe
       ctx.fill()
       ctx.fillStyle = cachedGrad.shade
+      ctx.fill()
+      ctx.fillStyle = cachedGrad.glow
       ctx.fill()
 
       // The land, grouped into opacity buckets to cut draw calls from ~1200 to <= 10.
@@ -520,7 +521,7 @@ export function Globe({ countries, selected, onPick }: {
         // Hand seamlessly back into continuous cruise when flick speed drops below it (or settles).
         if (
           (!selected && !pointerInside && !reduced.matches && now >= restUntil &&
-            spin.lon > 0 && spin.lon <= CRUISE_SPEED && Math.abs(spin.lat) < 4) ||
+            spin.lon > 0 && spin.lon <= cruiseSpeed(regions, view.lon) && Math.abs(spin.lat) < 4) ||
           Math.hypot(spin.lon, spin.lat) <= 1.5
         ) {
           coasting = false
@@ -540,9 +541,9 @@ export function Globe({ countries, selected, onPick }: {
         settled = spin.lon === 0 && spin.lat === 0 && (pointerInside || reduced.matches || selected !== null)
       } else {
         cruising = true
-        // Brisk, uninterrupted eastward cruise, gently tilting latitude towards
-        // whichever fleet cluster faces front.
-        spin.lon += (CRUISE_SPEED - spin.lon) * (1 - Math.exp(-dt * 2.4))
+        // Uninterrupted eastward cruise, slower over the nodes, gently tilting
+        // latitude towards whichever fleet cluster faces front.
+        spin.lon += (cruiseSpeed(regions, view.lon) - spin.lon) * (1 - Math.exp(-dt * 2.4))
         view.lon = wrapLon(view.lon + spin.lon * dt)
         const targetLat = cruiseLat(regions, view.lon)
         const nextLat = springStep(view.lat, spin.lat, targetLat, 1.5, dt, false)

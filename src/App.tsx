@@ -642,7 +642,7 @@ export default function App() {
             list?.focus({ preventScroll: true })
             list?.scrollIntoView({ block: "start" })
           }}
-          className="sr-only rounded-full border bg-popover px-4 py-2 text-sm shadow-sm outline-none focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus-visible:ring-[3px] focus-visible:ring-focus"
+          className="sr-only rounded-full border bg-popover px-4 py-2 text-sm shadow-sm outline-none focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus-visible:ring-2 focus-visible:ring-focus"
         >
           跳到节点列表
         </a>
@@ -660,7 +660,7 @@ export default function App() {
             data-pond-avoid=""
             data-pond-dim="box"
             data-sky-dim=""
-            className="tap mr-auto -mx-1.5 flex min-w-0 items-center gap-2.5 rounded-md px-1.5 py-1 font-semibold transition-opacity outline-none hover:opacity-70 focus-visible:ring-[3px] focus-visible:ring-focus"
+            className="tap mr-auto -mx-1.5 flex min-w-0 items-center gap-2.5 rounded-md px-1.5 py-1 font-semibold transition-opacity outline-none hover:opacity-70 focus-visible:ring-2 focus-visible:ring-focus"
             onClick={() => go(null)}
           >
             <img src={iconHref} alt="" className="size-5 shrink-0" />
@@ -672,7 +672,7 @@ export default function App() {
               onClick={openAdmin}
               onPointerEnter={preloadAdmin}
               onFocus={preloadAdmin}
-              className="tap inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-sm whitespace-nowrap sm:h-8 text-muted-foreground transition-colors outline-none hover:bg-secondary hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-focus"
+              className="tap inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-sm whitespace-nowrap sm:h-8 text-muted-foreground transition-colors outline-none hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus"
             >
               <DoorIcon className="size-4" />
               {me.authed ? "后台" : "登录"}

@@ -227,20 +227,23 @@ const Price = memo(function Price({ price, currency, billing_cycle, days, rates,
  * plain values it shows, so the pushes that move only the figures below leave
  * it as it was.
  */
-const CardHead = memo(function CardHead({ node, name, os, virt, arch, days, status }: {
+const CardHead = memo(function CardHead({ node, name, os, virt, arch, remark, days, status }: {
   /** For the flag, which reads its country alone. */
   node: Node
   name: string
   os: string
   virt: string
   arch: string
+  remark: string | undefined
   days: number | null
   status: ReturnType<typeof statusOf>
 }) {
+  const kind = os ? [virt !== "none" && virt, arch].filter(Boolean).join(" · ") : "等待首次上报"
   return (
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0">
-        <div className="flex min-w-0 items-center gap-1.5">
+        {/* As tall as the badge opposite, so the two second lines sit level. */}
+        <div className="flex h-5.5 min-w-0 items-center gap-1.5">
           <Country node={node} />
           <h3 className="truncate font-medium @max-[20rem]:text-[14px] @max-[20rem]:tracking-tight" data-tip={name} data-tip-overflow="">
             <NodeLink id={node.id}>{name}</NodeLink>
@@ -248,9 +251,11 @@ const CardHead = memo(function CardHead({ node, name, os, virt, arch, days, stat
         </div>
         <p className="mt-1 flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
           {os && <OsIcon os={os} />}
-          <span className="truncate">
-            {os ? [virt !== "none" && virt, arch].filter(Boolean).join(" · ") : "等待首次上报"}
-          </span>
+          {/* What the operator wants a visitor to know about this node, in
+              their words, in place of what kind of machine it is, as in the
+              table; whole on the node's page. A line of its own left every
+              card without one a line of nothing. */}
+          <span className="truncate" data-tip={remark ? `${remark}\n${kind}` : undefined}>{remark || kind}</span>
         </p>
       </div>
       {/* State right, identity left, one line each. */}
@@ -261,7 +266,7 @@ const CardHead = memo(function CardHead({ node, name, os, virt, arch, days, stat
     </div>
   )
 }, (a, b) =>
-  a.node.country === b.node.country && a.name === b.name && a.os === b.os && a.virt === b.virt && a.arch === b.arch &&
+  a.node.country === b.node.country && a.name === b.name && a.os === b.os && a.virt === b.virt && a.arch === b.arch && a.remark === b.remark &&
   a.days === b.days && a.status.word === b.status.word && a.status.label === b.status.label && a.status.full === b.status.full && a.status.tone === b.status.tone)
 
 /**
@@ -270,17 +275,12 @@ const CardHead = memo(function CardHead({ node, name, os, virt, arch, days, stat
  * id, so a card whose node did not move is skipped outright, and one whose did
  * draws again only the parts that changed.
  */
-export const NodeCard = memo(function NodeCard({ node, authed, price, remarks, rates, primary, onOpen }: {
+export const NodeCard = memo(function NodeCard({ node, authed, price, rates, primary, onOpen }: {
   node: Node
   /** Whether the reader runs the site, and can do something about a node not set up. */
   authed: boolean
   /** Whether to draw the price row: the operator's setting, and some node having a price. */
   price: boolean
-  /**
-   * Whether any card beside it carries a remark: if so every card keeps the
-   * remark's line, empty or not, so the meters of a row of cards line up.
-   */
-  remarks: boolean
   rates: Rates
   primary: "CNY" | "USD"
   onOpen: OpenNode
@@ -317,15 +317,15 @@ export const NodeCard = memo(function NodeCard({ node, authed, price, remarks, r
       // content-visibility: a push re-renders every card whose figures moved,
       // and on a phone styling and laying out the thirty cards below the fold
       // took most of each push's frame. Off screen the browser now skips them,
-      // holding each at its last measured height (380px until it has one), so
+      // holding each at its last measured height (395px until it has one), so
       // the scrollbar does not jump as they come into view.
       //
       // The link's focus is drawn as a ring round the whole card rather than
       // the 1px outline every element gets, which was lost against the card's
       // own border.
       className={cn(
-        "@container min-w-0 cursor-pointer flex-col p-4 transition-colors hover:border-ring has-[a:focus-visible]:border-ring has-[a:focus-visible]:ring-[3px] has-[a:focus-visible]:ring-focus",
-        "[content-visibility:auto] [contain-intrinsic-block-size:auto_380px]",
+        "@container min-w-0 cursor-pointer flex-col p-4 transition-colors hover:border-ring has-[a:focus-visible]:border-ring has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-focus",
+        "[content-visibility:auto] [contain-intrinsic-block-size:auto_395px]",
         // Gone quiet: a red edge and a faint red wash, so it is found at a glance
         // in a grid of live ones.
         !node.online && deployed(node) ? "border-hot/40 bg-[color-mix(in_srgb,var(--hot)_5%,var(--card))]" : "bg-card",
@@ -337,26 +337,10 @@ export const NodeCard = memo(function NodeCard({ node, authed, price, remarks, r
         os={node.os}
         virt={node.virt}
         arch={node.arch}
+        remark={node.public_remark}
         days={days}
         status={statusOf(node)}
       />
-
-      {/* What the operator wants a visitor to know about this node, in their
-          words. Plain text, one line; the whole of it is on the node's page.
-          The line is kept, empty, on a card without one while another card
-          has one, or the meters below would sit a line lower on that card
-          than on its neighbours. */}
-      {(node.public_remark || remarks) && (
-        <p
-          // A phone shows one card a row, with no neighbour to line up with.
-          className={cn("mt-2 h-[1lh] truncate text-xs text-muted-foreground", !node.public_remark && "max-sm:hidden")}
-          data-tip={node.public_remark || undefined}
-          data-tip-overflow=""
-          aria-hidden={node.public_remark ? undefined : true}
-        >
-          {node.public_remark}
-        </p>
-      )}
 
       {/* One layout for both states: a disconnected node still knows its
           cores, memory, disk size and traffic totals, and showing those with
@@ -450,7 +434,7 @@ export function NodeHead({ node, onBack }: { node: Node; onBack: () => void }) {
     // below it, where a padding eased between two values laid the page out
     // again on every frame of the switch.
     <section data-pond-avoid="" data-pond-dim="box" data-sky-dim="" className="relative mx-auto w-full max-w-[1320px] px-4 pt-2 pb-8 sm:px-6 sm:pb-10 lg:pt-4 lg:pb-12 [.tall-scene_&]:sm:pb-16 [.tall-scene_&]:lg:pb-20">
-      <button type="button" onClick={onBack} className="tap -mx-1.5 mb-3 inline-flex min-h-10 items-center gap-1.5 rounded-md px-1.5 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-focus sm:mb-5 sm:min-h-6 touch:min-h-10">
+      <button type="button" onClick={onBack} className="tap -mx-1.5 mb-3 inline-flex min-h-10 items-center gap-1.5 rounded-md px-1.5 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus sm:mb-5 sm:min-h-6 touch:min-h-10">
         <BackIcon className="size-4" /> 全部节点
       </button>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">

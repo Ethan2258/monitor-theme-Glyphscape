@@ -3,9 +3,8 @@
 // build needs neither this script nor its two dev dependencies.
 //
 // The source is world-atlas's land-110m.json: Natural Earth's 1:110m land, which
-// is in the public domain. One degree a cell is finer than the globe draws -- a
-// tile there covers three to five degrees -- and the globe averages the cells
-// under each tile, which is what softens its coastlines.
+// is in the public domain. One degree a cell is finer than the globe's dots,
+// which stand about two degrees apart.
 import { readFileSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { feature } from "topojson-client"
@@ -16,10 +15,8 @@ const land = feature(topology, topology.objects.land)
 
 const W = 360, H = 180
 
-// Every ring of every polygon. Natural Earth cuts its polygons at the
-// antimeridian, so each ring is planar in longitude and latitude, and the
-// polygons do not overlap: one even-odd pass over all of them fills the land,
-// holes included.
+// Every ring of every polygon. The polygons do not overlap, so one even-odd
+// pass over all of them fills the land, holes included.
 const rings = []
 const collect = (geometry) => {
   if (geometry.type === "Polygon") rings.push(...geometry.coordinates)
@@ -28,20 +25,28 @@ const collect = (geometry) => {
 }
 for (const f of land.type === "FeatureCollection" ? land.features : [land]) collect(f.geometry)
 
+// Column by column, from the north pole, which is sea, southwards. Four rings run
+// over the antimeridian (Eurasia, Wrangel Island, Fiji, and Antarctica, which
+// goes round the pole), so each edge is taken the short way round. Filled row by
+// row, with those edges stretched back across the map, Fiji's drew a line of land
+// right round the world at 16.5 degrees south.
 const bits = new Uint8Array((W * H) / 8)
-for (let j = 0; j < H; j++) {
-  const lat = 90 - (j + 0.5) * (180 / H)
-  const xs = []
+for (let i = 0; i < W; i++) {
+  const lon = -180 + (i + 0.5) * (360 / W)
+  const ys = []
   for (const ring of rings) {
     for (let k = 0; k < ring.length - 1; k++) {
-      const [x1, y1] = ring[k], [x2, y2] = ring[k + 1]
-      if (y1 > lat !== y2 > lat) xs.push(x1 + ((lat - y1) * (x2 - x1)) / (y2 - y1))
+      const [x1, y1] = ring[k], [to, y2] = ring[k + 1]
+      const x2 = to - 360 * Math.round((to - x1) / 360)
+      for (const at of [lon - 360, lon, lon + 360]) {
+        if (x1 > at !== x2 > at) ys.push(y1 + ((at - x1) * (y2 - y1)) / (x2 - x1))
+      }
     }
   }
-  xs.sort((a, b) => a - b)
-  for (let i = 0, crossed = 0; i < W; i++) {
-    const lon = -180 + (i + 0.5) * (360 / W)
-    while (crossed < xs.length && xs[crossed] < lon) crossed++
+  ys.sort((a, b) => b - a)
+  for (let j = 0, crossed = 0; j < H; j++) {
+    const lat = 90 - (j + 0.5) * (180 / H)
+    while (crossed < ys.length && ys[crossed] > lat) crossed++
     if (crossed % 2) bits[(j * W + i) >> 3] |= 0x80 >> ((j * W + i) & 7)
   }
 }

@@ -178,25 +178,24 @@ const Wake = memo(function Wake({ series }: { series: { at: number; rx: number; 
       </svg>
       <div className="mt-1 flex justify-between text-[11px] text-muted-foreground">
         <span>十分钟前</span>
-        <span className="inline-flex items-center gap-3">
-          <span className="inline-flex items-center gap-1"><span className="keep-colors h-0.5 w-3 rounded-full bg-rx" />下行</span>
-          <span className="inline-flex items-center gap-1"><span className="h-0 w-3 border-t-[1.5px] border-dashed border-tx" />上行</span>
-          <span>现在</span>
-        </span>
+        <span>现在</span>
       </div>
     </div>
   )
 })
 
 /** One figure of the row beneath: a label, the figure, and a quieter line under it. */
-function Stat({ label, children, foot, wide = false, row = false }: { label: string; children: React.ReactNode; foot?: React.ReactNode; wide?: boolean; row?: boolean }) {
+function Stat({ label, children, foot, wide = false, money: amount = false }: { label: string; children: React.ReactNode; foot?: React.ReactNode; wide?: boolean; money?: boolean }) {
   return (
     // Two to a row on a phone; above it all in one row, a hairline between each.
-    // `wide` takes a share and a half, for a figure that is two figures; `row`
-    // a phone's whole row and an even share above it.
-    <div className={cn("min-w-0 sm:min-w-[8.5rem] sm:border-l sm:pl-5 sm:first:border-l-0 sm:first:pl-0", wide ? "col-span-2 sm:flex-[1.5]" : row ? "col-span-2 sm:flex-1" : "sm:flex-1")}>
+    // `wide` takes a share and a half, for a figure that is two figures. On a
+    // phone the two amounts (`money`) share the second row, after today's
+    // traffic and what expires next.
+    <div className={cn("min-w-0 sm:min-w-[8.5rem] sm:border-l sm:pl-5 sm:first:border-l-0 sm:first:pl-0", wide ? "sm:flex-[1.5]" : "sm:flex-1", amount && "max-sm:order-1")}>
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="mt-1 text-lg/tight font-medium sm:mt-1.5">{children}</dd>
+      {/* The figures' own font sits a pixel off the text's and made its line that
+          much taller: held to the line's height, so the lines beneath line up. */}
+      <dd className="mt-1 text-lg/tight font-medium sm:mt-1.5 [&_.tnum]:leading-none">{children}</dd>
       {foot && <dd className="tnum mt-1 truncate text-xs text-muted-foreground">{foot}</dd>}
     </div>
   )
@@ -295,7 +294,7 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
                 onPointerDown={(e) => { onPrefetch?.(); onIntentDown(e.pointerType, e.button, busiest.id, "resources") }}
                 onFocus={() => { onPrefetch?.(); void prefetchDetailHistory(busiest.id, "resources") }}
                 onClick={() => onOpen(busiest.id)}
-                className="min-w-0 max-w-[16rem] touch:relative touch:-my-3 touch:py-3 cursor-pointer truncate rounded-xs text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-focus"
+                className="min-w-0 max-w-[16rem] touch:relative touch:-my-3 touch:py-3 cursor-pointer truncate rounded-xs text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
                 data-tip={`查看 ${busiest.name} 详情`}
               >
                 {busiest.name}
@@ -303,20 +302,23 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
             ) : (
               <span className="min-w-0 max-w-[16rem] truncate text-foreground">{busiest.name}</span>
             )}
-            <span className={cn("tnum shrink-0", busiest.metrics.cpu >= 90 && "text-hot")}>{pct(busiest.metrics.cpu.toFixed(1))}</span>
+            {/* Set off by a dot: a name ending in a figure ran into this one. */}
+            <span className={cn("tnum shrink-0", busiest.metrics.cpu >= 90 && "text-hot")}>· {pct(busiest.metrics.cpu.toFixed(1))}</span>
           </span>
         )}
       </p>
 
       <div className="mt-5 flex flex-wrap gap-x-12 gap-y-4 sm:mt-7">
         {[
-          { label: "下行", value: now.rx, Icon: InIcon, tone: "text-rx" },
-          { label: "上行", value: now.tx, Icon: OutIcon, tone: "text-tx" },
-        ].map(({ label, value, Icon, tone }) => (
+          { label: "下行", value: now.rx, Icon: InIcon, tone: "text-rx", line: "h-0.5 rounded-full bg-rx" },
+          { label: "上行", value: now.tx, Icon: OutIcon, tone: "text-tx", line: "border-t-2 border-dashed border-tx" },
+        ].map(({ label, value, Icon, tone, line }) => (
           <div key={label}>
             <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <Icon className={cn("size-3.5", tone)} />
               实时{label}
+              {/* The key to the line beneath, beside the figure it draws. */}
+              <span className={cn("keep-colors ml-0.5 w-4", line)} />
             </div>
             <RollingFigure value={value} format={rate} className="mt-1.5 block text-3xl/none font-medium tracking-tight sm:text-5xl/none" />
           </div>
@@ -326,23 +328,25 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
 
       {/* Tighter on a phone, where the overview, the globe and the chips all
           come before the first card. */}
-      <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-4 border-t pt-5 sm:mt-6 sm:flex sm:flex-wrap sm:gap-y-6 sm:pt-6 lg:max-xl:grid lg:max-xl:grid-cols-2 lg:max-xl:gap-x-8 [&>*]:lg:max-xl:col-span-1 [&>*]:lg:max-xl:border-l-0 [&>*]:lg:max-xl:pl-0">
+      <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-4 border-t pt-5 sm:mt-6 sm:flex sm:flex-wrap sm:gap-y-6 sm:pt-6 lg:max-xl:grid lg:max-xl:grid-cols-2 lg:max-xl:gap-x-8 [&>*]:lg:max-xl:border-l-0 [&>*]:lg:max-xl:pl-0">
         <Stat wide label="今日流量" foot={`累计 ↓${trafficBytes(add((n) => n.total_rx), trafficBase)} ↑${trafficBytes(add((n) => n.total_tx), trafficBase)}`}>
-          <span className="tnum whitespace-nowrap">↓ {trafficBytes(add((n) => n.day_rx), trafficBase)}</span>
-          <span className="tnum ml-3 whitespace-nowrap text-muted-foreground">↑ {trafficBytes(add((n) => n.day_tx), trafficBase)}</span>
+          {/* Either whole on a line of its own where a phone's half is too narrow for both. */}
+          <span className="max-sm:text-base/none">
+            <span className="tnum mr-2 whitespace-nowrap">↓ {trafficBytes(add((n) => n.day_rx), trafficBase)}</span>{" "}
+            <span className="tnum whitespace-nowrap text-muted-foreground">↑ {trafficBytes(add((n) => n.day_tx), trafficBase)}</span>
+          </span>
         </Stat>
         {cost && (
-          <Stat label="月均支出" foot={spend.count ? spent.second : "还没有填写价格"}>
+          <Stat money label="月均支出" foot={spend.count ? spent.second : "还没有填写价格"}>
             <span className="tnum">{spend.count ? spent.first : "—"}</span>
           </Stat>
         )}
         {cost && (
-          <Stat label="剩余价值" foot={left.count ? kept.second : "没有可折算的"}>
+          <Stat money label="剩余价值" foot={left.count ? kept.second : "没有可折算的"}>
             <span className="tnum">{left.count ? kept.first : "—"}</span>
           </Stat>
         )}
         <Stat
-          row
           label="最近到期"
           foot={
             next ? (
@@ -360,7 +364,7 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
               onPointerDown={(e) => { onPrefetch?.(); onIntentDown(e.pointerType, e.button, next.node.id, "resources") }}
               onFocus={() => { onPrefetch?.(); void prefetchDetailHistory(next.node.id, "resources") }}
               onClick={() => onOpen(next.node.id)}
-              className="block max-w-full touch:relative touch:-my-3 touch:py-3 cursor-pointer truncate rounded-xs text-left underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-focus"
+              className="block max-w-full touch:relative touch:-my-3 touch:py-3 cursor-pointer truncate rounded-xs text-left underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
               data-tip={`查看 ${next.node.name} 详情`}
             >
               {next.node.name}
