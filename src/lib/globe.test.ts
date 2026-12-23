@@ -1,4 +1,4 @@
-import { cruiseLat, nearestRegion, regionsOf, shortestArc, springStep, wrapLon } from "./globe.ts"
+import { cruiseLat, cruiseSpeed, lattice, nearestRegion, regionsOf, shortestArc, springStep, wrapLon } from "./globe.ts"
 
 let failed = 0
 function eq(got: unknown, want: unknown, what: string) {
@@ -110,6 +110,45 @@ ok(
   Math.abs(cruiseLat(northSouth, 179.9) - cruiseLat(northSouth, -179.9)) < 0.01,
   "cruiseLat is smooth across antimeridian",
 )
+
+// cruiseSpeed lingers over the nodes, hurries across an empty hemisphere, and never stops or jumps.
+const asia = [{ lon: 105, lat: 30, count: 14 }]
+ok(cruiseSpeed(asia, 105) <= 9, "cruiseSpeed lingers facing the nodes")
+ok(cruiseSpeed(asia, -75) >= 18, "cruiseSpeed hurries over the far side")
+ok(cruiseSpeed([], 0) >= 8, "cruiseSpeed without nodes still turns")
+const spread = [{ lon: 105, lat: 30, count: 14 }, { lon: -100, lat: 38, count: 8 }, { lon: 8, lat: 50, count: 8 }]
+let laps = 0
+for (let lon = -180; lon < 180; lon++) {
+  const v = cruiseSpeed(spread, lon)
+  laps += 1 / v
+  ok(v >= 7 && v <= 22, `cruiseSpeed in range at ${lon}`)
+  ok(Math.abs(v - cruiseSpeed(spread, lon + 1)) < 0.6, `cruiseSpeed smooth at ${lon}`)
+}
+ok(laps < 45, "a whole turn stays under 45 s")
+
+// The lattice: unit vectors, as many as the spacing asks for, evenly apart, and in no rows of latitude.
+const GAP = 4
+const mesh = lattice(GAP)
+const total = mesh.length / 3
+ok(Math.abs(total / (41253 / GAP ** 2) - 1) < 0.02, "lattice holds a dot a cell")
+let least = Infinity
+let most = 0
+const heights = new Set<string>()
+for (let i = 0; i < total; i++) {
+  const [x, y, z] = [mesh[i * 3], mesh[i * 3 + 1], mesh[i * 3 + 2]]
+  if (Math.abs(Math.hypot(x, y, z) - 1) > 1e-6) ok(false, "lattice dots lie on the sphere")
+  heights.add(y.toFixed(5))
+  let best = -1
+  for (let j = 0; j < total; j++) {
+    if (j !== i) best = Math.max(best, x * mesh[j * 3] + y * mesh[j * 3 + 1] + z * mesh[j * 3 + 2])
+  }
+  const near = (Math.acos(Math.min(1, best)) * 180) / Math.PI
+  least = Math.min(least, near)
+  most = Math.max(most, near)
+}
+ok(least > GAP * 0.7, `lattice dots never crowd (${least.toFixed(2)})`)
+ok(most < GAP * 1.15, `lattice leaves no holes (${most.toFixed(2)})`)
+ok(heights.size > total * 0.98, "lattice has no rows of latitude")
 
 if (failed) {
   console.error(`\n${failed} 项不通过`)
