@@ -14,11 +14,11 @@ assert.ok(hold, "index.css 里没有 .palette-hold")
 const held = new Set(hold[1].split(",").map((s) => s.trim().slice(1)))
 
 const used = new Set<string>()
-for (const file of ["App.tsx", ...readdirSync(new URL("components/", src)).map((f) => `components/${f}`)]) {
+for (const file of readdirSync(src, { recursive: true, encoding: "utf8" }).map((f) => f.replaceAll("\\", "/"))) {
   if (!file.endsWith(".tsx")) continue
   const code = readFileSync(new URL(file, src), "utf8").replace(/\/\*[^]*?\*\/|^\s*\/\/.*$/gm, "")
   // The utilities, with or without a variant before them: a word in a string.
-  for (const [, name] of code.matchAll(/["'`\s:](transition(?:-(?:all|colors|opacity|shadow|transform|\[[^\]\s]+\]))?)(?=["'`\s])/g)) used.add(name)
+  for (const [, name] of code.matchAll(/["'`\s:](transition(?:-(?:all|colors|opacity|shadow|transform|\[[^\]\s]+\]|\([^)\s]+\)))?)(?=["'`\s])/g)) used.add(name)
 }
 assert.ok(used.size >= 3, "没有找到任何 transition 类，这个检查失效了")
 for (const name of used) assert.ok(held.has(name), `${name} 不在 index.css 的 .palette-hold 里`)

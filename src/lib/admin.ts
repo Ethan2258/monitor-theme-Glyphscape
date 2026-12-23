@@ -1,4 +1,5 @@
 import type { Node } from "./api.ts"
+import { tint } from "./tint.ts"
 
 type ClickLike = {
   metaKey: boolean
@@ -305,6 +306,8 @@ export function openAdmin(e: ClickLike) {
         if (el !== adminCss) el.remove()
       }
       document.head.append(vtStyle)
+      // The panel's colours now, though the root's classes may be as they were.
+      tint()
       history.pushState({}, "", "/admin/nodes")
       addEventListener(
         "popstate",

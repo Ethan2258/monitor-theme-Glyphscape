@@ -48,7 +48,7 @@ const options = () => ({
 } as const)
 
 /**
- * Draws the realm itself for two frames on a low canvas nobody sees, so the
+ * Draws the realm itself, once, on a low canvas nobody sees, so the
  * first switch to the ghosts meets nothing for the first time: not the font and
  * its glyphs, and not the ways of drawing the scene uses, for each of which the
  * graphics card first compiles a program -- 150 ms and more, all of it in the
@@ -62,7 +62,9 @@ function warmRealm({ mount }: RealmModule) {
   canvas.setAttribute("aria-hidden", "true")
   canvas.style.cssText = "position:absolute;top:0;left:0;width:100%;height:160px;opacity:0;pointer-events:none;z-index:-1"
   document.body.append(canvas)
-  const scene = mount(canvas, options())
+  // Painted once as it is mounted, which is all there is to it: no frames after
+  // that, the first of which, with reduced motion, runs four seconds of drifting.
+  const scene = mount(canvas, { ...options(), requestFrame: () => 0 })
   // A canvas hands its drawing over at the end of the frame, so it stays for that.
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
@@ -116,10 +118,13 @@ export function startRealm(canvas: HTMLCanvasElement): () => void {
     queueMicrotask(() => {
       fresh = false
     })
-    look = setTimeout(() => {
+    const ask = () => {
       const gpu = started?.stats().gpu
-      if (gpu !== undefined && setCardless(!gpu)) started?.resize()
-    }, CARD_KNOWN)
+      // A new size or a font arriving puts its look off: ask again.
+      if (gpu === null) look = setTimeout(ask, CARD_KNOWN)
+      else if (gpu !== undefined && setCardless(!gpu)) started?.resize()
+    }
+    look = setTimeout(ask, CARD_KNOWN)
     if (canvas.parentElement) unfollow = followLayout(canvas.parentElement, () => started?.measure())
   }
   const giveUp = persist(engine, init)

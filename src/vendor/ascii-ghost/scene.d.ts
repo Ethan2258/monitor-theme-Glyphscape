@@ -12,8 +12,8 @@ export type Sky = {
   setTheme(light: boolean, opts?: { duration?: number }): Promise<void>
   /** Paints a theme's static layers ahead of time, so switching never stalls. */
   warm(light: boolean): void
-  /** [patch] `gpu`: whether there is a graphics card to draw with; undefined until the scene has looked, and where it does not. */
-  stats(): { gpu: boolean | undefined }
+  /** [patch] `gpu`: whether there is a graphics card to draw with; null until the scene has looked, undefined where it does not. */
+  stats(): { gpu: boolean | null | undefined }
   /** Stops the loop, the observers and every listener. */
   destroy(): void
 }

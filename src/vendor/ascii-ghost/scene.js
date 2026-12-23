@@ -163,6 +163,7 @@ export function mount(canvas, opts = {}) {
   let fogBand = -1, fogDue = 0; // the next band to work out (-1: all of them), and bands owed
   let tileCols = 0, tileRows = 0, tiles; // where the glow is, in coarse tiles
   let layer = null, layerFor = null, layerSlow = 0; // the WebGL glyph layer, once it is set up
+  let card = null; // [patch] whether there is a graphics card; null until it has looked
 
   // --------------------------------------------------------------- layout
 
@@ -366,7 +367,7 @@ export function mount(canvas, opts = {}) {
     if (reducedMotion.matches) wake(); // [patch] a still scene is drawn again
   }
 
-  function makeLayer() { if (!rec && !dead && opts.gpu !== false) layer ??= glyphLayer() || false; }
+  function makeLayer() { if (!rec && !dead && opts.gpu !== false) { layer ??= glyphLayer() || false; card ??= !!layer; } }
 
   /** The WebGL glyph layer, laid out for this size and font. */
   function setLayer() {
@@ -1643,6 +1644,6 @@ export function mount(canvas, opts = {}) {
     },
     /** Our own time per frame in ms over the last 120, and what draws the characters. */
     stats() { const a = [...frameTimes].sort((x, y) => x - y); return { median: a[a.length >> 1], p95: a[Math.floor(a.length * 0.95)], renderer: layer && layerFor && layer.ready ? "webgl" : "2d",
-      gpu: layer === undefined || !navigator.userAgentData ? undefined : !!layer }; }, // [patch] whether there is a graphics card, once it has looked; undefined where it does not look
+      gpu: navigator.userAgentData ? card : undefined }; }, // [patch] whether there is a graphics card: null until it has looked, undefined where it does not
   };
 }
