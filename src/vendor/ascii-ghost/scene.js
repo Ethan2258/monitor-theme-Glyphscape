@@ -1482,8 +1482,10 @@ export function mount(canvas, opts = {}) {
   if (boxObserver) boxObserver.observe(canvas);
   addEventListener("resize", onResize); // devicePixelRatio changes (zoom) do not resize the box
   // The kept layers and the glyphs are drawn with the page's font: again, whenever that arrives.
+  // [patch] That family by its exact name: this theme's own "Geist Mono Variable" is another, not drawn with.
+  const ours = (f) => /^["']?Geist Mono["']?$/.test(f.family);
   const newFont = () => { fontCame++; refresh(); };
-  const onFont = (e) => { faces = document.fonts.size; if (!e.fontfaces || e.fontfaces.some((f) => /Geist Mono/.test(f.family))) newFont(); };
+  const onFont = (e) => { faces = document.fonts.size; if (!e.fontfaces || e.fontfaces.some(ours)) newFont(); };
   if (document.fonts) document.fonts.addEventListener("loadingdone", onFont);
   // No event tells of a face that was loaded before it was added to the page: look now and then.
   let faces = document.fonts ? document.fonts.size : 0, facesAt = 0;
@@ -1492,7 +1494,7 @@ export function mount(canvas, opts = {}) {
     facesAt = now;
     if (document.fonts.size === faces) return;
     faces = document.fonts.size;
-    if ([...document.fonts].some((f) => f.status === "loaded" && /Geist Mono/.test(f.family))) newFont();
+    if ([...document.fonts].some((f) => f.status === "loaded" && ours(f))) newFont();
   }
   const onRestored = () => { noiseTile = null; refresh(); }; // the GPU lost what it held, the kept layers with it
   canvas.addEventListener("contextrestored", onRestored);

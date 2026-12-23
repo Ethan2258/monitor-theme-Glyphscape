@@ -214,7 +214,7 @@
   --color-destructive: var(--destructive);
   --color-border: var(--border);
   --color-ring: var(--ring);
-  /* Keyboard focus: the ink at 60 %, at least 3.7:1 against every surface of
+  /* Keyboard focus: the ink at 60 %, at least 3.6:1 against every surface of
      all four palettes, where the ring at half strength was 1.6:1 (WCAG 1.4.11
      asks 3:1). Only focus takes it; hover borders keep the softer ring. */
   --color-focus: color-mix(in srgb, var(--foreground) 60%, transparent);
@@ -239,10 +239,13 @@
      whose content exceeds the fold widens the page. */
   html {
     scrollbar-gutter: stable;
-    /* In the palette's own colours: the system's was a white strip down the side of the grey sky. */
-    scrollbar-color: color-mix(in srgb, var(--foreground) 38%, var(--background)) var(--background);
+    /* In the palette's own colours: the system's was a white strip down the side
+       of the grey sky. The thumb at 55 %, 3.2:1 and up against the page. */
+    scrollbar-color: color-mix(in srgb, var(--foreground) 55%, var(--background)) var(--background);
   }
   body {
+    /* A menu that scrolls shows its own colour behind the thumb, not the page's. */
+    scrollbar-color: color-mix(in srgb, var(--foreground) 55%, var(--background)) transparent;
     @apply bg-background text-foreground antialiased;
     font-feature-settings: "palt";
   }
@@ -447,7 +450,7 @@
    has to be whole as it is uncovered. By name, the transitions of colour and
    the veil above, rather than `*`, which had every element on the page restyled
    once more when the class came off. */
-:root.palette-swap :is(.transition-colors, .transition),
+:root.palette-swap .transition-colors,
 :root.palette-swap .isolate::after {
   transition: none !important;
 }

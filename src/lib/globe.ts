@@ -1,4 +1,6 @@
-/** Mathematical helpers and pure rotation/region primitives for the 3D globe. */
+/** Mathematical helpers and pure rotation/region primitives for the 3D globe, and the land on it. */
+
+import { LAND_BITS, LAND_H, LAND_W } from "./land.ts"
 
 export interface RegionMarker {
   lon: number
@@ -175,19 +177,33 @@ export function lattice(spacing: number): Float64Array {
   return out
 }
 
-/** Return the index of the region closest in longitude to `lon`. */
-export function nearestRegion(regions: readonly Region[], lon: number): number {
-  if (regions.length === 0) return 0
-  let best = 0
-  let bestDist = Math.abs(shortestArc(lon, regions[0].lon))
-  for (let i = 1; i < regions.length; i++) {
-    const d = Math.abs(shortestArc(lon, regions[i].lon))
-    if (d < bestDist) {
-      bestDist = d
-      best = i
-    }
+// One bit a cell, unpacked on first use: the page may never draw a globe.
+let land: Uint8Array | null = null
+
+/** Whether the one-degree cell holding (lat, lon) is land. */
+export function isLand(lat: number, lon: number): boolean {
+  land ??= Uint8Array.from(atob(LAND_BITS), (c) => c.charCodeAt(0))
+  const i = Math.floor((wrapLon(lon) + 180) * (LAND_W / 360))
+  const j = clamp(Math.floor((90 - lat) * (LAND_H / 180)), 0, LAND_H - 1)
+  const k = j * LAND_W + i
+  return ((land[k >> 3] >> (7 - (k & 7))) & 1) === 1
+}
+
+/** Degrees between neighbouring dots of land. */
+export const SPACING = 2.3
+
+// The land as dots on the sphere, unit vectors in the Earth's own frame: the
+// dots of the lattice that fall on land, short of the poles.
+let dots: Float32Array | null = null
+export function landDots(): Float32Array {
+  if (dots) return dots
+  const out: number[] = []
+  const all = lattice(SPACING)
+  for (let i = 0; i < all.length; i += 3) {
+    const lat = Math.asin(all[i + 1]) * DEG
+    if (Math.abs(lat) <= 82 && isLand(lat, Math.atan2(all[i], all[i + 2]) * DEG)) out.push(all[i], all[i + 1], all[i + 2])
   }
-  return best
+  return (dots = new Float32Array(out))
 }
 
 /**

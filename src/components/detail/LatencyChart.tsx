@@ -2,6 +2,7 @@ import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useStat
 import { createPortal } from "react-dom"
 
 import { clockFor } from "@/lib/format"
+import { overviewLines } from "@/lib/overview"
 import { axisWidth, CHART_MARGIN, isDense, niceAxis, PALETTE, pct, RING, timeAxis } from "./chart"
 import { Plot, type Row, type Series, type ValueAxis } from "./Plot"
 import { RangeControl, type Range } from "./RangeControl"
@@ -229,21 +230,8 @@ export const LatencyChart = memo(function LatencyChart({
   // The whole window in small, for the zoom's track: each probe's trend, on one
   // scale, at no more points than the track has room to show.
   const overview = useMemo(() => {
-    const every = Math.max(1, Math.ceil(rows.length / 300))
-    const picked = rows.filter((_, i) => i % every === 0 || i === rows.length - 1)
-    const values = picked.flatMap((r) => probes.flatMap((p) => (typeof r[`m${p.id}`] === "number" ? [r[`m${p.id}`] as number] : [])))
-    const lo = Math.min(...values)
-    const span = Math.max(1, Math.max(...values) - lo)
-    const x = (ts: number) => (((ts - window[0]) / (window[1] - window[0])) * 100).toFixed(2)
-    return probes.map((p) => {
-      let d = ""
-      for (const r of picked) {
-        const v = r[`m${p.id}`]
-        if (typeof v !== "number" || r.ts < window[0] || r.ts > window[1]) continue
-        d += `${d ? "L" : "M"}${x(r.ts)},${(100 - ((v - lo) / span) * 100).toFixed(1)}`
-      }
-      return { key: String(p.id), d, stroke: style(p.id).stroke }
-    })
+    const drawn = overviewLines(rows, probes.map((p) => `m${p.id}`), window, 300)
+    return probes.map((p, i) => ({ key: String(p.id), d: drawn[i], stroke: style(p.id).stroke }))
   }, [rows, probes, window, style])
 
   const inset = useMemo(() => ({ left: CHART_MARGIN.left + axisWidth(narrow), right: CHART_MARGIN.right }), [narrow])

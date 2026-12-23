@@ -5,14 +5,14 @@ import { placeOf } from "@/lib/places"
 import {
   cruiseLat,
   cruiseSpeed,
-  lattice,
+  landDots,
   type Region,
   regionsOf,
   shortestArc,
+  SPACING,
   springStep,
   wrapLon,
 } from "@/lib/globe"
-import { LAND_BITS, LAND_H, LAND_W } from "@/lib/land"
 import { registerGlobeSync } from "@/lib/palette"
 import { cn } from "@/lib/utils"
 
@@ -22,35 +22,6 @@ export type Marker = { code: string; lat: number; lon: number; count: number; on
 const RAD = Math.PI / 180
 const DEG = 180 / Math.PI
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v)
-
-// One bit a cell, unpacked on first use: the page may never draw a globe.
-let land: Uint8Array | null = null
-
-/** 1 where the one-degree cell holding (lat, lon) is land. */
-function isLand(lat: number, lon: number): number {
-  land ??= Uint8Array.from(atob(LAND_BITS), (c) => c.charCodeAt(0))
-  const i = Math.floor(((((lon + 180) % 360) + 360) % 360) * (LAND_W / 360))
-  const j = clamp(Math.floor((90 - lat) * (LAND_H / 180)), 0, LAND_H - 1)
-  const k = j * LAND_W + i
-  return (land[k >> 3] >> (7 - (k & 7))) & 1
-}
-
-/** Degrees between neighbouring dots of land. */
-const SPACING = 2.3
-
-// The land as dots on the sphere, unit vectors in the Earth's own frame: the
-// dots of an even lattice (lib/globe.ts) that fall on land, short of the poles.
-let dots: Float32Array | null = null
-function landDots(): Float32Array {
-  if (dots) return dots
-  const out: number[] = []
-  const all = lattice(SPACING)
-  for (let i = 0; i < all.length; i += 3) {
-    const lat = Math.asin(all[i + 1]) * DEG
-    if (Math.abs(lat) <= 82 && isLand(lat, Math.atan2(all[i], all[i + 2]) * DEG)) out.push(all[i], all[i + 1], all[i + 2])
-  }
-  return (dots = new Float32Array(out))
-}
 
 // Lit from the upper left, in front: the same corner a page is read from.
 const LIGHT = (() => {
@@ -185,10 +156,11 @@ export function Globe({ countries, selected, onPick }: {
     let hits: { code: string; x: number; y: number; reach: number }[] = []
     let raf = 0
     let last = performance.now()
-    // Cruising on its own, the globe is drawn at 30 frames a second, as the
-    // scenes are: some 1,050 dots a frame, and the turn too slow for the eye to
-    // tell from 60. A drag, a flick or an aim runs at the display's rate.
-    let cruising = false
+    // Cruising on its own, or at rest with only its rings pulsing, the globe is
+    // drawn at 30 frames a second, as the scenes are: some 1,200 dots a frame,
+    // and nothing in it quick enough for the eye to tell from 60. A drag, a
+    // flick or an aim runs at the display's rate.
+    let calm = false
     let drawnAt = 0
     let inView = true
     // Whether the last frame drew a pulsing ring, the one thing that moves on a
@@ -287,7 +259,7 @@ export function Globe({ countries, selected, onPick }: {
       ctx.fillStyle = cachedGrad.glow
       ctx.fill()
 
-      // The land, grouped into opacity buckets to cut draw calls from ~1200 to <= 10.
+      // The land, grouped into opacity buckets to cut draw calls from ~1,200 to 16 at most.
       const cl = Math.cos(view.lon * RAD), sl = Math.sin(view.lon * RAD)
       const st = Math.sin(view.lat * RAD), ct = Math.cos(view.lat * RAD)
       const dot = Math.max(0.9, r * SPACING * RAD * 0.34)
@@ -364,11 +336,14 @@ export function Globe({ countries, selected, onPick }: {
           ctx.arc(x, y, bead + 1 + t * 14, 0, Math.PI * 2)
           ctx.stroke()
         }
+        // Clear of the land by a ring of bare sphere, in the light it has there.
         ctx.globalAlpha = near
-        ctx.fillStyle = colors.globe
         ctx.beginPath()
         ctx.arc(x, y, bead + 1.6, 0, Math.PI * 2)
-        ctx.fill()
+        for (const paint of [colors.globe, cachedGrad.shade, cachedGrad.glow]) {
+          ctx.fillStyle = paint
+          ctx.fill()
+        }
         ctx.fillStyle = color
         ctx.beginPath()
         ctx.arc(x, y, bead, 0, Math.PI * 2)
@@ -436,8 +411,10 @@ export function Globe({ countries, selected, onPick }: {
         if (!placed) continue
         taken.push(placed.box)
         ctx.globalAlpha = m.near
-        ctx.strokeStyle = colors.globe
-        ctx.strokeText(text, placed.x, placed.y)
+        for (const paint of cachedGrad ? [colors.globe, cachedGrad.shade, cachedGrad.glow] : [colors.globe]) {
+          ctx.strokeStyle = paint
+          ctx.strokeText(text, placed.x, placed.y)
+        }
         ctx.fillStyle = colors.fg
         ctx.fillText(text, placed.x, placed.y)
       }
@@ -448,7 +425,7 @@ export function Globe({ countries, selected, onPick }: {
       // cancelled outright (see `seen` below) rather than woken every frame to
       // return at once.
       raf = inView ? requestAnimationFrame(tick) : 0
-      if (cruising && now - drawnAt < 1000 / 30 - 2) return
+      if (calm && !drag && now - drawnAt < 1000 / 30 - 2) return
       const dt = Math.min(0.05, Math.max(0, (now - last) / 1000))
       last = now
       if (!inView || !view.size) return
@@ -456,7 +433,7 @@ export function Globe({ countries, selected, onPick }: {
       // Set where the view is braked to a halt and nothing will start it moving
       // again without an event that wakes the loop.
       let settled = false
-      cruising = false
+      calm = false
 
       // Cluster the fleet eastward and anchor on the largest group; on first load
       // face it (or the initially selected country) without an intro whip.
@@ -538,9 +515,10 @@ export function Globe({ countries, selected, onPick }: {
         }
         // A rest after a drag runs out by the clock, and the cruise then
         // resumes, so only the other reasons to hold still can settle it.
-        settled = spin.lon === 0 && spin.lat === 0 && (pointerInside || reduced.matches || selected !== null)
+        calm = spin.lon === 0 && spin.lat === 0
+        settled = calm && (pointerInside || reduced.matches || selected !== null)
       } else {
-        cruising = true
+        calm = true
         // Uninterrupted eastward cruise, slower over the nodes, gently tilting
         // latitude towards whichever fleet cluster faces front.
         spin.lon += (cruiseSpeed(regions, view.lon) - spin.lon) * (1 - Math.exp(-dt * 2.4))

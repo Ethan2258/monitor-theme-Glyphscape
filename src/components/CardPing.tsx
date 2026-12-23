@@ -4,7 +4,7 @@ import { history, Unwanted } from "@/lib/api"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter } from "@/lib/detail-cache"
 import { useHubOffset } from "@/lib/clock"
 import { pct } from "@/lib/format"
-import { blockTier, MID_MS, pickProbes, recent, SLOW_MS } from "@/lib/latency"
+import { blockTier, MID_MS, pickProbes, recent, shortNames, SLOW_MS } from "@/lib/latency"
 import { cn } from "@/lib/utils"
 
 /**
@@ -273,8 +273,10 @@ function hhmm(sec: number): string {
 // The card's three columns, shared by its rows so the strips line up: the
 // longest name, at most, then the strip with all the room there is, then the
 // figure, held wide enough for "111 ms 12 %" that one more digit moves nothing.
+// A browser without subgrid (Chrome before 117) gets the same three, set.
 const PING_GRID = "grid grid-cols-[fit-content(5.5rem)_minmax(0,1fr)_minmax(4.25rem,auto)] gap-x-3 gap-y-1.5"
-const PING_ROW = "col-span-3 grid grid-cols-subgrid items-center"
+const PING_ROW =
+  "col-span-3 grid grid-cols-[3.25rem_minmax(0,1fr)_4.75rem] items-center gap-x-3 supports-[grid-template-columns:subgrid]:grid-cols-subgrid"
 
 /** A probe's row: name, strip, latest, loss. */
 function ProbeRow({ line, hours }: { line: ProbeLine; hours: number }) {
@@ -401,9 +403,10 @@ export const CardPing = memo(function CardPing({ id, onOpen }: { id: number; onO
 })
 
 /**
- * A table row's latency cell: the chosen probes' latest round trips, each over
- * its probe's name; the column's heading gives the unit. Asks once the row
- * nears the screen.
+ * A table row's latency cell: the first three chosen probes' latest round
+ * trips, each over what tells its name from the others'; the column's heading
+ * gives the unit, and the hint every probe in full. Asks once the row nears the
+ * screen.
  */
 export const PingCell = memo(function PingCell({ id, onOpen }: { id: number; onOpen?: OpenNode }) {
   const { show, probes, hours } = useContext(PingConfig)
@@ -421,6 +424,8 @@ export const PingCell = memo(function PingCell({ id, onOpen }: { id: number; onO
     () => (show ? probeLines(entry?.data, probes, hours, offset) : []),
     [show, entry, probes, hours, offset],
   )
+  const first = lines.slice(0, 3)
+  const names = shortNames(first.map((l) => l.name))
   const clickable = !!onOpen && lines.length > 0
   const cellTip = lines.length
     ? `${lines.map((l) => `${l.name} ${ms(l.latest)}${l.loss >= 1 ? ` · 丢包 ${l.loss.toFixed(1)} %` : ""}`).join("\n")}${clickable ? "\n点击查看延迟图表" : ""}`
@@ -450,15 +455,16 @@ export const PingCell = memo(function PingCell({ id, onOpen }: { id: number; onO
       )}
     >
       {!show ? null : lines.length ? (
-        <div className="flex gap-x-3">
-          {lines.map((l) => (
-            <span key={l.id} className="min-w-6">
+        <div className={cn("flex items-end", lines.length > 3 ? "gap-x-2" : "gap-x-3")}>
+          {first.map((l, i) => (
+            <span key={l.id} className="min-w-0 flex-1">
               <span className={cn("block truncate", latencyTone(l.latest))}>
                 {l.latest === undefined ? "—" : l.latest === null ? "超时" : l.latest < 1 ? "<1" : Math.round(l.latest)}
               </span>
-              <span className="mt-0.5 block truncate text-[11px] text-muted-foreground transition-colors group-hover/ping:text-foreground">{l.name}</span>
+              <span className="mt-0.5 block truncate text-[11px] text-muted-foreground transition-colors group-hover/ping:text-foreground">{names[i]}</span>
             </span>
           ))}
+          {lines.length > 3 && <span className="shrink-0 text-[11px] text-muted-foreground">+{lines.length - 3}</span>}
         </div>
       ) : (
         <span className="text-muted-foreground">{entry ? "—" : "…"}</span>

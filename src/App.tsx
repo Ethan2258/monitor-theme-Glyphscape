@@ -376,6 +376,8 @@ const DARK_MEDIA = matchMedia("(prefers-color-scheme: dark)")
  */
 function useTheme(mode: Config["color_mode"] | null) {
   const [saved, setSaved] = useState(() => stored("theme"))
+  // The last choice made, which the state takes up a frame or more later.
+  const wanted = useRef(saved)
   const [remembered] = useState(() => stored("inkpond:mode"))
   const system = useSyncExternalStore(
     (notify) => {
@@ -411,9 +413,11 @@ function useTheme(mode: Config["color_mode"] | null) {
           // Then the choice lasts until the page is closed.
         }
       }
+      // Of two in quick succession, the first lands with the second's choice
+      // rather than its own, which the page would then have followed back.
+      wanted.current = value
       const nextDark = value ? value === "dark" : site === "dark" || (site !== "light" && system)
-      if (nextDark === dark) return setSaved(value)
-      transitionPalette(nextDark, at, () => flushSync(() => setSaved(value)))
+      transitionPalette(nextDark, at, () => flushSync(() => setSaved(wanted.current)))
     },
   ] as const
 }

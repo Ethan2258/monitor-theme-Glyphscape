@@ -62,6 +62,36 @@ export function pickProbes(probes: Record<string, string>, wanted: string): [num
   return (carriers.length ? carriers : all).slice(0, 3)
 }
 
+/** The separators a probe's name is cut at. */
+const BREAK = /[\s\-_·/|:：]/
+
+/**
+ * The names as short as they stay telling: under the table's figures there is
+ * room for a couple of characters, and "北京电信", "北京联通" and "北京移动" cut to
+ * width were "北京…" three times. Carriers that all differ go by the carrier;
+ * other names lose what they share at the front or the back, up to a separator,
+ * or a place name in Han characters, which stand with none, off the front.
+ */
+export function shortNames(names: string[]): string[] {
+  if (names.length < 2) return names
+  const carriers = names.map((name) => CARRIERS.map((re) => re.exec(name)?.[0]).filter(Boolean))
+  const kinds = new Set(names.map((name) => CARRIERS.findIndex((re) => re.test(name))))
+  if (carriers.every((found) => found.length === 1) && kinds.size === names.length) return carriers.map(([found]) => found!)
+  const [first] = names
+  let head = 0
+  let tail = 0
+  for (let i = 1; i <= first.length && names.every((n) => n.startsWith(first.slice(0, i))); i++) if (BREAK.test(first[i - 1])) head = i
+  for (let i = 1; i <= first.length && names.every((n) => n.endsWith(first.slice(-i))); i++) if (BREAK.test(first[first.length - i])) tail = i
+  if (!head) {
+    let same = 0
+    while (same < first.length && /\p{Script=Han}/u.test(first[same]) && names.every((n) => n[same] === first[same])) same++
+    while (same >= 2 && names.some((n) => n.length - same < 2)) same--
+    if (same >= 2) head = same
+  }
+  const cut = names.map((n) => n.slice(head, Math.max(head, n.length - tail)).trim())
+  return cut.every(Boolean) ? cut : names
+}
+
 /**
  * The newest sample `last`, if it is recent enough to count as the current
  * reading: within two of the strip's blocks (`slot` seconds each) of `end`

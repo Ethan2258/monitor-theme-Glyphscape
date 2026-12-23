@@ -1,6 +1,7 @@
 import { setPondTheme, stir, syncPond } from "@/lib/pond"
 import { setRealmTheme, syncRealm } from "@/lib/realm"
 import { hush } from "@/lib/still"
+import { headed, swapper } from "@/lib/swap"
 
 /**
  * The page's palette, and how it changes: the page switches at once under a
@@ -20,7 +21,6 @@ export const FADE = 560
 type Point = { x: number; y: number }
 
 let fading: ReturnType<typeof setTimeout> | undefined
-let swapSeq = 0
 let globeSync: (() => void) | null = null
 
 /** Registers the mounted Globe's immediate repaint hook without eagerly bundling Globe.tsx. */
@@ -55,38 +55,30 @@ function atOnce(toggle: () => void) {
 
 /**
  * The snapshot way: `toggle` applied at once inside a view transition, so the
- * new page dissolves cleanly over the old snapshot (`mix-blend-mode: normal`).
- * `.palette-swap` holds the page's own transitions of colour until the dissolve
- * is over. It goes on with the new palette, not before, so that the page's
- * styles, two thousand elements of them, are worked out once.
- * Sequence-guarded so rapid toggles never strip `.palette-swap` from a newer swap.
+ * new page dissolves cleanly over the old snapshot (`mix-blend-mode: normal`),
+ * the page's own transitions of colour held meanwhile (lib/swap.ts).
  */
+const swap = swapper(root.classList, (change) => document.startViewTransition(change))
 function crossFade(toggle: () => void): boolean {
   if (!canCrossFade()) return false
-  const seq = ++swapSeq
-  const swap = document.startViewTransition(() => {
+  swap(() => {
     clearTimeout(fading)
     root.classList.remove("palette-fade")
-    root.classList.add("palette-swap")
     toggle()
   })
-  void swap.ready.catch(() => {})
-  void swap.updateCallbackDone.catch(() => {})
-  void swap.finished
-    .finally(() => {
-      if (swapSeq === seq) root.classList.remove("palette-swap")
-    })
-    .catch(() => {})
   return true
 }
 
-/** Switches the palette: blended over FADE when `animate`, otherwise at once. */
-export function applyPalette(dark: boolean, animate = false, afterToggle?: () => void) {
-  // Already there (the page following a change it has just made): nothing to do.
-  if (root.classList.contains("dark") === dark) {
-    afterToggle?.()
-    return
-  }
+// Where light and dark were last told to go; boot.js set the class first.
+const turning = headed(root.classList.contains("dark"))
+
+/** Switches the palette at once; nothing to do where the page is there already, or on its way. */
+export function applyPalette(dark: boolean) {
+  if (turning(dark)) change(dark, false)
+}
+
+/** Light to dark or back: blended over FADE when `animate`, otherwise at once. */
+function change(dark: boolean, animate: boolean, afterToggle?: () => void) {
   const blend = animate && !reduced.matches
   const toggle = () => {
     root.classList.toggle("dark", dark)
@@ -170,35 +162,37 @@ export function transitionScene(wraith: boolean, prepare: () => Promise<unknown>
     return false
   }
   const seq = ++sceneSeq
-  const change = () => {
+  const toggle = () => {
     root.classList.toggle("wraith", wraith)
     commit()
     syncPond()
     syncRealm()
     syncGlobeTheme()
   }
-  const swap = () => {
+  const go = () => {
     if (seq !== sceneSeq) return
     hush(FADE + 80)
     // Hidden meanwhile, there is no transition to be had.
-    if (!crossFade(change)) atOnce(change)
+    if (!crossFade(toggle)) atOnce(toggle)
   }
   const engine = prepare()
   // Failing, the scene asks for it again itself.
-  if (engine) void Promise.race([engine, new Promise((r) => setTimeout(r, ENGINE_WAIT))]).then(swap, swap)
-  else swap()
+  if (engine) void Promise.race([engine, new Promise((r) => setTimeout(r, ENGINE_WAIT))]).then(go, go)
+  else go()
   return true
 }
 
 /**
  * Changes the palette with a blend. `update` brings the rest of the page into
  * the new state -- the toggle's own icon among it. Live figures that arrive
- * meanwhile wait until the blend is done, so no long frame lands in it.
+ * meanwhile wait until the blend is done, so no long frame lands in it. Where
+ * the palette stays as it is (light by hand to light by the system), `update` alone.
  */
 export function transitionPalette(dark: boolean, at: Point | undefined, update: () => void) {
+  if (!turning(dark)) return update()
   hush(FADE + 80)
   // Before the change: it measures the water, and a view transition just begun
   // has the whole page's styles to work out for anyone who asks.
   if (at && !reduced.matches) stir(at)
-  applyPalette(dark, true, update)
+  change(dark, true, update)
 }

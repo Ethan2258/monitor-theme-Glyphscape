@@ -15,7 +15,7 @@ const FIELD =
   "h-10 rounded-lg border bg-card text-base sm:h-[34px] touch:h-11 outline-none transition-colors hover:border-ring focus-visible:border-focus focus-visible:ring-1 focus-visible:ring-focus md:text-xs"
 
 /** The chosen segment of a segmented control: a step up from its trough, which in the dark is lighter, not darker. */
-export const RAISED = "bg-card shadow-xs dark:bg-[color-mix(in_srgb,var(--foreground)_13%,var(--card))]"
+export const RAISED = "bg-card shadow-xs dark:bg-[color-mix(in_srgb,var(--foreground)_11%,var(--card))]"
 
 /**
  * Search and order, at the end of the row the group tabs are on. Deliberately
@@ -54,7 +54,7 @@ export function Toolbar({ query, sort, view, ping = true, onQuery, onSort, onVie
   const sorts = SORTS.filter(([key]) => ping || key !== "ping").map(([value, label]) => ({ value, label }))
   const current = sorts.find((s) => s.value === sort)?.label ?? sorts[0].label
   return (
-    <div className="flex w-full items-center gap-2 sm:w-auto sm:flex-[1_1_14rem] xl:ml-auto xl:flex-none">
+    <div className="flex w-full items-center gap-2 sm:w-auto sm:flex-[1_1_18rem] xl:ml-auto xl:flex-none">
       <div className="group/search relative min-w-0 flex-1 xl:w-44 xl:flex-none">
         <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
         <input

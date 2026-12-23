@@ -185,13 +185,11 @@ const Wake = memo(function Wake({ series }: { series: { at: number; rx: number; 
 })
 
 /** One figure of the row beneath: a label, the figure, and a quieter line under it. */
-function Stat({ label, children, foot, wide = false, money: amount = false }: { label: string; children: React.ReactNode; foot?: React.ReactNode; wide?: boolean; money?: boolean }) {
+function Stat({ label, children, foot, wide = false }: { label: string; children: React.ReactNode; foot?: React.ReactNode; wide?: boolean }) {
   return (
     // Two to a row on a phone; above it all in one row, a hairline between each.
-    // `wide` takes a share and a half, for a figure that is two figures. On a
-    // phone the two amounts (`money`) share the second row, after today's
-    // traffic and what expires next.
-    <div className={cn("min-w-0 sm:min-w-[8.5rem] sm:border-l sm:pl-5 sm:first:border-l-0 sm:first:pl-0", wide ? "sm:flex-[1.5]" : "sm:flex-1", amount && "max-sm:order-1")}>
+    // `wide` takes a share and a half, for a figure that is two figures.
+    <div className={cn("min-w-0 sm:min-w-[8.5rem] sm:border-l sm:pl-5 sm:first:border-l-0 sm:first:pl-0", wide ? "sm:flex-[1.5]" : "sm:flex-1")}>
       <dt className="text-xs text-muted-foreground">{label}</dt>
       {/* The figures' own font sits a pixel off the text's and made its line that
           much taller: held to the line's height, so the lines beneath line up. */}
@@ -210,8 +208,8 @@ function inOrder({ cny, usd, primary }: { cny: number; usd: number; primary: "CN
 /**
  * The overview, set straight on the water at the head of the page: how many
  * nodes are up, how fast the fleet is moving data right now, and a row of what
- * matters beneath -- today's traffic, what the fleet costs a month, what is left
- * of what has been paid, and what expires next.
+ * matters beneath -- today's traffic, what expires next, what the fleet costs a
+ * month, and what is left of what has been paid.
  *
  * Every figure is of `nodes`, which is whatever the list below is narrowed to.
  * The block is `data-pond-avoid`: the fish swim round it and fade beneath it;
@@ -329,23 +327,19 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
       {/* Tighter on a phone, where the overview, the globe and the chips all
           come before the first card. */}
       <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-4 border-t pt-5 sm:mt-6 sm:flex sm:flex-wrap sm:gap-y-6 sm:pt-6 lg:max-xl:grid lg:max-xl:grid-cols-2 lg:max-xl:gap-x-8 [&>*]:lg:max-xl:border-l-0 [&>*]:lg:max-xl:pl-0">
-        <Stat wide label="今日流量" foot={`累计 ↓${trafficBytes(add((n) => n.total_rx), trafficBase)} ↑${trafficBytes(add((n) => n.total_tx), trafficBase)}`}>
+        <Stat wide label="今日流量" foot={
+          // Likewise: on the narrowest phones the two totals are 6px more than a half.
+          <span className="whitespace-normal">
+            <span className="whitespace-nowrap">累计 ↓{trafficBytes(add((n) => n.total_rx), trafficBase)}</span>{" "}
+            <span className="whitespace-nowrap">↑{trafficBytes(add((n) => n.total_tx), trafficBase)}</span>
+          </span>
+        }>
           {/* Either whole on a line of its own where a phone's half is too narrow for both. */}
           <span className="max-sm:text-base/none">
             <span className="tnum mr-2 whitespace-nowrap">↓ {trafficBytes(add((n) => n.day_rx), trafficBase)}</span>{" "}
             <span className="tnum whitespace-nowrap text-muted-foreground">↑ {trafficBytes(add((n) => n.day_tx), trafficBase)}</span>
           </span>
         </Stat>
-        {cost && (
-          <Stat money label="月均支出" foot={spend.count ? spent.second : "还没有填写价格"}>
-            <span className="tnum">{spend.count ? spent.first : "—"}</span>
-          </Stat>
-        )}
-        {cost && (
-          <Stat money label="剩余价值" foot={left.count ? kept.second : "没有可折算的"}>
-            <span className="tnum">{left.count ? kept.first : "—"}</span>
-          </Stat>
-        )}
         <Stat
           label="最近到期"
           foot={
@@ -373,6 +367,16 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
             <span className="block truncate" data-tip={next?.node.name} data-tip-overflow="">{next ? next.node.name : "—"}</span>
           )}
         </Stat>
+        {cost && (
+          <Stat label="月均支出" foot={spend.count ? spent.second : "还没有填写价格"}>
+            <span className="tnum">{spend.count ? spent.first : "—"}</span>
+          </Stat>
+        )}
+        {cost && (
+          <Stat label="剩余价值" foot={left.count ? kept.second : "没有可折算的"}>
+            <span className="tnum">{left.count ? kept.first : "—"}</span>
+          </Stat>
+        )}
       </dl>
 
       {cost && (spend.count > 0 || left.count > 0) && (

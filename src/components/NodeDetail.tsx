@@ -957,7 +957,7 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
       ? { text: "长期" }
       : expired
         ? { text: `${node.expires_at} 已过期 ${-days} 天`, tone: expiryTone(days) }
-        : { text: `${node.expires_at} 到期`, tone: expiryTone(days) },
+        : { text: `${node.expires_at} ${days === 0 ? "今天到期" : "到期"}`, tone: expiryTone(days) },
   ]
   const goneSeconds = node.online ? 0 : Math.floor(sinceSeen(node) / 60) * 60
 

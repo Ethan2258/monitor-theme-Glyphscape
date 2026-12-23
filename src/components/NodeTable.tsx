@@ -1,7 +1,7 @@
 import { memo } from "react"
 
 import { PingCell, type OpenNode } from "@/components/CardPing"
-import { Country, daysLeft, deployed, NodeLink } from "@/components/NodeCard"
+import { About, Country, daysLeft, deployed, NodeLink } from "@/components/NodeCard"
 import { Card } from "@/components/ui/card"
 import type { Node } from "@/lib/api"
 import { convert, remaining, type Rates } from "@/lib/cost"
@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils"
 
 // One grid for the heading and every row, so the columns line up. Each
 // column at its narrowest still holds its longest usual figure (the load
-// average, "超时 · 67 · 134 ms", "剩余 ¥788.82 · 1000 天到期"), and all of them
+// average, three round trips of four digits, "剩余 ¥788.82 · 1000 天到期"), and all of them
 // together, with the gaps and padding, come to 75rem: the 1215px a 1280 window
 // leaves the table, so it is whole wherever it is offered, with no sideways
 // scroll cutting off the price column.
@@ -62,7 +62,8 @@ function SortHeader({
   onSort?: (next: SortKey) => void
 }) {
   const active = activeSort === sortKey
-  if (!onSort) return <span role="columnheader">{label}</span>
+  const title = unit ? `${label} ${unit}` : label
+  if (!onSort) return <span role="columnheader">{title}</span>
   return (
     <span role="columnheader" aria-sort={active ? (asc ? "ascending" : "descending") : "none"} className="min-w-0">
       <button
@@ -74,7 +75,7 @@ function SortHeader({
           active && "font-medium text-foreground",
         )}
       >
-        <span className="truncate">{label}{unit && ` ${unit}`}</span>
+        <span className="truncate">{title}</span>
         {active && (
           <span aria-hidden className="tnum shrink-0 text-[10px] leading-none text-muted-foreground">
             {asc ? "↑" : "↓"}
@@ -184,8 +185,11 @@ const Row = memo(function Row({ n, price, ping, rates, primary, onOpen }: {
             <NodeLink id={n.id}>{n.name}</NodeLink>
           </span>
         </div>
-        <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
-          {n.public_remark || [n.virt !== "none" && n.virt, n.arch, n.cpu_cores ? `${n.cpu_cores} 核` : ""].filter(Boolean).join(" · ") || "等待首次上报"}
+        <div className="mt-0.5 text-[11px] text-muted-foreground">
+          <About
+            remark={n.public_remark}
+            kind={[n.virt !== "none" && n.virt, n.arch, n.cpu_cores ? `${n.cpu_cores} 核` : ""].filter(Boolean).join(" · ") || "等待首次上报"}
+          />
         </div>
       </div>
       <div role="cell" className="tnum min-w-0 text-xs">

@@ -223,6 +223,23 @@ const Price = memo(function Price({ price, currency, billing_cycle, days, rates,
 })
 
 /**
+ * The line under a node's name, on its card and in the table: what the operator
+ * wants a visitor to know about it, in their words, then what kind of machine
+ * it is. The kind is there whole or not at all: where the remark leaves it no
+ * room it wraps out of the one line shown, though a screen reader still has it.
+ * A line of its own for the remark left every card without one a line of nothing.
+ */
+export function About({ remark, kind }: { remark: string | undefined; kind: string }) {
+  if (!remark) return <span className="block truncate">{kind}</span>
+  return (
+    <span className="flex h-[1lh] min-w-0 flex-wrap overflow-hidden" data-tip={`${remark}\n${kind}`}>
+      <span className="max-w-full truncate">{remark}</span>
+      <span className="whitespace-pre"> · {kind}</span>
+    </span>
+  )
+}
+
+/**
  * Who and where the node is, and its state: the card's head, compared on the
  * plain values it shows, so the pushes that move only the figures below leave
  * it as it was.
@@ -251,11 +268,7 @@ const CardHead = memo(function CardHead({ node, name, os, virt, arch, remark, da
         </div>
         <p className="mt-1 flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
           {os && <OsIcon os={os} />}
-          {/* What the operator wants a visitor to know about this node, in
-              their words, in place of what kind of machine it is, as in the
-              table; whole on the node's page. A line of its own left every
-              card without one a line of nothing. */}
-          <span className="truncate" data-tip={remark ? `${remark}\n${kind}` : undefined}>{remark || kind}</span>
+          <About remark={remark} kind={kind} />
         </p>
       </div>
       {/* State right, identity left, one line each. */}

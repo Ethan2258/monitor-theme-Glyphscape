@@ -178,7 +178,7 @@
       }
       if (lost) loss[task_id] = (100 * lost) / rows
     }
-    return { metrics, ping, step, probes: series === "metrics" ? {} : { 1: "电信", 2: "联通", 3: "移动" }, loss }
+    return { metrics, ping, step, probes: series === "metrics" ? {} : { 1: "北京电信", 2: "北京联通", 3: "北京移动" }, loss }
   }
 
   // ---- routing ----
