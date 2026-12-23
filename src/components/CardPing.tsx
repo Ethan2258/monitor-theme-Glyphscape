@@ -283,10 +283,11 @@ function ProbeRow({ line, hours }: { line: ProbeLine; hours: number }) {
   return (
     <div className={`${PING_ROW} text-xs`}>
       <span className="truncate text-muted-foreground transition-colors group-hover/ping:text-foreground" data-tip={`${line.name} · ${summary}`}>{line.name}</span>
-      {/* No hint of its own, and no gaps to fall into: each slot wraps the 1 px
-          hairline after it as padding around the painted bar, so all 30 bars
-          keep identical width and corners while a pointer sweeping across goes
-          slot to slot with zero long-summary flashes in between. */}
+      {/* No hint of its own, and no gaps to fall into: the 1 px hairline after
+          each bar is the slot's own padding, which its colour stops short of,
+          so a pointer sweeping across goes slot to slot. One element a slot:
+          a bar inside each made these two thirds of a card's elements, and
+          every change of palette restyles them all. */}
       <span
         className="keep-colors -mr-px flex h-2.5 min-w-0"
         role="img"
@@ -295,11 +296,10 @@ function ProbeRow({ line, hours }: { line: ProbeLine; hours: number }) {
         {line.slots.map((v, i) => (
           <span
             key={i}
-            className="h-full min-w-0 flex-1 pr-px"
+            // The right corners a pixel more: the padding takes that much off.
+            className={cn("h-full min-w-0 flex-1 rounded-l-[1px] rounded-r-[2px] bg-clip-content pr-px", shade(v, line.typical))}
             data-tip={`${hhmm(line.start + i * step)} · ${v === undefined ? "无数据" : ms(v)}`}
-          >
-            <span className={cn("block h-full w-full rounded-[1px]", shade(v, line.typical))} />
-          </span>
+          />
         ))}
       </span>
       <span className={cn("tnum text-right whitespace-nowrap", latencyTone(line.latest))} data-tip={summary}>

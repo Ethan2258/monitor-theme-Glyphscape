@@ -37,7 +37,11 @@ export function canCrossFade(): boolean {
   return typeof document.startViewTransition === "function" && !reduced.matches && !document.hidden
 }
 
-/** Switches `toggle` in at once, everything held still. */
+/**
+ * Switches `toggle` in at once, everything held still: for a switch with no
+ * snapshot over it. It costs the whole page's styles twice, once held and once
+ * let go; under a view transition `.palette-swap` holds them instead.
+ */
 function atOnce(toggle: () => void) {
   clearTimeout(fading)
   root.classList.remove("palette-fade")
@@ -52,15 +56,19 @@ function atOnce(toggle: () => void) {
 /**
  * The snapshot way: `toggle` applied at once inside a view transition, so the
  * new page dissolves cleanly over the old snapshot (`mix-blend-mode: normal`).
+ * `.palette-swap` holds the page's own transitions of colour until the dissolve
+ * is over. It goes on with the new palette, not before, so that the page's
+ * styles, two thousand elements of them, are worked out once.
  * Sequence-guarded so rapid toggles never strip `.palette-swap` from a newer swap.
  */
-function crossFade(toggle: () => void | Promise<void>): boolean {
+function crossFade(toggle: () => void): boolean {
   if (!canCrossFade()) return false
   const seq = ++swapSeq
-  root.classList.add("palette-swap")
-  const swap = document.startViewTransition(async () => {
-    const res = toggle()
-    if (res && typeof (res as Promise<void>).then === "function") await res
+  const swap = document.startViewTransition(() => {
+    clearTimeout(fading)
+    root.classList.remove("palette-fade")
+    root.classList.add("palette-swap")
+    toggle()
   })
   void swap.ready.catch(() => {})
   void swap.updateCallbackDone.catch(() => {})
@@ -88,13 +96,13 @@ export function applyPalette(dark: boolean, animate = false, afterToggle?: () =>
   // The snapshot dissolves cleanly; the scenes and globe switch at once beneath it.
   if (
     blend &&
-    crossFade(() =>
-      atOnce(() => {
-        setPondTheme(dark, 0)
-        setRealmTheme(dark, 0)
-        toggle()
-      }),
-    )
+    crossFade(() => {
+      // The page first: the scenes measure themselves as they repaint, which
+      // before the class went on worked out every style in the old palette.
+      toggle()
+      setPondTheme(dark, 0)
+      setRealmTheme(dark, 0)
+    })
   ) {
     return
   }
@@ -130,12 +138,10 @@ export function applyScene(wraith: boolean, animate = false) {
   }
   hush(FADE + 80)
   if (
-    crossFade(() =>
-      atOnce(() => {
-        root.classList.toggle("wraith", wraith)
-        syncGlobeTheme()
-      }),
-    )
+    crossFade(() => {
+      root.classList.toggle("wraith", wraith)
+      syncGlobeTheme()
+    })
   ) {
     return
   }
@@ -164,19 +170,18 @@ export function transitionScene(wraith: boolean, prepare: () => Promise<unknown>
     return false
   }
   const seq = ++sceneSeq
-  const change = () =>
-    atOnce(() => {
-      root.classList.toggle("wraith", wraith)
-      commit()
-      syncPond()
-      syncRealm()
-      syncGlobeTheme()
-    })
+  const change = () => {
+    root.classList.toggle("wraith", wraith)
+    commit()
+    syncPond()
+    syncRealm()
+    syncGlobeTheme()
+  }
   const swap = () => {
     if (seq !== sceneSeq) return
     hush(FADE + 80)
     // Hidden meanwhile, there is no transition to be had.
-    if (!crossFade(change)) change()
+    if (!crossFade(change)) atOnce(change)
   }
   const engine = prepare()
   // Failing, the scene asks for it again itself.
@@ -192,6 +197,8 @@ export function transitionScene(wraith: boolean, prepare: () => Promise<unknown>
  */
 export function transitionPalette(dark: boolean, at: Point | undefined, update: () => void) {
   hush(FADE + 80)
-  applyPalette(dark, true, update)
+  // Before the change: it measures the water, and a view transition just begun
+  // has the whole page's styles to work out for anyone who asks.
   if (at && !reduced.matches) stir(at)
+  applyPalette(dark, true, update)
 }

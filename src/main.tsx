@@ -19,7 +19,14 @@ const tint = () => {
 }
 tint()
 document.head.append(bar)
-new MutationObserver(tint).observe(document.documentElement, { attributeFilter: ["class"] })
+// Only for a change of palette, and in the next frame, which works the page's
+// styles out anyway: read on the spot, they were worked out for this alone.
+const palette = () => ["dark", "wraith"].map((c) => document.documentElement.classList.contains(c)).join()
+let tinted = palette()
+new MutationObserver(() => {
+  if (tinted === (tinted = palette())) return
+  requestAnimationFrame(tint)
+}).observe(document.documentElement, { attributeFilter: ["class"] })
 // Where the palette blends on the root itself (`.palette-fade`), the class can go
 // while the colour is still on its way: read again once it is there.
 for (const over of ["transitionend", "transitioncancel"] as const) {

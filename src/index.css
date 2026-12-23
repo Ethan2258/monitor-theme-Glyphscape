@@ -249,7 +249,15 @@
   /* The browser sets a button's back to normal, which drew the figures in one
      (the node page's latencies) wider apart than those beside it. */
   button { word-spacing: inherit; }
-  ::selection { background: color-mix(in srgb, var(--foreground) 18%, transparent); }
+  /* On the body, from which Chrome hands it down: said of every element, it had
+     Chrome restyle the whole page as a view transition began, ahead of the
+     snapshot a change of palette or of page waits for, and made each restyling
+     a fifth longer. Firefox and Safari do not hand it down (`app-region` tells
+     them apart), nor does Chrome before 131, which keeps its own blue. */
+  body::selection { background: color-mix(in srgb, var(--foreground) 18%, transparent); }
+  @supports not (-webkit-app-region: none) {
+    ::selection { background: color-mix(in srgb, var(--foreground) 18%, transparent); }
+  }
 }
 
 /* Every figure is set in the pond's monospace: digits of one width keep live
@@ -433,6 +441,14 @@
    is named by a class: `:not(:has(> .realm))` asked every element on the page
    about its children on each frame of the blend. */
 :root.palette-fade *:not(.scene-band) {
+  transition: none !important;
+}
+/* Under a snapshot (`crossFade`) no colour may still be on its way: the new page
+   has to be whole as it is uncovered. By name, the transitions of colour and
+   the veil above, rather than `*`, which had every element on the page restyled
+   once more when the class came off. */
+:root.palette-swap :is(.transition-colors, .transition),
+:root.palette-swap .isolate::after {
   transition: none !important;
 }
 
