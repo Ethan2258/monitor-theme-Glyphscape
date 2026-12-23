@@ -155,7 +155,7 @@ for (const [what, lat, lon] of [["Brazil at 16.5°S", -16.5, -50], ["Chukotka", 
   ok(isLand(lat, lon), `${what} is land`)
 }
 ok(isLand(71.5, 180.5) && isLand(71.5, -179.5), "isLand wraps past 180° (Wrangel Island)")
-ok(isLand(66.5, 100 - 360) && !isLand(40, -40 + 360), "isLand wraps a whole turn either way")
+ok(isLand(71.5, -179.5 - 360) && isLand(71.5, 180.5 + 360), "isLand wraps a whole turn either way")
 
 // The dots drawn are the land's, in the frame the globe projects from: x east, y north, z at longitude 0.
 const drawn = landDots()

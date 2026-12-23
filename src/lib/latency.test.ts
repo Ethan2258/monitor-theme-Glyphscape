@@ -56,6 +56,17 @@ eq(shortNames(["北京电信", "北京联通", "上海电信"]), ["北京电信"
 eq(shortNames(["上海电信CN2", "上海电信163", "上海联通"]), ["电信CN2", "电信163", "联通"], "同城两条电信去掉城市")
 eq(shortNames(["Shanghai Telecom", "Shanghai Unicom", "Shanghai Mobile"]), ["电信", "联通", "移动"], "英文运营商名太长，写中文")
 eq(shortNames(["电信(北京)", "电信(上海)"]), ["北京", "上海"], "括号一并去掉")
+for (const whole of [
+  ["电信(北京)", "电信(上海)", "联通(北京)"],
+  ["Google DNS (8.8.8.8)", "Cloudflare DNS (1.1.1.1)"],
+  ["Tokyo (NTT)", "Osaka (KDDI)", "Seoul (KT)"],
+  ["(HK) CN2", "(JP) CMI"],
+  ["HK (CN2) a", "HK (CMI) b"],
+]) eq(shortNames(whole), whole, "不留下半边括号")
+eq(shortNames(["HK (CN2)", "HK (CMI)"]), ["CN2", "CMI"], "整对括号可以去掉")
+eq(shortNames(["北京电信1", "北京电信2"]), ["电信1", "电信2"], "不从运营商名中间切")
+eq(shortNames(["深圳联通一", "深圳联通二"]), ["联通一", "联通二"], "不从运营商名中间切（汉字尾）")
+eq(shortNames(["SK Telecom", "China Unicom", "HK Mobile"]), ["SK Telecom", "China Unicom", "HK Mobile"], "境外运营商不写成三网")
 eq(shortNames(["a-b-c", "a-c"]), ["a-b-c", "a-c"], "相同的前后段重叠时不切")
 eq(shortNames(["北京电信"]), ["北京电信"], "只有一个就用全名")
 eq(shortNames([]), [], "没有探测点")

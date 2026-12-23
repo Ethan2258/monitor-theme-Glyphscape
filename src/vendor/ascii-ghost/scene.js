@@ -822,7 +822,7 @@ export function mount(canvas, opts = {}) {
     // now and then a few words surface in the fog, letter by letter, and sink again
     if (!embed && (nextWhisper -= dt) <= 0) {
       const text = WHISPERS[(Math.random() * WHISPERS.length) | 0];
-      // [patch] Never past the right edge: on a phone's 44 columns the longest line ran off it.
+      // [patch] Never past the right edge: on a phone's 65 columns the longest line, 30 of them, ran off it.
       whisper = { text, t0: time, i: Math.floor(Math.max(0, Math.min(cols * (0.15 + Math.random() * 0.6), cols - text.length * 2))), j: Math.floor(rows * (0.12 + Math.random() * 0.5)) };
       nextWhisper = 22 + Math.random() * 26;
     }

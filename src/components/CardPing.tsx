@@ -451,7 +451,7 @@ export const PingCell = memo(function PingCell({ id, onOpen }: { id: number; onO
       } : undefined}
       className={cn(
         "tnum min-w-0 text-xs",
-        clickable && "group/ping -mx-1.5 cursor-pointer rounded-md px-1.5 py-1 transition-colors outline-none hover:bg-card hover:ring-1 hover:ring-border focus-visible:ring-2 focus-visible:ring-focus",
+        clickable && "group/ping -mx-1.5 cursor-pointer rounded-md px-1.5 py-1 transition-colors outline-none hover:bg-card hover:ring-1 hover:ring-border dark:hover:bg-secondary focus-visible:ring-2 focus-visible:ring-focus",
       )}
     >
       {!show ? null : lines.length ? (
@@ -462,7 +462,7 @@ export const PingCell = memo(function PingCell({ id, onOpen }: { id: number; onO
                 {l.latest === undefined ? "—" : l.latest === null ? "超时" : l.latest < 1 ? "<1" : Math.round(l.latest)}
               </span>
               {/* On two lines where one will not hold what tells it apart: "北京 / 电信". */}
-              <span className="mt-0.5 line-clamp-2 font-sans text-[11px] text-balance wrap-anywhere text-muted-foreground transition-colors group-hover/ping:text-foreground">{names[i]}</span>
+              <span className="mt-0.5 line-clamp-2 font-sans text-[11px] [word-spacing:normal] text-balance wrap-anywhere text-muted-foreground transition-colors group-hover/ping:text-foreground">{names[i]}</span>
             </span>
           ))}
           {lines.length > 3 && <span className="mt-4.5 shrink-0 text-[11px] text-muted-foreground">+{lines.length - 3}</span>}

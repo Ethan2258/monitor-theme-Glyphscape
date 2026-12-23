@@ -111,7 +111,7 @@ const StatusBadge = memo(function StatusBadge({ word, label, full, tone }: { wor
       />
       {/* In a card narrower than 22 rem -- every column of a grid -- the dot
           says online and the word gives its room to the node's name. Not
-          offline: its dot is 1.2:1 from the online one, too close to tell by
+          offline: its dot is 1.1:1 from the online one, too close to tell by
           colour alone. A wider card, and the node page, keep it. */}
       <span className={cn(label && tone === "online" && "@max-[22rem]:sr-only")}>{word}</span>
       {label && <span>{label}</span>}

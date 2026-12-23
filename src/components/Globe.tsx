@@ -51,7 +51,7 @@ function readColors(el: Element): Colors {
     globe: read("--globe", "#ece8e1"),
     land: read("--globe-land", "#3b3936"),
     marker: read("--marker", "#c8623f"),
-    offline: read("--offline", "#9a958e"),
+    offline: read("--offline", "#7d7871"),
     dark: root.classList.contains("dark"),
     wraith: root.classList.contains("wraith"),
   }
