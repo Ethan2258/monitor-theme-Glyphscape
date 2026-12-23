@@ -446,12 +446,13 @@
 :root.palette-fade *:not(.scene-band) {
   transition: none !important;
 }
-/* Under a snapshot (`crossFade`) no colour may still be on its way: the new page
-   has to be whole as it is uncovered. By name, the transitions of colour and
-   the veil above, rather than `*`, which had every element on the page restyled
-   once more when the class came off. */
-:root.palette-swap .transition-colors,
-:root.palette-swap .isolate::after {
+/* Held while the palette is switched at once, and under a snapshot until it is
+   over (lib/palette.ts), where the new page has to be whole as it is uncovered.
+   By name, everything that has a transition, and the veil above: a rule for `*`
+   made the browser style the whole page again to let go of it. palette.test.ts
+   fails if one is missing. */
+:root:is(.palette-swap, .palette-hold) :is(.transition-colors, .transition-opacity, .transition-transform),
+:root:is(.palette-swap, .palette-hold) .isolate::after {
   transition: none !important;
 }
 

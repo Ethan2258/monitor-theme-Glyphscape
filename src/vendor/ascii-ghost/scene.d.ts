@@ -12,6 +12,8 @@ export type Sky = {
   setTheme(light: boolean, opts?: { duration?: number }): Promise<void>
   /** Paints a theme's static layers ahead of time, so switching never stalls. */
   warm(light: boolean): void
+  /** [patch] `gpu`: whether there is a graphics card to draw with; null until the scene has looked, undefined where it does not. */
+  stats(): { gpu: boolean | null | undefined }
   /** Stops the loop, the observers and every listener. */
   destroy(): void
 }
@@ -20,6 +22,9 @@ export function mount(canvas: HTMLCanvasElement, opts?: {
   leftTree?: boolean
   /** Most frames drawn a second; 0 or absent for every display frame. */
   fps?: number
+  /** [patch] What to ask for the next frame instead of requestAnimationFrame, and what cancels it. */
+  requestFrame?: (fn: FrameRequestCallback) => number
+  cancelFrame?: (id: number) => void
   /** Highest device pixel ratio drawn at (default 2), or a function read on each resize. */
   maxDpr?: number | (() => number)
 }): Sky

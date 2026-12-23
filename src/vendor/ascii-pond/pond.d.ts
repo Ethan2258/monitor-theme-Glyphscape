@@ -56,6 +56,9 @@ export type MountOptions = {
   pond?: Pond | null
   /** [patch] Most frames drawn a second; 0 for every display frame. */
   fps?: number
+  /** [patch] What to ask for the next frame instead of requestAnimationFrame, and what cancels it. */
+  requestFrame?: (fn: FrameRequestCallback) => number
+  cancelFrame?: (id: number) => void
   /** [patch] Highest device pixel ratio drawn at (default 2), or a function read on each resize. */
   maxDpr?: number | (() => number)
   /** [patch] false: no re-measuring on scroll or every 30 frames; the host calls measure(). */

@@ -163,6 +163,7 @@ export function mount(canvas, opts = {}) {
   let fogBand = -1, fogDue = 0; // the next band to work out (-1: all of them), and bands owed
   let tileCols = 0, tileRows = 0, tiles; // where the glow is, in coarse tiles
   let layer = null, layerFor = null, layerSlow = 0; // the WebGL glyph layer, once it is set up
+  let card = null; // [patch] whether there is a graphics card; null until it has looked
 
   // --------------------------------------------------------------- layout
 
@@ -366,7 +367,7 @@ export function mount(canvas, opts = {}) {
     if (reducedMotion.matches) wake(); // [patch] a still scene is drawn again
   }
 
-  function makeLayer() { if (!rec && !dead && opts.gpu !== false) layer ??= glyphLayer() || false; }
+  function makeLayer() { if (!rec && !dead && opts.gpu !== false) { layer ??= glyphLayer() || false; card ??= !!layer; } }
 
   /** The WebGL glyph layer, laid out for this size and font. */
   function setLayer() {
@@ -384,15 +385,19 @@ export function mount(canvas, opts = {}) {
     if (caches[key]) return caches[key];
     const mk = () => { const c = document.createElement("canvas"); c.width = canvas.width; c.height = canvas.height; const x = c.getContext("2d"); x.scale(dpr, dpr); return [c, x]; };
     const [bg, b] = mk();
-    b.fillStyle = rgba(pal.page); b.fillRect(0, 0, W, H);
+    // [patch] Filled from whole pixel to whole pixel. An edge between two makes the graphics card draw the
+    // gradient another way, with a program of its own to compile: 100 ms in the first frame of the first switch.
+    const px = (y) => Math.round(y * dpr) / dpr;
+    b.fillStyle = rgba(pal.page); b.fillRect(0, 0, W + 1, H + 1);
     if (pal.skyTop) { // light: a cooler sky overhead, warming toward the horizon
       const up = b.createLinearGradient(0, 0, 0, horizon);
       up.addColorStop(0, rgba(pal.skyTop)); up.addColorStop(1, rgba(pal.skyTop, 0));
-      b.fillStyle = up; b.fillRect(0, 0, W, horizon);
+      b.fillStyle = up; b.fillRect(0, 0, W + 1, px(horizon));
     }
     const sky = b.createLinearGradient(0, horizon - S * 0.55, 0, horizon + S * 0.05);
     sky.addColorStop(0, rgba(pal.sky, 0)); sky.addColorStop(1, rgba(pal.sky, 1));
-    b.fillStyle = sky; b.fillRect(0, horizon - S * 0.55, W, S * 0.6);
+    const skyFrom = px(horizon - S * 0.55); // [patch]
+    b.fillStyle = sky; b.fillRect(0, skyFrom, W + 1, px(horizon + S * 0.05) - skyFrom);
     b.font = font(); b.textAlign = "center"; b.textBaseline = "middle";
     if (pal.smoothGround) { // the same silhouette at full resolution
       const [tc, t] = mk();
@@ -433,7 +438,7 @@ export function mount(canvas, opts = {}) {
     const grad = embed ? v.createRadialGradient(W / 2, H * 0.48, S * 0.35, W / 2, H * 0.48, W * 0.5)
       : v.createRadialGradient(W / 2, H * 0.45, S * 0.3, W / 2, H * 0.45, Math.hypot(W, H) * 0.62);
     grad.addColorStop(0, rgba(pal.edge, 0)); grad.addColorStop(1, rgba(pal.edge, pal.edge[3]));
-    v.fillStyle = grad; v.fillRect(0, 0, W, H);
+    v.fillStyle = grad; v.fillRect(0, 0, W + 1, H + 1);
     if (embed) { // melt into the README: the bottom (ground) and top edges fade out completely
       const bot = v.createLinearGradient(0, H * 0.84, 0, H * 0.995);
       bot.addColorStop(0, rgba(pal.edge, 0)); bot.addColorStop(1, rgba(pal.edge, 1));
@@ -1443,6 +1448,9 @@ export function mount(canvas, opts = {}) {
   // restart it (`wake`); `loopReady` once it has first been started.
   let raf = 0;
   let loopReady = false;
+  // [patch] opts.requestFrame / opts.cancelFrame: the host's own clock, so what it draws beside the
+  // scene lands in the same frame and nothing wakes in between. Absent, the display's.
+  const nextFrame = opts.requestFrame ?? ((f) => requestAnimationFrame(f)), dropFrame = opts.cancelFrame ?? ((id) => cancelAnimationFrame(id));
   let sized = "";
   let resizeTimer = 0;
   let resizeFrame = 0;
@@ -1578,7 +1586,7 @@ export function mount(canvas, opts = {}) {
       drawScene(time);
       return;
     }
-    raf = requestAnimationFrame(tick);
+    raf = nextFrame(tick);
     if (opts.fps > 0 && now - drawnAt < 1000 / opts.fps - 2) return;
     drawnAt = now;
     lookForFont(now);
@@ -1587,10 +1595,10 @@ export function mount(canvas, opts = {}) {
   function wake() {
     if (!loopReady || dead || raf || !inView) return;
     lastNow = performance.now(); // and no catching up on return
-    raf = requestAnimationFrame(tick);
+    raf = nextFrame(tick);
   }
   reducedMotion.addEventListener("change", wake); // [patch]
-  raf = requestAnimationFrame(tick); // [patch] the first picture is there already: resize() drew it
+  raf = nextFrame(tick); // [patch] the first picture is there already: resize() drew it
   loopReady = true;
 
   return {
@@ -1623,7 +1631,7 @@ export function mount(canvas, opts = {}) {
       layer = false;
       if (document.fonts) document.fonts.removeEventListener("loadingdone", onFont);
       canvas.removeEventListener("contextrestored", onRestored);
-      cancelAnimationFrame(raf);
+      dropFrame(raf);
       clearTimeout(resizeTimer);
       cancelAnimationFrame(resizeFrame); // [patch]
       reducedMotion.removeEventListener("change", wake); // [patch]
@@ -1635,6 +1643,7 @@ export function mount(canvas, opts = {}) {
       removeEventListener("pointerdown", onDown);
     },
     /** Our own time per frame in ms over the last 120, and what draws the characters. */
-    stats() { const a = [...frameTimes].sort((x, y) => x - y); return { median: a[a.length >> 1], p95: a[Math.floor(a.length * 0.95)], renderer: layer && layerFor && layer.ready ? "webgl" : "2d" }; },
+    stats() { const a = [...frameTimes].sort((x, y) => x - y); return { median: a[a.length >> 1], p95: a[Math.floor(a.length * 0.95)], renderer: layer && layerFor && layer.ready ? "webgl" : "2d",
+      gpu: navigator.userAgentData ? card : undefined }; }, // [patch] whether there is a graphics card: null until it has looked, undefined where it does not
   };
 }

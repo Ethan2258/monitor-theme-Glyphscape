@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 
+import { cancelFrame, requestBeat } from "@/lib/beat"
 import { countryName } from "@/lib/countries"
 import { placeOf } from "@/lib/places"
 import {
@@ -156,12 +157,6 @@ export function Globe({ countries, selected, onPick }: {
     let hits: { code: string; x: number; y: number; reach: number }[] = []
     let raf = 0
     let last = performance.now()
-    // Cruising on its own, or at rest with only its rings pulsing, the globe is
-    // drawn at 30 frames a second, as the scenes are: some 1,200 dots a frame,
-    // and nothing in it quick enough for the eye to tell from 60. A drag, a
-    // flick or an aim runs at the display's rate.
-    let calm = false
-    let drawnAt = 0
     let inView = true
     // Whether the last frame drew a pulsing ring, the one thing that moves on a
     // globe whose view is still.
@@ -421,19 +416,21 @@ export function Globe({ countries, selected, onPick }: {
     }
 
     const tick = (now: number) => {
-      // Scheduled only while the globe is on screen: off it, the loop is
-      // cancelled outright (see `seen` below) rather than woken every frame to
-      // return at once.
-      raf = inView ? requestAnimationFrame(tick) : 0
-      if (calm && !drag && now - drawnAt < 1000 / 30 - 2) return
+      raf = 0
       const dt = Math.min(0.05, Math.max(0, (now - last) / 1000))
       last = now
-      if (!inView || !view.size) return
+      // Off screen the loop has stopped (see `seen` below) until it is back.
+      if (!inView) return
+      if (!view.size) {
+        raf = requestBeat(tick)
+        return
+      }
       const { markers, selected } = live.current
       // Set where the view is braked to a halt and nothing will start it moving
       // again without an event that wakes the loop.
       let settled = false
-      calm = false
+      // Cruising on its own, or at rest: slow enough for 30 frames a second.
+      let calm = false
 
       // Cluster the fleet eastward and anchor on the largest group; on first load
       // face it (or the initially selected country) without an intro whip.
@@ -542,18 +539,20 @@ export function Globe({ countries, selected, onPick }: {
         colors = readColors(canvas)
       }
       draw(now)
-      drawnAt = now
       // Still, with no ring pulsing and no blend under way -- reduced motion, or
       // a country picked whose nodes are all offline: each further frame would
       // draw the same picture, so the loop stops until `wake`.
-      if (settled && !pulsing && !blending) {
-        cancelAnimationFrame(raf)
-        raf = 0
-      }
+      if (settled && !pulsing && !blending) return
+      // Calm, it is drawn 30 times a second, in step with the scene behind it
+      // (lib/beat.ts): some 1,200 dots a frame, and nothing in it quick enough for
+      // the eye to tell from 60. A drag, a flick or an aim runs at the display's rate.
+      raf = calm ? requestBeat(tick) : requestAnimationFrame(tick)
     }
     const wake = () => {
-      if (raf || !inView) return
-      last = performance.now()
+      if (raf > 0 || !inView) return
+      // Waiting for the beat, it answers on the next frame instead.
+      if (raf < 0) cancelFrame(raf)
+      else last = performance.now()
       raf = requestAnimationFrame(tick)
     }
     wakeRef.current = wake
@@ -588,7 +587,9 @@ export function Globe({ countries, selected, onPick }: {
       canvas.style.cursor = "grabbing"
     }
     const move = (e: PointerEvent) => {
-      wake()
+      // Not dragging, a frame on its way will do: woken for every move, a globe
+      // at rest was drawn as often as the pointer reported itself.
+      if (drag || !raf) wake()
       const p = at(e)
       if (e.pointerType !== "touch") cursor = p
       if (!drag) {
@@ -671,7 +672,7 @@ export function Globe({ countries, selected, onPick }: {
         last = performance.now()
         if (!raf) raf = requestAnimationFrame(tick)
       } else if (!inView && raf) {
-        cancelAnimationFrame(raf)
+        cancelFrame(raf)
         raf = 0
       }
     })
@@ -701,7 +702,7 @@ export function Globe({ countries, selected, onPick }: {
       reduced.removeEventListener("change", wake)
       removeEventListener("scroll", clearOrigin, { capture: true })
       removeEventListener("resize", resize)
-      cancelAnimationFrame(raf)
+      cancelFrame(raf)
       sized.disconnect()
       seen.disconnect()
       canvas.removeEventListener("pointerdown", down)

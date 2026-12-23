@@ -1,3 +1,4 @@
+import { BEAT_FPS, cancelFrame, requestBeat } from "@/lib/beat"
 import { chunk, persist } from "@/lib/chunk"
 import type { Box, PondInstance } from "@/vendor/ascii-pond/pond.js"
 
@@ -15,10 +16,11 @@ const root = document.documentElement
  * a second rather than the display's 60 or 120. Their fish and ghosts drift
  * slowly enough that 30 reads as smooth, and at full rate the realm alone kept
  * the main thread busy nearly all the time, slowing the globe and the live
- * figures beside it on a phone. The globe turns at the same rate by itself, and
- * at the display's while it is dragged, flung or brought round to a country.
+ * figures beside it on a phone. In step with the globe and the rolling figures
+ * (lib/beat.ts); the globe turns at the display's rate while it is dragged,
+ * flung or brought round to a country.
  */
-export const SCENE_FPS = 30
+export const SCENE_FPS = BEAT_FPS
 
 const COARSE = matchMedia("(pointer: coarse), (max-width: 39.9375rem)")
 
@@ -26,10 +28,37 @@ const COARSE = matchMedia("(pointer: coarse), (max-width: 39.9375rem)")
  * The pixel density the character scenes are drawn at: 1x on a phone (a
  * finger for a pointer, or a narrow window), where the pond's canvas was
  * otherwise 780 by 2071 pixels, four times the work for glyphs that are
- * decoration behind the text. Read on each resize, so a window that narrows
- * drops to it too.
+ * decoration behind the text. And 1x without a graphics card, where each frame
+ * is painted and copied pixel by pixel by the processor. Read on each resize, so
+ * a window that narrows drops to it too.
  */
-export const sceneDpr = () => (COARSE.matches ? 1 : 2)
+export const sceneDpr = () => (COARSE.matches || cardless ? 1 : 2)
+
+const CARDLESS_KEY = "inkpond:cardless"
+let cardless = (() => {
+  try {
+    return localStorage.getItem(CARDLESS_KEY) === "1"
+  } catch {
+    return false
+  }
+})()
+
+/**
+ * What the realm has found out about the graphics card (lib/realm.ts), kept for
+ * the next visit: looking takes long enough that the pond does not do it itself.
+ * Returns whether that is news.
+ */
+export function setCardless(value: boolean): boolean {
+  if (value === cardless) return false
+  cardless = value
+  try {
+    if (value) localStorage.setItem(CARDLESS_KEY, "1")
+    else localStorage.removeItem(CARDLESS_KEY)
+  } catch {
+    // Then it is found out again on the next visit.
+  }
+  return true
+}
 
 /**
  * Calls `measure` once a frame at most whenever the head of the page, `host`,
@@ -216,6 +245,8 @@ export function startPond(canvas: HTMLCanvasElement, { feed, fish }: { feed: boo
       // A click on anything that answers a click is not a throw of food.
       ignore: 'a, button, input, textarea, select, label, [role="button"], [data-slot="card"], [data-pond-ignore]',
       fps: SCENE_FPS,
+      requestFrame: requestBeat,
+      cancelFrame,
       maxDpr: sceneDpr,
       // Measured from followLayout below instead of on every scroll and every
       // thirtieth frame.

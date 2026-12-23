@@ -38,19 +38,19 @@ export function canCrossFade(): boolean {
 }
 
 /**
- * Switches `toggle` in at once, everything held still: for a switch with no
- * snapshot over it. It costs the whole page's styles twice, once held and once
- * let go; under a view transition `.palette-swap` holds them instead.
+ * Switches `toggle` in at once, everything held still, for a switch with no
+ * snapshot over it: under a view transition `.palette-swap` holds the page
+ * instead. The hold reaches only what has a transition (`.palette-hold`,
+ * index.css): as a rule for every element, letting go of it styled the whole
+ * page a second time.
  */
 function atOnce(toggle: () => void) {
   clearTimeout(fading)
   root.classList.remove("palette-fade")
-  const hold = document.createElement("style")
-  hold.textContent = "*,*::before,*::after{transition:none!important}"
-  document.head.append(hold)
+  root.classList.add("palette-hold")
   toggle()
   void document.body.offsetWidth
-  hold.remove()
+  root.classList.remove("palette-hold")
 }
 
 /**
