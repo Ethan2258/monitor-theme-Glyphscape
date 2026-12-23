@@ -1,5 +1,5 @@
 // The latency strip's colour and depth, and which probes it shows (latency.ts). Run with `npm test`.
-import { blockTier, pickProbes, recent } from "./latency.ts"
+import { blockTier, pickProbes, recent, shortNames } from "./latency.ts"
 
 let failed = 0
 function eq(got: unknown, want: unknown, what: string) {
@@ -40,6 +40,17 @@ eq(pickProbes(probes, "联通,不存在"), [[3, "北京联通"]], "找不到的�
 eq(pickProbes({ 5: "CMCC", 6: "CT", 7: "CU" }, ""), [[6, "CT"], [7, "CU"], [5, "CMCC"]], "三网按电信、联通、移动排")
 eq(pickProbes({ 1: "电信移动", 2: "移动" }, ""), [[1, "电信移动"], [2, "移动"]], "一个探测点只占一个运营商")
 eq(pickProbes({ 1: "a", 2: "b", 3: "c", 4: "d" }, ""), [[1, "a"], [2, "b"], [3, "c"]], "没有三网时取前三个")
+
+// Under a table's figures there is room for two characters or so: what tells the names apart.
+eq(shortNames(["北京电信", "北京联通", "北京移动"]), ["电信", "联通", "移动"], "同城三网只写运营商")
+eq(shortNames(["上海电信", "北京联通", "CMCC-GZ"]), ["电信", "联通", "CMCC"], "运营商各不相同就只写运营商")
+eq(shortNames(["上海电信", "广州电信"]), ["上海电信", "广州电信"], "同一运营商要留城市")
+eq(shortNames(["edge-hk", "edge-jp"]), ["hk", "jp"], "去掉相同的前段")
+eq(shortNames(["hk edge", "jp edge"]), ["hk", "jp"], "去掉相同的后段")
+eq(shortNames(["node1", "node2"]), ["node1", "node2"], "不从词中间切")
+eq(shortNames(["a-b", "a-b"]), ["a-b", "a-b"], "切完是空的就不切")
+eq(shortNames(["北京电信"]), ["北京电信"], "只有一个就用全名")
+eq(shortNames([]), [], "没有探测点")
 
 // The current reading only while it is recent: an hour's strip has 2-minute
 // blocks, so 5 minutes; a day's has 48-minute blocks, so 96.

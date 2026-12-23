@@ -1,5 +1,4 @@
-import { LAND_BITS, LAND_H, LAND_W } from "./land.ts"
-import { cruiseLat, cruiseSpeed, lattice, nearestRegion, regionsOf, shortestArc, springStep, wrapLon } from "./globe.ts"
+import { cruiseLat, cruiseSpeed, isLand, landDots, lattice, regionsOf, shortestArc, springStep, wrapLon } from "./globe.ts"
 
 let failed = 0
 function eq(got: unknown, want: unknown, what: string) {
@@ -93,11 +92,6 @@ const leg3 = (((fleet[0].lon - fleet[2].lon) % 360) + 360) % 360
 ok(leg1 > 0 && leg2 > 0 && leg3 > 0, "tour advances steadily eastward")
 near(leg1 + leg2 + leg3, 360, 1e-6, "full tour sums to 360° eastward")
 
-// nearestRegion finds closest cluster including across ±180°.
-eq(nearestRegion(fleet, -100), 1, "nearest to Americas")
-eq(nearestRegion(fleet, 15), 2, "nearest to Europe")
-eq(nearestRegion(fleet, -175), 0, "nearest across antimeridian")
-
 // cruiseLat returns defaults safely, leans towards facing clusters, and stays continuous at ±180°.
 eq(cruiseLat([], 0), 20, "cruiseLat empty falls back to 20")
 eq(cruiseLat([{ lon: 100, lat: 28, count: 5 }], -60), 28, "cruiseLat single region returns its lat")
@@ -154,17 +148,29 @@ ok(heights.size > total * 0.98, "lattice has no rows of latitude")
 // The land bitmap. Rings that run over the antimeridian were once filled across
 // the whole map: Fiji's drew a line of land round the world, Chukotka's swapped
 // land for sea along its rows, and the South Pole was open water.
-const cells = Uint8Array.from(atob(LAND_BITS), (c) => c.charCodeAt(0))
-const landAt = (lat: number, lon: number) => {
-  const k = Math.floor(90 - lat) * LAND_W + Math.floor(lon + 180)
-  return ((cells[k >> 3] >> (7 - (k & 7))) & 1) === 1
-}
-eq(cells.length, (LAND_W * LAND_H) / 8, "land bitmap is whole")
 for (const [what, lat, lon] of [["the Pacific at 16.5°S", -16.5, -130], ["the Atlantic at 16.5°S", -16.5, -20], ["the Bering Sea", 60.5, -179.5], ["the Norwegian Sea", 66.5, 0.5], ["the North Pole", 89.5, 0.5]] as const) {
-  ok(!landAt(lat, lon), `${what} is sea`)
+  ok(!isLand(lat, lon), `${what} is sea`)
 }
 for (const [what, lat, lon] of [["Brazil at 16.5°S", -16.5, -50], ["Chukotka", 66.5, 179.5], ["Chukotka past 180°", 66.5, -175.5], ["Siberia at 66.5°N", 66.5, 100], ["the South Pole", -89.5, 0.5]] as const) {
-  ok(landAt(lat, lon), `${what} is land`)
+  ok(isLand(lat, lon), `${what} is land`)
+}
+ok(isLand(60.5, 540.5 - 360) === isLand(60.5, -179.5), "isLand wraps past 180°")
+
+// The dots drawn are the land's, in the frame the globe projects from: x east, y north, z at longitude 0.
+const drawn = landDots()
+ok(drawn.length / 3 > 1800 && drawn.length / 3 < 3500, `landDots holds the land (${drawn.length / 3})`)
+const closest = (lat: number, lon: number) => {
+  const [p, l] = [(lat * Math.PI) / 180, (lon * Math.PI) / 180]
+  const [x, y, z] = [Math.cos(p) * Math.sin(l), Math.sin(p), Math.cos(p) * Math.cos(l)]
+  let dot = -1
+  for (let i = 0; i < drawn.length; i += 3) dot = Math.max(dot, x * drawn[i] + y * drawn[i + 1] + z * drawn[i + 2])
+  return (Math.acos(Math.min(1, dot)) * 180) / Math.PI
+}
+for (const [what, lat, lon] of [["Xi'an", 34, 109], ["Kansas", 38, -98], ["the Sahara", 23, 10], ["the Amazon", -5, -62], ["Alice Springs", -24, 134]] as const) {
+  ok(closest(lat, lon) < 2.5, `a dot at ${what} (${closest(lat, lon).toFixed(1)}°)`)
+}
+for (const [what, lat, lon] of [["the South Pacific", -40, -120], ["the North Atlantic", 40, -40], ["the Indian Ocean", -30, 80]] as const) {
+  ok(closest(lat, lon) > 10, `no dot in ${what} (${closest(lat, lon).toFixed(1)}°)`)
 }
 
 if (failed) {
