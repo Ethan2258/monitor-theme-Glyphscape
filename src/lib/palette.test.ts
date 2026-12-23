@@ -3,15 +3,16 @@ import assert from "node:assert/strict"
 import { readdirSync, readFileSync } from "node:fs"
 
 /**
- * Switching the palette at once holds, by name, everything with a transition
- * (`.palette-hold`, index.css). A new `transition-*` utility missing there would
+ * A switch of palette holds, by name, everything with a transition
+ * (`.palette-swap` and `.palette-hold`, index.css). A new `transition-*` utility missing there would
  * fade by itself under the dissolve, so it is caught here instead.
  */
 const src = new URL("../", import.meta.url)
 const css = readFileSync(new URL("index.css", src), "utf8")
-const hold = /:root:is\(\.palette-swap, \.palette-hold\) :is\(([^)]*)\)/.exec(css)
+const hold = /:root:is\(\.palette-swap, \.palette-hold\) :is\((.*)\),?$/m.exec(css)
 assert.ok(hold, "index.css 里没有 .palette-hold")
-const held = new Set(hold[1].split(",").map((s) => s.trim().slice(1)))
+// As the class is written in the page, without the backslashes CSS wants before brackets.
+const held = new Set(hold[1].split(/,\s*(?=\.)/).map((s) => s.trim().slice(1).replaceAll("\\", "")))
 
 const used = new Set<string>()
 for (const file of readdirSync(src, { recursive: true, encoding: "utf8" }).map((f) => f.replaceAll("\\", "/"))) {
