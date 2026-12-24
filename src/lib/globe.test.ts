@@ -158,7 +158,7 @@ const closest = (drawn: Float32Array, lat: number, lon: number) => {
   for (let i = 0; i < drawn.length; i += 3) dot = Math.max(dot, x * drawn[i] + y * drawn[i + 1] + z * drawn[i + 2])
   return (Math.acos(Math.min(1, dot)) * 180) / Math.PI
 }
-for (const spacing of [FINE, COARSE]) {
+for (const spacing of [FINE, COARSE] as const) {
   const drawn = landDots(spacing)
   const share = drawn.length / lattice(spacing).length
   ok(share > 0.27 && share < 0.33, `${spacing}°：陆地占全球的份额 (${share.toFixed(3)})`)
@@ -168,7 +168,7 @@ for (const spacing of [FINE, COARSE]) {
   }
   // Rings that run over the antimeridian were once filled across the whole map:
   // Fiji's drew a line of land round the world at 16.5°S.
-  for (const [what, lat, lon] of [["the South Pacific", -40, -120], ["the North Atlantic", 40, -40], ["the Indian Ocean", -30, 80], ["the Pacific at 16.5°S", -16.5, -130], ["the Atlantic at 16.5°S", -16.5, -20], ["the Bering Sea", 58, -178], ["the Norwegian Sea", 67, 0.5], ["the North Pole", 89.5, 0.5], ["the Sea of Japan", 40, 134.6], ["the Black Sea", 43.2, 34.5], ["Hudson Bay", 59, -86], ["the Gulf of Mexico", 25, -90], ["the Bay of Bengal", 14, 88]] as const) {
+  for (const [what, lat, lon] of [["the South Pacific", -40, -120], ["the North Atlantic", 40, -40], ["the Indian Ocean", -30, 80], ["the Pacific at 16.5°S", -16.5, -130], ["the Atlantic at 16.5°S", -16.5, -20], ["the Bering Sea", 58, -178], ["the Norwegian Sea", 67, 0.5], ["the North Pole", 89.5, 0.5], ["the Sea of Japan", 40, 134.6], ["Hudson Bay", 59, -86], ["the Gulf of Mexico", 25, -90], ["the Bay of Bengal", 14, 88]] as const) {
     const d = closest(drawn, lat, lon)
     ok(d > spacing, `${spacing}°：${what} 没有点 (${d.toFixed(1)}°)`)
   }
@@ -176,6 +176,8 @@ for (const spacing of [FINE, COARSE]) {
   for (let i = 1; i < drawn.length; i += 3) top = Math.max(top, Math.abs(drawn[i]))
   ok(top <= Math.sin((82.001 * Math.PI) / 180), "no dot crowds the poles")
 }
+// 1.2° off the Crimea, so only the finer dots can be asked to keep clear of it.
+ok(closest(landDots(FINE), 43.2, 34.5) > FINE, "黑海没有点")
 // The islands a reader looks for, on a globe large enough to show them.
 for (const [what, lat, lon] of [["台湾", 23.7, 121], ["大不列颠", 53, -1.5], ["爱尔兰", 53.3, -8], ["本州", 36.5, 138], ["北海道", 43.4, 142.8], ["新西兰南岛", -43.8, 171], ["新西兰北岛", -38.7, 176], ["吕宋", 16.5, 121], ["爪哇", -7.3, 110], ["古巴", 21.8, -78.5], ["斯里兰卡", 7.6, 80.7], ["冰岛", 65, -18.5]] as const) {
   const d = closest(landDots(FINE), lat, lon)

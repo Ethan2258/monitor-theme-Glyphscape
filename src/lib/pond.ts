@@ -43,6 +43,9 @@ let cardless = (() => {
   }
 })()
 
+/** Whether the last look found no graphics card: the globe then draws fewer dots. */
+export const isCardless = () => cardless
+
 /**
  * What the realm has found out about the graphics card (lib/realm.ts), kept for
  * the next visit: looking takes long enough that the pond does not do it itself.
