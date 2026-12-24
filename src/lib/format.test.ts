@@ -4,7 +4,7 @@
 //
 // Nothing imports it, so the bundle never includes it.
 import {
-  axisBytes, axisTop, bytes, cpuName, cycle, daysUntil, despike, money, osName, pair, pct, percent, quarters,
+  axisBytes, axisTop, bytes, cpuName, cycle, daysUntil, despike, mirrored, money, osName, pair, pct, percent, quarters,
   RATE_FLOOR, rateAxis, sinceSeen, tickClock, timeTicks, trafficBytes, uptime, windows, withGaps,
 } from "./format.ts"
 
@@ -220,6 +220,24 @@ eq(osName("Debian GNU/Linux 12 (bookworm)"), "Debian 12", "发行版名去掉代
 eq(cpuName("Intel(R) Xeon(R) CPU E5-2680 8-Core Processor"), "Intel Xeon E5-2680", "CPU 名去掉商标和核数")
 eq(pct(100), "100\u00a0%", "百分数保留不换行空格")
 eq(pct("63.0"), "63.0\u00a0%", "字符串百分数保留不换行空格")
+
+// mirrored: a rate axis folded about its lowest rung, out above and in below,
+// so that a rate stands as far from the middle on either side.
+for (const [low, high] of [[RATE_FLOOR, 3e3], [2e5, 9e6], [RATE_FLOOR, 7e7], [RATE_FLOOR, 2e9], [5e6, 6e6]]) {
+  const axis = rateAxis(low, high)
+  const m = mirrored(axis)
+  const what = `对称轴 ${low}–${high}`
+  eq(m.domain[0], -m.domain[1], `${what}：上下一样高`)
+  eq(m.up(axis.domain[1]), m.domain[1], `${what}：最高档在顶端`)
+  eq(m.down(axis.domain[1]), m.domain[0], `${what}：最高档在底端`)
+  eq([m.up(axis.domain[0]), m.down(axis.domain[0])], [0, 0], `${what}：最低档在中线`)
+  eq([m.up(0), m.down(0)], [0, 0], `${what}：没有流量停在中线`)
+  eq(m.ticks.includes(0), true, `${what}：中线有刻度`)
+  eq(m.ticks, m.ticks.map((t) => 0 - t).reverse().map((t) => t + 0), `${what}：刻度上下对称`)
+  eq(m.ticks.length >= 3 && m.ticks.length <= 7, true, `${what}：每边 1 到 3 条，实得 ${m.ticks.length}`)
+  // Read back, a tick is one of the axis's own round figures, the same on both sides.
+  eq(m.ticks.every((t) => axis.ticks.some((v) => Math.abs(m.rate(t) / v - 1) < 1e-9)), true, `${what}：刻度读数是整档`)
+}
 
 if (failed) {
   console.error(`\n${failed} 项不通过`)
