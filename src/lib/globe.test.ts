@@ -1,5 +1,5 @@
 import {
-  COARSE, cruiseLat, cruiseSpeed, FINE, grab, landDots, lattice, limb, placeCounts, poseLon, regionsOf, shortestArc, type Bead, type Side, springStep, wrapLon,
+  COARSE, cruiseLat, cruiseSpeed, FINE, giveBack, grab, landDots, lattice, level, limb, placeCounts, poseLon, regionsOf, shortestArc, type Bead, type Side, springStep, wrapLon,
 } from "./globe.ts"
 
 let failed = 0
@@ -230,6 +230,33 @@ for (const lat of [0, 22, 35, 50, -25]) {
   for (let i = steps; i > 0; i--) view = grab(view, { x: (i / steps) * end, y: 0 }, { x: ((i - 1) / steps) * end, y: 0 })
   ok(Math.abs(view.lat - lat) < 1 && Math.abs(shortestArc(0, view.lon)) < 2, `拖出去再拖回来回到原处 ${JSON.stringify(view)}`)
 }
+// The tilt a level drag borrows to keep its hold is not the reader's: however
+// often it is drawn, let go of or drawn back and forth, at any rate of events, it
+// stays within the same few degrees, puts no tilt into the flick, and goes back
+// once let go.
+type Drawn = { lat: number; lon: number; lent?: number }
+const draw = (view: Drawn, from: number, to: number, step: number) => {
+  const n = Math.max(1, Math.round(Math.abs(to - from) / step))
+  for (let i = 0; i < n; i++) view = grab(view, { x: from + ((to - from) * i) / n, y: 0 }, { x: from + ((to - from) * (i + 1)) / n, y: 0 })
+  return view
+}
+for (const lat of [22, 35, 50, 66, -40]) for (const step of [0.01, 0.05, 0.2, 0.6]) {
+  let view: Drawn = { lat, lon: 0 }
+  for (let k = 0; k < 6; k++) {
+    view = draw(view, 0, 0.8, step)
+    ok(Math.abs(view.lat - lat) <= 10 + 1e-6, `同方向反复平拖不累积 (${lat}°，步长 ${step}，第 ${k + 1} 次 ${view.lat.toFixed(1)}°)`)
+  }
+  for (let k = 0; k < 5; k++) view = draw(draw(view, -0.8, 0.8, step), 0.8, -0.8, step)
+  ok(Math.abs(view.lat - lat) <= 10 + 1e-6, `来回平拖不累积 (${lat}°，步长 ${step}，${view.lat.toFixed(1)}°)`)
+  ok(Math.abs(level(view) - lat) < 1e-6, `平拖不改自己的俯仰，惯性里也就没有 (${lat}°，${level(view).toFixed(3)}°)`)
+  let before = Math.abs(view.lat - lat)
+  for (let t = 0; t < 1; t += 1 / 60) {
+    view = giveBack(view, 1 / 60)
+    ok(Math.abs(view.lat - lat) <= before + 1e-9 && before - Math.abs(view.lat - lat) < 1.5, "松手后平滑还回去")
+    before = Math.abs(view.lat - lat)
+  }
+  ok(!view.lent && Math.abs(view.lat - lat) < 1e-6, `一秒内还清 (${lat}°，剩 ${(view.lat - lat).toFixed(3)}°)`)
+}
 // Straight up beside the globe tilts it, no faster than the pointer goes.
 const aside = grab({ lat: 0, lon: 0 }, { x: 1.4, y: 0 }, { x: 1.4, y: -0.1 })
 ok(aside.lat < 0 === grab({ lat: 0, lon: 0 }, { x: 0, y: 0 }, { x: 0, y: -0.1 }).lat < 0 && Math.abs(aside.lat) < 7, `球外竖拖只慢慢俯仰 (${aside.lat.toFixed(1)}°)`)
@@ -259,7 +286,7 @@ ok(aside.lat < 0 === grab({ lat: 0, lon: 0 }, { x: 0, y: 0 }, { x: 0, y: -0.1 })
     for (let i = 0; i < 200; i++) slow = grab(slow, at(i / 200), at((i + 1) / 200))
     off = Math.max(off, Math.abs(flick.lat - slow.lat), Math.abs(shortestArc(flick.lon, slow.lon)))
   }
-  ok(off < 5, `甩一下和慢慢拖同一段路，转到同一处 (最多差 ${off.toFixed(1)}°)`)
+  ok(off < 2, `甩一下和慢慢拖同一段路，转到同一处 (最多差 ${off.toFixed(1)}°)`)
 }
 // It lets go of the ball little by little: no jerk on the way out over the edge.
 for (const lat of [0, 22, -35]) {
@@ -273,7 +300,7 @@ for (const lat of [0, 22, -35]) {
     rate = now
     view = after
   }
-  ok(jerk < 0.25, `竖拖出球边时转速不突变 (${lat}°，每步差 ${jerk.toFixed(2)}°)`)
+  ok(jerk < 0.1, `竖拖出球边时转速不突变 (${lat}°，每步差 ${jerk.toFixed(2)}°)`)
 }
 const wide = grab({ lat: 0, lon: 0 }, { x: 1.3, y: 0 }, { x: 1.4, y: 0 })
 ok(wide.lon < 0, "拖到球外仍往同一方向转")
@@ -304,13 +331,17 @@ ok(ringed.x >= 210, "选中的描边不压台数")
 eq(placeCounts([bead("A", 9, 150, 150), bead("B", 1, 165, 150), bead("C", 1, 135, 150), bead("D", 1, 150, 164), bead("E", 1, 150, 136)], PX, C, C, none), [], "四面都挡住就不写")
 
 // Each of these is wrong if one rule is dropped: keeping clear of counts already
-// set, keeping nearest its own bead, the largest first, below before above in
-// the lower half.
+// set, keeping nearest its own bead, the largest first, above before below in
+// the upper half and below before above in the lower.
 eq(sideOf([bead("A", 11, 146, 161), bead("B", 13, 146, 157)]).sort(), ["A:right", "B:left"], "避开已经写下的台数")
 eq(sideOf([bead("A", 13, 160, 148), bead("B", 13, 161, 143)]).sort(), ["A:left", "B:right"], "离自己的珠子最近")
 eq(sideOf([bead("A", 3, 172, 150), bead("B", 9, 169, 139)]).sort(), ["A:left", "B:right"], "台数大的先挑")
 eq(sideOf([bead("A", 13, 163, 149), bead("B", 2, 149, 156), bead("C", 10, 179, 149)]).sort(), ["A:above", "B:left", "C:right"], "上半面先上后下")
-eq(sideOf([bead("US", 12, 290, 150)]), ["US:left"], "不写到画布外面")
+eq(sideOf([bead("A", 2, 200, 170), bead("B", 1, 212, 170), bead("C", 1, 188, 170)]), ["A:below"], "下半面先下后上")
+eq(sideOf([bead("US", 12, 290, 150)]), ["US:left"], "不写到画布右边外面")
+eq(sideOf([bead("US", 12, 10, 150)]), ["US:right"], "不写到画布左边外面")
+eq(sideOf([bead("A", 2, 150, 290), bead("B", 1, 162, 290), bead("C", 1, 138, 290)]), ["A:above"], "不写到画布下边外面")
+eq(sideOf([bead("A", 2, 150, 10), bead("B", 1, 162, 10), bead("C", 1, 138, 10)]), ["A:below"], "不写到画布上边外面")
 eq(sideOf([bead("NL", 2, 156, 100), { ...bead("DE", 2, 160, 104, 10), raised: true }]), ["DE:right"], "珠子被选中的描边盖住时不写它的台数")
 
 // At the edge a bead comes in from nothing.

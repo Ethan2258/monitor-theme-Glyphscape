@@ -236,6 +236,8 @@ export function poseLon(region: Region): number {
 export interface View {
   lat: number
   lon: number
+  /** The tilt level drags have asked for to keep their hold, in degrees; `lat` holds what of it was lent (`grab`). */
+  lent?: number
 }
 
 /** A point of the disc, from its centre in radii: x right, y up. */
@@ -251,7 +253,7 @@ export interface Spot {
  */
 const HOLD = 0.8
 const LOOSE = 0.97
-/** How far a level drag may tilt the view to keep its hold: freely, and at most, in degrees. */
+/** How far a level drag may tilt the view to keep its hold, in degrees: as far as it takes, and at the very most. */
 const GIVE = 5
 const STOP = 10
 
@@ -264,6 +266,23 @@ const fade = (v: number, from: number, to: number) => {
   return t * t * (3 - 2 * t)
 }
 
+/** The tilt lent to a drag that has asked for `lent` degrees: all of it at first, then ever less. */
+const lean = (lent: number) => {
+  const over = Math.abs(lent) - GIVE
+  return over <= 0 ? lent : Math.sign(lent) * (GIVE + (STOP - GIVE) * Math.tanh(over / (STOP - GIVE)))
+}
+
+/** The latitude a view goes back to once let go: its own, without the tilt lent to level drags. */
+export const level = (view: View) => view.lat - lean(view.lent ?? 0)
+
+/** The view `dt` seconds after it was let go: what tilt it was lent goes back, most of it within a quarter of a second. */
+export function giveBack(view: View, dt: number): Required<View> {
+  // Past twice the most that is lent, more asked for makes no difference to be seen.
+  const left = clamp(view.lent ?? 0, -2 * STOP, 2 * STOP) * Math.exp(-dt * 9)
+  const lent = Math.abs(left) < 0.02 ? 0 : left
+  return { lat: level(view) + lean(lent), lon: view.lon, lent }
+}
+
 /**
  * The view after a drag from one point of the disc to another: the place on the
  * Earth that was under the first is then under the second. By the pointer's
@@ -273,16 +292,18 @@ const fade = (v: number, from: number, to: number) => {
  * North stays up, and that is not always to be had: a place away from the
  * equator can only follow a level drag if the view tilts, by ever more towards
  * the edge, and holding on whatever the cost ended up looking down on the pole.
- * So a level drag tilts it by a few degrees at most; and from the edge of the
- * disc outwards the pointer's travel alone turns it.
+ * So that tilt is lent, not given: a few degrees at most, however long the drag
+ * and however many of them, and it goes back when the globe is let go
+ * (`giveBack`). Only the pointer's own way up or down tilts it for good. And
+ * from near the edge of the disc outwards, the pointer's travel alone turns it.
  *
  * A flick comes as one long step. It is taken in short ones, so that it turns
- * the globe as the same path drawn slowly would.
+ * the globe as the same path drawn slowly would, unless it passes a pole.
  */
 export function grab(view: View, from: Spot, to: Spot): View {
-  const steps = Math.min(40, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / 0.05))
+  const steps = Math.min(100, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / 0.02))
   const at = (i: number) => ({ x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps })
-  let now = { lat: view.lat, lon: view.lon }
+  let now: View = { lat: view.lat, lon: view.lon, lent: view.lent }
   for (let i = 0; i < steps; i++) now = nudge(now, at(i), at(i + 1))
   return now
 }
@@ -293,6 +314,7 @@ function nudge(view: View, from: Spot, to: Spot): View {
   // By the pointer's travel alone.
   let dLat = (from.y - to.y) * DEG
   let dLon = ((from.x - to.x) * DEG) / Math.max(0.45, Math.cos(view.lat * RAD))
+  let lent = view.lent ?? 0
   const held = fade(Math.max(Math.hypot(from.x, from.y), Math.hypot(to.x, to.y)), HOLD, LOOSE)
   if (held > 0) {
     // On the ball. Both ends are on the disc, or it would have let go; the corner between them may not be.
@@ -309,21 +331,22 @@ function nudge(view: View, from: Spot, to: Spot): View {
       const [one, two] = [reach - lean, Math.PI - reach - lean].map((t) => shortestArc(view.lat, t * DEG))
       return Math.abs(one) <= Math.abs(two) ? one : two
     }
-    // What the pointer asks for by going up or down, and what holding on would take besides:
-    // the less of that, the further it has already tilted the view from where the same place
-    // would be seen straight on.
-    const asked = tilt(lift({ x: from.x, y: to.y }))
-    const besides = tilt(b) - asked
-    const straight = (Math.asin(clamp(height, -1, 1)) - Math.asin(clamp(a.y, -1, 1))) * DEG
     // A step near a pole may be a long way round; it is held to a few times the pointer's travel.
     const most = travel * 3
-    const exact = clamp(asked + besides * fade(Math.abs(view.lat - straight), GIVE, STOP), -most, most)
+    // What the pointer asks for by going up or down, and what holding on takes besides, which is
+    // lent. Nothing is lent at the limit of the tilt, where the view could not take it.
+    const asked = from.y === to.y ? 0 : clamp(tilt(lift({ x: from.x, y: to.y })), -most, most)
+    const besides = clamp(tilt(b) - asked, -most, most) * held
+    const borrowed = lean(lent + besides) - lean(lent)
+    const room = Math.abs(view.lat + asked + borrowed) < TILT
+    if (room) lent += besides
+    const exact = asked + (room ? borrowed : 0)
     const lat = clamp(view.lat + exact, -TILT, TILT) * RAD
     const at = Math.atan2(b.x, b.z * Math.cos(lat) - b.y * Math.sin(lat))
-    dLat += (exact - dLat) * held
+    dLat = dLat * (1 - held) + asked * held + (room ? borrowed : 0)
     dLon += (clamp(shortestArc(at * DEG, east * DEG), -most, most) - dLon) * held
   }
-  return { lat: clamp(view.lat + dLat, -TILT, TILT), lon: wrapLon(view.lon + dLon) }
+  return { lat: clamp(view.lat + dLat, -TILT, TILT), lon: wrapLon(view.lon + dLon), lent }
 }
 
 /** How solid a marker is at depth `z` (1 at the centre of the disc, 0 at its edge): it comes in from nothing. */

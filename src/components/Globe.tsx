@@ -11,8 +11,10 @@ import {
   cruiseLat,
   cruiseSpeed,
   FINE,
+  giveBack,
   grab,
   landDots,
+  level,
   limb,
   placeCounts,
   poseLon,
@@ -251,7 +253,7 @@ export function Globe({ countries, selected, onPick }: {
     const initialSelected = live.current.selected
     const initialFleet = initialMarkers.map((m) => `${m.code}${m.count}`).join()
     let regions: Region[] = initialMarkers.length ? regionsOf(initialMarkers) : []
-    const view = { lon: 105, lat: 20, size: 0, fleet: "" }
+    const view = { lon: 105, lat: 20, lent: 0, size: 0, fleet: "" }
     if (savedView && savedView.fleet === initialFleet && initialFleet) {
       view.lon = savedView.lon
       view.lat = savedView.lat
@@ -584,6 +586,12 @@ export function Globe({ countries, selected, onPick }: {
         }
       }
 
+      // Let go, the globe gives back the tilt a level drag was lent; turning to
+      // a country, it goes from where it is.
+      if (goal) view.lent = 0
+      else if (!drag && view.lent) Object.assign(view, giveBack(view, dt))
+      const steady = view.lent === 0
+
       if (drag) {
         // Pointer drag directly drives the sphere; any previous target or coasting is void.
         goal = null
@@ -631,10 +639,10 @@ export function Globe({ countries, selected, onPick }: {
         }
         // A rest after a drag runs out by the clock, and the cruise then
         // resumes, so only the other reasons to hold still can settle it.
-        calm = spin.lon === 0 && spin.lat === 0
+        calm = steady && spin.lon === 0 && spin.lat === 0
         settled = calm && (pointerInside || reduced.matches || selected !== null)
       } else {
-        calm = true
+        calm = steady
         // Uninterrupted eastward cruise, slower over the nodes, gently tilting
         // latitude towards whichever fleet cluster faces front.
         spin.lon += (cruiseSpeed(regions, view.lon) - spin.lon) * (1 - Math.exp(-dt * 2.4))
@@ -727,9 +735,9 @@ export function Globe({ countries, selected, onPick }: {
       const spot = (at: { x: number; y: number }) => ({ x: (at.x - mid) / radius, y: (mid - at.y) / radius })
       const turned = grab(view, spot(drag), spot(p))
       const dLon = shortestArc(view.lon, turned.lon)
-      const dLat = turned.lat - view.lat
-      view.lon = turned.lon
-      view.lat = turned.lat
+      // Not the tilt it was lent: a level flick would carry on over the pole.
+      const dLat = level(turned) - level(view)
+      Object.assign(view, turned)
       // Polling-rate-independent EMA velocity (tau = 30ms); a stationary pause zeroes inertia.
       if (dtMove < 0.08) {
         const alpha = 1 - Math.exp(-dtMove / 0.03)
