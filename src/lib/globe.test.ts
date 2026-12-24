@@ -1,5 +1,5 @@
 import {
-  COARSE, cruiseLat, cruiseSpeed, FINE, giveBack, grab, landDots, lattice, level, limb, placeCounts, poseLon, regionsOf, shortestArc, type Bead, type Side, springStep, wrapLon,
+  COARSE, cruiseLat, cruiseSpeed, FINE, giveBack, grab, landDots, lattice, limb, placeCounts, poseLon, regionsOf, shortestArc, type Bead, type Side, springStep, type View, wrapLon,
 } from "./globe.ts"
 
 let failed = 0
@@ -234,21 +234,22 @@ for (const lat of [0, 22, 35, 50, -25]) {
 // often it is drawn, let go of or drawn back and forth, at any rate of events, it
 // stays within the same few degrees, puts no tilt into the flick, and goes back
 // once let go.
-type Drawn = { lat: number; lon: number; lent?: number }
-const draw = (view: Drawn, from: number, to: number, step: number) => {
-  const n = Math.max(1, Math.round(Math.abs(to - from) / step))
-  for (let i = 0; i < n; i++) view = grab(view, { x: from + ((to - from) * i) / n, y: 0 }, { x: from + ((to - from) * (i + 1)) / n, y: 0 })
+const trace = (view: View, path: (t: number) => { x: number; y: number }, n: number) => {
+  for (let i = 0; i < n; i++) view = grab(view, path(i / n), path((i + 1) / n))
   return view
 }
+const draw = (view: View, from: number, to: number, step: number) =>
+  trace(view, (t) => ({ x: from + (to - from) * t, y: 0 }), Math.max(1, Math.round(Math.abs(to - from) / step)))
+const own = (view: View) => view.own ?? view.lat
 for (const lat of [22, 35, 50, 66, -40]) for (const step of [0.01, 0.05, 0.2, 0.6]) {
-  let view: Drawn = { lat, lon: 0 }
+  let view: View = { lat, lon: 0 }
   for (let k = 0; k < 6; k++) {
     view = draw(view, 0, 0.8, step)
     ok(Math.abs(view.lat - lat) <= 10 + 1e-6, `同方向反复平拖不累积 (${lat}°，步长 ${step}，第 ${k + 1} 次 ${view.lat.toFixed(1)}°)`)
   }
   for (let k = 0; k < 5; k++) view = draw(draw(view, -0.8, 0.8, step), 0.8, -0.8, step)
   ok(Math.abs(view.lat - lat) <= 10 + 1e-6, `来回平拖不累积 (${lat}°，步长 ${step}，${view.lat.toFixed(1)}°)`)
-  ok(Math.abs(level(view) - lat) < 1e-6, `平拖不改自己的俯仰，惯性里也就没有 (${lat}°，${level(view).toFixed(3)}°)`)
+  ok(Math.abs(own(view) - lat) < 1e-6, `平拖不改自己的俯仰，惯性里也就没有 (${lat}°，${own(view).toFixed(3)}°)`)
   let before = Math.abs(view.lat - lat)
   for (let t = 0; t < 1; t += 1 / 60) {
     view = giveBack(view, 1 / 60)
@@ -256,6 +257,48 @@ for (const lat of [22, 35, 50, 66, -40]) for (const step of [0.01, 0.05, 0.2, 0.
     before = Math.abs(view.lat - lat)
   }
   ok(!view.lent && Math.abs(view.lat - lat) < 1e-6, `一秒内还清 (${lat}°，剩 ${(view.lat - lat).toFixed(3)}°)`)
+}
+// Nor does any other path that ends at the height it began: circles beside the
+// middle, arcs drawn over and over, through the middle or off the edge. A place
+// off the middle takes more tilt for the same way up, and that too is lent.
+for (const lat of [-30, 0, 30, 40]) for (const [x, r] of [[0.4, 0.3], [-0.4, 0.3], [0.3, 0.3], [0.6, 0.1], [0.5, 0.45], [0.9, 0.3]]) for (const way of [1, -1]) {
+  const view = trace({ lat, lon: 0 }, (t) => ({ x: x + r * Math.cos(way * t * 10 * Math.PI), y: r * Math.sin(way * t * 10 * Math.PI) }), 400)
+  ok(Math.abs(own(view) - lat) < 1e-6 && Math.abs(view.lat - lat) <= 10 + 1e-6, `画五圈不累积 (${lat}°，圆心 ${x}，半径 ${r}：${view.lat.toFixed(1)}°，自己的 ${own(view).toFixed(1)}°)`)
+}
+for (const lat of [-30, 0, 30]) {
+  let view: View = { lat, lon: 0 }
+  for (let k = 0; k < 6; k++) view = giveBack(trace(view, (t) => ({ x: -0.6 + 1.2 * t, y: 0.15 * Math.sin(t * Math.PI) }), 40), 2)
+  ok(Math.abs(view.lat - lat) < 1e-6, `弧线平拖不累积 (${lat}°，${view.lat.toFixed(1)}°)`)
+}
+// Up against the limit of the tilt too, it comes back to about where it was.
+for (const lat of [62, 66, 70, -66]) {
+  const view = draw(draw({ lat, lon: 0 }, 0, 0.8, 0.01), 0.8, 0, 0.01)
+  ok(Math.abs(view.lat - lat) < 4 && Math.abs(view.lat) <= 70, `在俯仰的极限旁拖出去再拖回来 (${lat}°，${view.lat.toFixed(1)}°)`)
+  const back = giveBack(view, 0.1)
+  ok(Math.abs(back.lat) <= 70 && Math.abs(own(back)) <= 70, "还回去时也不出极限")
+}
+// What is lent fades with the hold on the way over the edge: from 0.84 to 0.88 of
+// the radius the hold is 0.79 to 0.55, and so is the share of the tilt that
+// holding on would take.
+{
+  let whole = 0
+  for (let x = 0.84; x < 0.8795; x += 0.001) {
+    const z = Math.sqrt(1 - x * x), after = Math.sqrt(1 - (x + 0.001) ** 2)
+    whole += (Math.asin((z / after) * Math.sin(5 * Math.PI / 180)) * 180) / Math.PI - 5
+  }
+  const share = (draw({ lat: 5, lon: 0 }, 0.84, 0.88, 0.001).lat - 5) / whole
+  ok(share > 0.6 && share < 0.85, `快到球边时借的俯仰随松手减弱 (${share.toFixed(2)})`)
+}
+// Drawn on past the limit of the tilt, it turns back as soon as the pointer does.
+{
+  const far = trace({ lat: 40, lon: 0 }, (t) => ({ x: 0, y: 0.5 - 2 * t }), 100)
+  ok(far.lat === 70 && own(far) <= 70, "竖拖不出俯仰的极限")
+  ok(trace(far, (t) => ({ x: 0, y: -1.5 + 0.1 * t }), 10).lat < 65, "到了极限再往回拖，马上就转")
+}
+// Up and down the middle it gives back next to nothing.
+{
+  const view = trace({ lat: 10, lon: 0 }, (t) => ({ x: 0, y: -0.4 + 0.8 * t }), 40)
+  ok(Math.abs(giveBack(view, 2).lat - view.lat) < 0.1, "正中竖拖松手后不回弹")
 }
 // Straight up beside the globe tilts it, no faster than the pointer goes.
 const aside = grab({ lat: 0, lon: 0 }, { x: 1.4, y: 0 }, { x: 1.4, y: -0.1 })

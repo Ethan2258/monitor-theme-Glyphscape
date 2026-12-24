@@ -14,7 +14,6 @@ import {
   giveBack,
   grab,
   landDots,
-  level,
   limb,
   placeCounts,
   poseLon,
@@ -24,6 +23,7 @@ import {
   type Side,
   springStep,
   TILT,
+  tilted,
   wrapLon,
 } from "@/lib/globe"
 import { registerGlobeSync } from "@/lib/palette"
@@ -253,18 +253,20 @@ export function Globe({ countries, selected, onPick }: {
     const initialSelected = live.current.selected
     const initialFleet = initialMarkers.map((m) => `${m.code}${m.count}`).join()
     let regions: Region[] = initialMarkers.length ? regionsOf(initialMarkers) : []
-    const view = { lon: 105, lat: 20, lent: 0, size: 0, fleet: "" }
+    // `own` is what the globe is turned to; `lat` is that with what a drag was lent.
+    const view = { lon: 105, lat: 20, own: 20, lent: 0, size: 0, fleet: "" }
     if (savedView && savedView.fleet === initialFleet && initialFleet) {
       view.lon = savedView.lon
-      view.lat = savedView.lat
+      view.own = savedView.lat
       view.fleet = initialFleet
     } else if (initialMarkers.length) {
       const pick = initialSelected ? initialMarkers.find((m) => m.code === initialSelected) : undefined
       const centre = pick ? { lon: wrapLon(pick.lon), lat: clamp(pick.lat, -50, 50) } : front(regions)
       view.lon = centre.lon
-      view.lat = centre.lat
+      view.own = centre.lat
       view.fleet = initialFleet
     }
+    view.lat = view.own
     // Explicit target when turning towards a picked country or updated fleet.
     let goal: { lon: number; lat: number; omega: number } | null = null
     let aimed: string | null = initialSelected
@@ -564,7 +566,7 @@ export function Globe({ countries, selected, onPick }: {
           : front(regions)
         if (!view.fleet) {
           view.lon = centre.lon
-          view.lat = centre.lat
+          view.own = centre.lat
           aimed = selected
           goal = null
           coasting = false
@@ -586,10 +588,8 @@ export function Globe({ countries, selected, onPick }: {
         }
       }
 
-      // Let go, the globe gives back the tilt a level drag was lent; turning to
-      // a country, it goes from where it is.
-      if (goal) view.lent = 0
-      else if (!drag && view.lent) Object.assign(view, giveBack(view, dt))
+      // Let go, the globe gives back the tilt a drag was lent, whatever else moves it.
+      if (!drag && view.lent) view.lent = giveBack(view, reduced.matches ? Infinity : dt).lent
       const steady = view.lent === 0
 
       if (drag) {
@@ -598,17 +598,19 @@ export function Globe({ countries, selected, onPick }: {
         coasting = false
       } else if (goal) {
         const nextLon = springStep(view.lon, spin.lon, goal.lon, goal.omega, dt, true)
-        const nextLat = springStep(view.lat, spin.lat, goal.lat, goal.omega, dt, false)
+        const nextLat = springStep(view.own, spin.lat, goal.lat, goal.omega, dt, false)
         view.lon = nextLon.value
-        view.lat = clamp(nextLat.value, -TILT, TILT)
+        view.own = clamp(nextLat.value, -TILT, TILT)
         spin = { lon: nextLon.velocity, lat: nextLat.velocity }
         if (
+          // Asked for less motion, it faces the country at once.
+          reduced.matches ||
           Math.abs(shortestArc(view.lon, goal.lon)) < 0.15 &&
-          Math.abs(goal.lat - view.lat) < 0.15 &&
+          Math.abs(goal.lat - view.own) < 0.15 &&
           Math.hypot(spin.lon, spin.lat) < 0.35
         ) {
           view.lon = goal.lon
-          view.lat = goal.lat
+          view.own = goal.lat
           spin = { lon: 0, lat: 0 }
           goal = null
         }
@@ -617,7 +619,7 @@ export function Globe({ countries, selected, onPick }: {
         const decay = Math.exp(-dt * COAST_DRAG)
         const avg = (1 - decay) / (COAST_DRAG * Math.max(dt, 1e-6))
         view.lon = wrapLon(view.lon + spin.lon * dt * avg)
-        view.lat = clamp(view.lat + spin.lat * dt * avg, -TILT, TILT)
+        view.own = clamp(view.own + spin.lat * dt * avg, -TILT, TILT)
         spin = { lon: spin.lon * decay, lat: spin.lat * decay }
         // Hand seamlessly back into continuous cruise when flick speed drops below it (or settles).
         if (
@@ -632,7 +634,7 @@ export function Globe({ countries, selected, onPick }: {
         // brakes residual motion rather than drifting away.
         const brake = Math.exp(-dt * 9)
         view.lon = wrapLon(view.lon + spin.lon * dt)
-        view.lat = clamp(view.lat + spin.lat * dt, -TILT, TILT)
+        view.own = clamp(view.own + spin.lat * dt, -TILT, TILT)
         spin = {
           lon: Math.abs(spin.lon * brake) < 0.05 ? 0 : spin.lon * brake,
           lat: Math.abs(spin.lat * brake) < 0.05 ? 0 : spin.lat * brake,
@@ -648,10 +650,11 @@ export function Globe({ countries, selected, onPick }: {
         spin.lon += (cruiseSpeed(regions, view.lon) - spin.lon) * (1 - Math.exp(-dt * 2.4))
         view.lon = wrapLon(view.lon + spin.lon * dt)
         const targetLat = cruiseLat(regions, view.lon)
-        const nextLat = springStep(view.lat, spin.lat, targetLat, 1.5, dt, false)
-        view.lat = clamp(nextLat.value, -TILT, TILT)
+        const nextLat = springStep(view.own, spin.lat, targetLat, 1.5, dt, false)
+        view.own = clamp(nextLat.value, -TILT, TILT)
         spin.lat = nextLat.velocity
       }
+      view.lat = tilted(view.own, view.lent)
 
       // The palette is read when it changes rather than listened for: at once
       // when light, dark or the scene flips, and every frame while it blends
@@ -736,7 +739,7 @@ export function Globe({ countries, selected, onPick }: {
       const turned = grab(view, spot(drag), spot(p))
       const dLon = shortestArc(view.lon, turned.lon)
       // Not the tilt it was lent: a level flick would carry on over the pole.
-      const dLat = level(turned) - level(view)
+      const dLat = (turned.own ?? turned.lat) - view.own
       Object.assign(view, turned)
       // Polling-rate-independent EMA velocity (tau = 30ms); a stationary pause zeroes inertia.
       if (dtMove < 0.08) {
@@ -768,7 +771,8 @@ export function Globe({ countries, selected, onPick }: {
       } else {
         // Decay inertia if the user paused briefly before lifting the pointer.
         const holdDecay = age > 0.09 ? 0 : Math.exp(-Math.max(0, age - 0.016) / 0.03)
-        spin = { lon: spin.lon * holdDecay, lat: spin.lat * holdDecay }
+        // Asked for less motion, it stops where it was let go.
+        spin = reduced.matches ? { lon: 0, lat: 0 } : { lon: spin.lon * holdDecay, lat: spin.lat * holdDecay }
         coasting = Math.hypot(spin.lon, spin.lat) > 1.5
       }
       drag = null
@@ -826,7 +830,7 @@ export function Globe({ countries, selected, onPick }: {
     raf = requestAnimationFrame(tick)
 
     return () => {
-      savedView = view.fleet ? { lon: view.lon, lat: view.lat, fleet: view.fleet } : savedView
+      savedView = view.fleet ? { lon: view.lon, lat: view.own, fleet: view.fleet } : savedView
       registerGlobeSync(null)
       wakeRef.current = null
       reduced.removeEventListener("change", wake)
