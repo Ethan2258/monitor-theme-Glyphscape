@@ -8,7 +8,7 @@ import { countryName } from "@/lib/countries"
 import { cn } from "@/lib/utils"
 
 /**
- * The globe, and the land it draws, in a file of their own: 24 kB the first
+ * The globe, and the land it draws, in a file of their own: 25 kB the first
  * paint does not wait on. Fetched as soon as this module runs, alongside the
  * page's own first render, so it is usually there before the summary is; until
  * then an empty square of the globe's own size holds its place. If it cannot be
