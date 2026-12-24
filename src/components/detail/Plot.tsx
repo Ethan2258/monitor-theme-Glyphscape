@@ -28,7 +28,7 @@ export type Series =
   | { kind: "line"; key: string; place?: (v: number) => number; stroke: string; dash?: string; width?: number; opacity?: number; connect?: boolean; solo?: boolean; active?: boolean }
   /** A line filled down to the axis floor. */
   | { kind: "area"; key: string; stroke: string; fillOpacity: number; width?: number; solo?: boolean; active?: boolean }
-  /** The range `key`'s `[low, high]` pairs span, filled, its upper edge drawn faintly. */
+  /** The range `key`'s `[low, high]` pairs span, filled, the edge of the highs drawn faintly. */
   | { kind: "band"; key: string; place?: (v: number) => number; fill: string; fillOpacity: number; stroke?: string; strokeOpacity?: number; connect?: boolean }
 
 export type TimeAxis = { domain: [number, number]; ticks: number[]; format: (ts: number) => string }

@@ -413,15 +413,16 @@ export function snugRateAxis(low: number, high: number): { domain: [number, numb
  * same rate, each with its band of peaks, drew over each other for the length of
  * the panel.
  *
- * At most three gridlines a side, counted from the middle, as each side has half
- * the panel's height.
+ * At most three gridlines a side, as each has half the panel's height. Counted
+ * from the outermost, which is the one that says how far the axis reaches; one
+ * within a sixth of the way, 10 px, would run into the middle's label.
  */
 export function mirrored({ domain: [floor, top], ticks }: { domain: [number, number] | number[]; ticks: number[] }) {
   const decades = (v: number) => Math.max(0, Math.log10(v / floor))
+  const reach = decades(top)
   const above = ticks.filter((v) => v > floor)
   const every = Math.ceil(above.length / 3)
-  const kept = above.filter((_, i) => (i + 1) % every === 0).map(decades)
-  const reach = decades(top)
+  const kept = above.filter((_, i) => (above.length - 1 - i) % every === 0).map(decades).filter((d) => d >= reach / 6)
   return {
     domain: [-reach, reach] as [number, number],
     ticks: [...kept.map((d) => -d).reverse(), 0, ...kept],

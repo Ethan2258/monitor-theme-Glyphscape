@@ -1,4 +1,4 @@
-import { setAside } from "@/lib/aside"
+import { setAside, showSeen } from "@/lib/aside"
 import { setPondTheme, stir, syncPond } from "@/lib/pond"
 import { setRealmTheme, syncRealm } from "@/lib/realm"
 import { hush } from "@/lib/still"
@@ -64,12 +64,20 @@ const swap = swapper(root.classList, (change) => {
     height: innerHeight,
     focus: document.activeElement,
     frame: requestAnimationFrame,
+    // Typing narrows the list and a click sorts it. Heard on the way down, so
+    // the cards are back before the page acts on it; the click that brought the
+    // change is past that already.
     onScroll: (run) => {
-      addEventListener("scroll", run, { passive: true })
-      return () => removeEventListener("scroll", run)
+      const on = ["scroll", "resize", "keydown", "click"]
+      for (const type of on) addEventListener(type, run, { capture: true, passive: true })
+      return () => on.forEach((type) => removeEventListener(type, run, true))
     },
   })
-  const transition = document.startViewTransition(change)
+  const transition = document.startViewTransition(() => {
+    change()
+    // A change of scene also changes the height of the page's head.
+    showSeen()
+  })
   // Settled whether it ran to its end, was cut short by the next, or failed.
   transition.finished.then(letBack, letBack)
   return transition

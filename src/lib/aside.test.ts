@@ -1,14 +1,15 @@
 /// <reference types="node" />
 import assert from "node:assert/strict"
-import { setAside } from "./aside.ts"
+import { setAside, showSeen } from "./aside.ts"
 
 // A page 900 px tall, its cards in rows of `cols`, 400 px a row, scrolled by `scrolled`.
 function page(rows: number, cols: number, scrolled = 0) {
+  let moved = 0
   const cards = Array.from({ length: rows * cols }, (_, i) => {
     const top = Math.floor(i / cols) * 400 - scrolled
     return {
       i, off: false,
-      getBoundingClientRect: () => ({ top, bottom: top + 380 }),
+      getBoundingClientRect: () => ({ top: top - moved, bottom: top + 380 - moved }),
       contains: (el: unknown) => el === i,
       toggleAttribute(name: string, on: boolean) {
         assert.equal(name, "data-aside")
@@ -23,6 +24,10 @@ function page(rows: number, cols: number, scrolled = 0) {
     off: () => cards.filter((c) => c.off).map((c) => c.i),
     tick: () => frames.splice(0).forEach((f) => f()),
     scroll: () => scroll?.(),
+    /** Whether a card on the screen is empty. */
+    empty: () => cards.some((c) => c.off && c.getBoundingClientRect().top < 900 && c.getBoundingClientRect().bottom > 0),
+    /** The page moves up by `by`, without a scroll: a shorter head. */
+    move: (by: number) => void (moved += by),
     listening: () => scroll !== null,
     env: {
       height: 900,
@@ -108,5 +113,47 @@ function page(rows: number, cols: number, scrolled = 0) {
   two()
   for (let i = 0; i < 100; i++) p.tick()
   assert.deepEqual(p.off(), [])
+}
+
+// The second cut the first short: what the first lets back must not come back
+// into the second's dissolve, and nothing of the first's may stay behind.
+{
+  const p = page(20, 4)
+  const one = setAside(p.cards, p.env)
+  const two = setAside(p.cards, p.env)
+  const all = p.off()
+  one()
+  for (let i = 0; i < 20; i++) p.tick()
+  assert.deepEqual(p.off(), all, "第一次的放回不能混进第二次的溶解")
+  two()
+  for (let i = 0; i < 100; i++) p.tick()
+  assert.deepEqual(p.off(), [])
+  // Aside for the first, on the screen by the second.
+  setAside(p.cards, p.env)
+  p.move(400)
+  setAside(p.cards, p.env)
+  assert.ok(!p.empty(), "已经看得见的要放回")
+}
+
+// Leaving the realm takes up to 88 px off the head of the page, and no scroll
+// says so: what that brings onto the screen is back in the same change.
+{
+  const p = page(20, 4, 290)
+  setAside(p.cards, p.env)
+  assert.ok(p.off().includes(12))
+  p.move(88)
+  showSeen()
+  const off = p.off()
+  assert.ok(!off.includes(12) && !off.includes(15), "移进屏幕的要立即放回")
+  assert.ok(off.includes(16), "其余的照旧让开")
+}
+// Moved onto the screen while they come back, as a push re-sorts the list: first of all.
+{
+  const p = page(20, 4)
+  const back = setAside(p.cards, p.env)
+  back()
+  p.move(1100)
+  p.tick()
+  assert.ok(!p.empty(), "放回时先放看得见的")
 }
 console.log("aside 校验通过")

@@ -26,15 +26,20 @@ const REACH = 46
  * The line's points at one grain: pushes two seconds apart averaged into ten
  * seconds, beside the hub's minute buckets that fill what came before. At their
  * own grain the live pushes drew a jagged fringe at the right edge of an
- * otherwise smooth line.
+ * otherwise smooth line. The readings in `asRead` stand as they are, in place of
+ * their ten seconds' mean: those the page also gives as figures.
  */
 const GRAIN = 10_000
-function evenGrain(history: Sample[]): Sample[] {
+function evenGrain(history: Sample[], asRead: Set<Sample>): Sample[] {
   const out: Sample[] = []
-  let bin: (Sample & { key: number; n: number }) | null = null
+  let bin: Sample[] = []
+  let key = 0
   const flush = () => {
-    if (bin) out.push({ at: bin.at / bin.n, rx: bin.rx / bin.n, tx: bin.tx / bin.n })
-    bin = null
+    const mean = (pick: (s: Sample) => number) => bin.reduce((sum, s) => sum + pick(s), 0) / bin.length
+    const read = bin.filter((s) => asRead.has(s))
+    if (read.length) out.push(...read)
+    else if (bin.length) out.push({ at: mean((s) => s.at), rx: mean((s) => s.rx), tx: mean((s) => s.tx) })
+    bin = []
   }
   for (let i = 0; i < history.length; i++) {
     const s = history[i]
@@ -47,16 +52,28 @@ function evenGrain(history: Sample[]): Sample[] {
       out.push(s)
       continue
     }
-    const key = Math.floor(s.at / GRAIN)
-    if (bin && bin.key !== key) flush()
-    bin ??= { key, at: 0, rx: 0, tx: 0, n: 0 }
-    bin.at += s.at
-    bin.rx += s.rx
-    bin.tx += s.tx
-    bin.n++
+    const its = Math.floor(s.at / GRAIN)
+    if (its !== key) flush()
+    key = its
+    bin.push(s)
   }
   flush()
   return out
+}
+
+/**
+ * Further apart than this, two points have minutes between them that nobody has
+ * (`backfill`, api.ts), and no line. The last of the hub's minutes and the first
+ * live push are up to a minute and a half apart.
+ */
+const GAP = 100_000
+function unbroken(line: Sample[]): Sample[][] {
+  const runs: Sample[][] = []
+  line.forEach((s, i) => {
+    if (i && s.at - line[i - 1].at <= GAP) runs[runs.length - 1].push(s)
+    else runs.push([s])
+  })
+  return runs
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100
@@ -65,10 +82,11 @@ const round2 = (n: number) => Math.round(n * 100) / 100
  * Through every point, as a Catmull-Rom spline turned to cubic Béziers, its
  * tangents by the clock, as minutes stand beside pushes ten seconds apart. Each
  * control point is held between the two samples beside it, so the curve never
- * dips through the water or overshoots the peak.
+ * dips through the water or overshoots the peak. A point on its own is a dot.
  */
 function curve(p: Point[]): string {
   let d = `M${p[0][0]},${p[0][1]}`
+  if (p.length === 1) return `${d} L${p[0][0]},${p[0][1]}`
   /** The slope at point `i`: from the one before it to the one after. */
   const slope = (i: number) => {
     const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)]
@@ -85,28 +103,37 @@ function curve(p: Point[]): string {
 
 /** The last `span` ms of `history`, or null while there are not two points to draw a line between. */
 export function wake(history: Sample[], span: number): Wake | null {
-  const even = evenGrain(history)
-  if (even.length < 2) return null
+  if (history.length < 2) return null
   // On a time axis: the newest at the right edge, `span` back at the left. A
   // history shorter than that starts part-way across rather than stretching a
   // few seconds over the whole width.
-  const end = even[even.length - 1].at
-  const kept = lineFrom(even, end - span)
-  const top = kept.reduce((hi, s) => Math.max(hi, s.rx, s.tx), 1)
+  const newest = history[history.length - 1]
+  const end = newest.at, start = end - span
+  // The highest are readings themselves rather than means of five, which would
+  // say less than the figure above the line showed at that moment.
+  const seen = history.filter((s) => s.at >= start)
+  const highest = (pick: (s: Sample) => number) => seen.reduce((hi, s) => (pick(s) > pick(hi) ? s : hi))
+  const rx = highest((s) => s.rx), tx = highest((s) => s.tx)
+  const top = Math.max(rx.rx, tx.tx, 1)
+  const runs = unbroken(evenGrain(history, new Set([history[0], rx, tx, newest])))
+    .map((run) => lineFrom(run, start))
+    .filter((run) => run.length)
   const across = (at: number) => round2(100 - ((end - at) / span) * 100)
   const side = (pick: (s: Sample) => number, away: 1 | -1): WakeSide => {
-    const points = kept.map((s): Point => [across(s.at), round2(WATER + away * (pick(s) / top) * REACH)])
-    const line = curve(points)
-    const now = points[points.length - 1]
-    return { line, area: `${line} L${now[0]},${WATER} L${points[0][0]},${WATER} Z`, now }
+    // Held to the highest in view: the point at the left edge, worked out
+    // between two, can be most of a burst just before it.
+    const points = runs.map((run) => run.map((s): Point => [across(s.at), round2(WATER + away * Math.min(1, pick(s) / top) * REACH)]))
+    const lines = points.map(curve)
+    return {
+      line: lines.join(" "),
+      area: points.map((p, i) => `${lines[i]} L${p[p.length - 1][0]},${WATER} L${p[0][0]},${WATER} Z`).join(" "),
+      now: points[points.length - 1][points[points.length - 1].length - 1],
+    }
   }
-  // Of the readings themselves: a mean of five would say less than the figure
-  // above the line showed at that moment.
-  const seen = history.filter((s) => s.at >= end - span)
   return {
     up: side((s) => s.tx, -1),
     down: side((s) => s.rx, 1),
-    from: across(kept[0].at),
-    peak: { rx: Math.max(...seen.map((s) => s.rx)), tx: Math.max(...seen.map((s) => s.tx)) },
+    from: across(runs[0][0].at),
+    peak: { rx: rx.rx, tx: tx.tx },
   }
 }

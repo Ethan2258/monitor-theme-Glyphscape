@@ -13,8 +13,8 @@ import { Plot, type Row, type Series, type TimeAxis, type ValueAxis } from "./Pl
 // readout to say what it was.
 const band = (key: string, color: string, place?: (v: number) => number): Series => ({ kind: "band", key, place, fill: color, fillOpacity: 0.12, stroke: color, strokeOpacity: 0.3 })
 
-// In the order they are drawn, top to bottom.
-const NET_KEYS = [{ label: "上行", color: "var(--color-tx)" }, { label: "下行", color: "var(--color-rx)" }]
+// The arrows say which side of the middle each is on, as they do in the figures beside.
+const NET_KEYS = [{ label: "↓ 下行", color: "var(--color-rx)" }, { label: "↑ 上行", color: "var(--color-tx)" }]
 
 // The panels share one cursor: their widths are unified so that a CPU spike
 // and the network burst behind it sit at the same x, and the cursor in each
@@ -300,7 +300,7 @@ const MemoryPanel = memo(function MemoryPanel({ d }: { d: Draw }) {
  * The line is the bucket's mean, so it integrates to the traffic totals, and a
  * 15-second speed test averaged over its minute draws at a quarter of the rate
  * it ran at. The band behind it reaches the highest rate measured within the
- * bucket. Its lower edge lies under the line.
+ * bucket. Its other edge lies under the line.
  */
 const NetworkPanel = memo(function NetworkPanel({ d }: { d: Draw }) {
   const [readout, onActive] = useReadout(d, netText)
@@ -320,7 +320,7 @@ const NetworkPanel = memo(function NetworkPanel({ d }: { d: Draw }) {
   ], [d.solo, axis])
   return (
     <Panel title="网络" note={d.peak.net ? `峰值 ↓ ${rate(d.peak.net.rx)} ↑ ${rate(d.peak.net.tx)}` : undefined} keys={NET_KEYS} readout={readout}>
-      <Plot rows={d.rows} time={d.time} value={value} series={series} sync={syncOf(d.narrow)} onActive={onActive} label="网络速率" />
+      <Plot rows={d.rows} time={d.time} value={value} series={series} sync={syncOf(d.narrow)} onActive={onActive} label="网络速率，上行在中线上方，下行在下方" />
     </Panel>
   )
 })

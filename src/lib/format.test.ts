@@ -5,7 +5,7 @@
 // Nothing imports it, so the bundle never includes it.
 import {
   axisBytes, axisTop, bytes, cpuName, cycle, daysUntil, despike, mirrored, money, osName, pair, pct, percent, quarters,
-  RATE_FLOOR, rateAxis, sinceSeen, tickClock, timeTicks, trafficBytes, uptime, windows, withGaps,
+  RATE_FLOOR, rateAxis, sinceSeen, snugRateAxis, tickClock, timeTicks, trafficBytes, uptime, windows, withGaps,
 } from "./format.ts"
 
 let failed = 0
@@ -223,10 +223,14 @@ eq(pct("63.0"), "63.0\u00a0%", "字符串百分数保留不换行空格")
 
 // mirrored: a rate axis folded about its lowest rung, out above and in below,
 // so that a rate stands as far from the middle on either side.
-for (const [low, high] of [[RATE_FLOOR, 3e3], [2e5, 9e6], [RATE_FLOOR, 7e7], [RATE_FLOOR, 2e9], [5e6, 6e6]]) {
-  const axis = rateAxis(low, high)
+for (const [make, low, high] of [rateAxis, snugRateAxis].flatMap((make) =>
+  [[RATE_FLOOR, 3e3], [2e5, 9e6], [RATE_FLOOR, 7e6], [RATE_FLOOR, 38e6], [RATE_FLOOR, 7e7], [RATE_FLOOR, 107e6], [RATE_FLOOR, 2e9], [RATE_FLOOR, 9e10], [5e6, 6e6]].map(([low, high]) => [make, low, high] as const))) {
+  const axis = make(low, high)
   const m = mirrored(axis)
-  const what = `对称轴 ${low}–${high}`
+  const what = `对称轴 ${make.name} ${low}–${high}`
+  // The outermost label says how far the axis reaches; none so near the middle's as to run into it.
+  eq(Math.round(m.rate(m.ticks[m.ticks.length - 1])), Math.round(axis.ticks[axis.ticks.length - 1]), `${what}：最外一档有标签`)
+  eq(m.ticks.every((t, i) => !i || t - m.ticks[i - 1] >= m.domain[1] / 6), true, `${what}：标签不挤在一起`)
   eq(m.domain[0], -m.domain[1], `${what}：上下一样高`)
   eq(m.up(axis.domain[1]), m.domain[1], `${what}：最高档在顶端`)
   eq(m.down(axis.domain[1]), m.domain[0], `${what}：最高档在底端`)

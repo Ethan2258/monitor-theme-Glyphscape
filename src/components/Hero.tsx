@@ -72,9 +72,9 @@ const fadeIn = (from: number) => `linear-gradient(to right, transparent ${from}%
 /**
  * The fleet's throughput over the last ten minutes, as a wake on still water:
  * what goes out above the waterline, what comes in below it, as their arrows
- * point (lib/wake.ts). The past fades out where the lines begin; at the right edge a dot
- * marks each line where it is now. Beneath, the highest of either, so that the
- * line has a measure.
+ * point (lib/wake.ts). The past fades out where the lines begin; at the right
+ * edge a dot marks each line where it is now. Beneath, the highest of either, so
+ * that the line has a measure.
  */
 const Wake = memo(function Wake({ series }: { series: { at: number; rx: number; tx: number }[] }) {
   const drawn = useMemo(() => wake(series, SPEED_WINDOW), [series])
@@ -83,7 +83,7 @@ const Wake = memo(function Wake({ series }: { series: { at: number; rx: number; 
       <div className="relative h-14 sm:h-20">
         {/* The water itself. Dashed until there is a line to draw: the hub's
             history usually gives one at once; without it, the second push does,
-            four seconds in. */}
+            two seconds after the first. */}
         <div className={cn("absolute inset-x-0 top-1/2 border-t", drawn ? "border-foreground/20" : "border-dashed border-foreground/35")} />
         {drawn && (
           <>
@@ -95,7 +95,7 @@ const Wake = memo(function Wake({ series }: { series: { at: number; rx: number; 
               aria-hidden
             >
               <defs>
-                {/* Deepest at the line, thinning out towards the water. */}
+                {/* Deepest at the highest there is, thinning out towards the water. */}
                 <linearGradient id="wake-tx" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2={WATER}>
                   <stop offset="0" stopColor="var(--tx)" stopOpacity="0.3" />
                   <stop offset="1" stopColor="var(--tx)" stopOpacity="0.03" />
@@ -107,8 +107,8 @@ const Wake = memo(function Wake({ series }: { series: { at: number; rx: number; 
               </defs>
               <path d={drawn.up.area} fill="url(#wake-tx)" />
               <path d={drawn.down.area} fill="url(#wake-rx)" />
-              <path d={drawn.up.line} fill="none" stroke="var(--tx)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
-              <path d={drawn.down.line} fill="none" stroke="var(--rx)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+              <path d={drawn.up.line} fill="none" stroke="var(--tx)" strokeWidth={1.5} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+              <path d={drawn.down.line} fill="none" stroke="var(--rx)" strokeWidth={1.5} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
             </svg>
             {/* Outside the drawing, whose box is stretched and would make them
                 ovals. With next to nothing moving each rests on its own side of
