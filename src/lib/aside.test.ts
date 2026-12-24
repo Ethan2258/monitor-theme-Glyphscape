@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import assert from "node:assert/strict"
-import { setAside, showSeen } from "./aside.ts"
+import { setAside } from "./aside.ts"
 
 // A page 900 px tall, its cards in rows of `cols`, 400 px a row, scrolled by `scrolled`.
 function page(rows: number, cols: number, scrolled = 0) {
@@ -18,24 +18,25 @@ function page(rows: number, cols: number, scrolled = 0) {
     }
   })
   const frames: (() => void)[] = []
-  let scroll: (() => void) | null = null
+  const listeners = new Set<() => void>()
   return {
     cards,
     off: () => cards.filter((c) => c.off).map((c) => c.i),
     tick: () => frames.splice(0).forEach((f) => f()),
-    scroll: () => scroll?.(),
+    scroll: () => listeners.forEach((f) => f()),
     /** Whether a card on the screen is empty. */
     empty: () => cards.some((c) => c.off && c.getBoundingClientRect().top < 900 && c.getBoundingClientRect().bottom > 0),
     /** The page moves up by `by`, without a scroll: a shorter head. */
     move: (by: number) => void (moved += by),
-    listening: () => scroll !== null,
+    listening: () => listeners.size,
     env: {
       height: 900,
       focus: null as unknown,
       frame: (f: () => void) => void frames.push(f),
       onScroll: (f: () => void) => {
-        scroll = f
-        return () => void (scroll = null)
+        const run = () => f()
+        listeners.add(run)
+        return () => void listeners.delete(run)
       },
     },
   }
@@ -125,6 +126,7 @@ function page(rows: number, cols: number, scrolled = 0) {
   one()
   for (let i = 0; i < 20; i++) p.tick()
   assert.deepEqual(p.off(), all, "第一次的放回不能混进第二次的溶解")
+  assert.equal(p.listening(), 1, "第一次的监听要拆掉")
   two()
   for (let i = 0; i < 100; i++) p.tick()
   assert.deepEqual(p.off(), [])
@@ -135,17 +137,29 @@ function page(rows: number, cols: number, scrolled = 0) {
   assert.ok(!p.empty(), "已经看得见的要放回")
 }
 
-// Leaving the realm takes up to 88 px off the head of the page, and no scroll
-// says so: what that brings onto the screen is back in the same change.
+// Leaving the realm takes up to 88 px off the head of the page, and a list
+// sorted by latency re-sorts itself in the middle of a dissolve. No scroll says
+// so: what that brings onto the screen is back by the next frame, long before the
+// rest are let back.
 {
   const p = page(20, 4, 290)
   setAside(p.cards, p.env)
   assert.ok(p.off().includes(12))
+  p.tick()
+  p.tick()
   p.move(88)
-  showSeen()
+  p.tick()
   const off = p.off()
   assert.ok(!off.includes(12) && !off.includes(15), "移进屏幕的要立即放回")
   assert.ok(off.includes(16), "其余的照旧让开")
+}
+// A taller window shows more of the list.
+{
+  const p = page(20, 4)
+  setAside(p.cards, p.env)
+  p.env.height = 1300
+  p.tick()
+  assert.ok(!p.off().includes(12) && p.off().includes(16), "窗口拉高后看得见的要放回")
 }
 // Moved onto the screen while they come back, as a push re-sorts the list: first of all.
 {

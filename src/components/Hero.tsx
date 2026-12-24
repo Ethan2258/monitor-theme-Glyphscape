@@ -107,8 +107,8 @@ const Wake = memo(function Wake({ series }: { series: { at: number; rx: number; 
               </defs>
               <path d={drawn.up.area} fill="url(#wake-tx)" />
               <path d={drawn.down.area} fill="url(#wake-rx)" />
-              <path d={drawn.up.line} fill="none" stroke="var(--tx)" strokeWidth={1.5} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-              <path d={drawn.down.line} fill="none" stroke="var(--rx)" strokeWidth={1.5} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+              <path d={drawn.up.line} fill="none" stroke="var(--tx)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+              <path d={drawn.down.line} fill="none" stroke="var(--rx)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
             </svg>
             {/* Outside the drawing, whose box is stretched and would make them
                 ovals. With next to nothing moving each rests on its own side of

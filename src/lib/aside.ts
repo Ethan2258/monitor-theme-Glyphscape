@@ -6,9 +6,9 @@
  * (`data-aside`, index.css) before the change and come back, a few a frame, once
  * the dissolve is over: let back during it, they cost it a frame in twenty.
  *
- * A reader must never meet an empty card, so whatever may bring one onto the
- * screen lets it back first: the change itself (`showSeen`), and anything the
- * visitor does meanwhile (`onScroll`).
+ * A reader must never meet an empty card, so those the page moves onto the screen
+ * meanwhile -- a shorter head in the other scene, a list that re-sorts itself --
+ * are back in the frame that shows them, and all of them with a scroll.
  */
 
 /** What is asked of a card's element. */
@@ -18,13 +18,13 @@ type Card = {
   toggleAttribute(name: string, on: boolean): unknown
 }
 type Env = {
-  /** The screen's. */
-  height: number
+  /** The screen's, now: a window can be made taller meanwhile. */
+  readonly height: number
   /** What holds the keyboard's focus: its card stays, or it would lose it. */
   focus: unknown
   /** Runs once in the next frame. */
   frame: (run: () => void) => void
-  /** Runs on every scroll, and whatever else of the visitor's may move the list, until the function it returns is called. */
+  /** Runs on every scroll until the function it returns is called. */
   onScroll: (run: () => void) => () => void
 }
 
@@ -46,8 +46,8 @@ const beyond = (card: Card, height: number) => {
 
 /** The cards aside now, nearest first. One set for the page: a switch that cuts another short takes over what is left of it. */
 let away: Card[] = []
-let screen = 0
 let still = () => {}
+let latest = 0
 
 function letBack(cards: Card[]) {
   for (const card of cards) mark(card, false)
@@ -55,19 +55,12 @@ function letBack(cards: Card[]) {
   if (!away.length) still()
 }
 
-/** Lets back those a change has brought onto the screen. */
-export function showSeen() {
-  // All measured before any is let back, or each would lay the page out again.
-  letBack(away.filter((card) => beyond(card, screen) < 0))
-}
-
-let latest = 0
-
 /**
  * Sends the cards just out of sight aside, and returns what lets them back,
  * nearest first. Called again meanwhile, only the latest call's does.
  */
-export function setAside(cards: Iterable<Card>, { height, focus, frame, onScroll }: Env): () => void {
+export function setAside(cards: Iterable<Card>, env: Env): () => void {
+  const { height, focus, frame, onScroll } = env
   still()
   const mine = ++latest
   const off = new Map<Card, number>()
@@ -78,13 +71,15 @@ export function setAside(cards: Iterable<Card>, { height, focus, frame, onScroll
   for (const card of away) if (!off.has(card)) mark(card, false)
   for (const card of off.keys()) mark(card, true)
   away = [...off.keys()].sort((a, b) => off.get(a)! - off.get(b)!)
-  screen = height
   still = away.length ? onScroll(() => letBack(away)) : () => {}
+  let over = false
   const step = () => {
     if (mine !== latest || !away.length) return
-    showSeen()
-    letBack(away.slice(0, A_FRAME))
+    // All measured before any is let back, or each would lay the page out again.
+    letBack(away.filter((card) => beyond(card, env.height) < 0))
+    if (over) letBack(away.slice(0, A_FRAME))
     frame(step)
   }
-  return () => frame(step)
+  frame(step)
+  return () => void (over = true)
 }
