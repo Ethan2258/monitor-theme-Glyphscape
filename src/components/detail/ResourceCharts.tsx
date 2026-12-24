@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react"
 
 import { Skeleton } from "@/components/ui/skeleton"
-import { axisBytes, bytes, clockFor, rate } from "@/lib/format"
+import { axisBytes, bytes, clockFor, mirrored, rate } from "@/lib/format"
 import { axisWidth, CHART_MARGIN, decimalAxis, isDense, keepTogether, Panel, pct, ReadoutLine, timeAxis, unitTick } from "./chart"
 import { Plot, type Row, type Series, type TimeAxis, type ValueAxis } from "./Plot"
 
@@ -11,9 +11,10 @@ import { Plot, type Row, type Series, type TimeAxis, type ValueAxis } from "./Pl
 // dash over hundreds of buckets drew the panel as a grey wall of dots. Never
 // marked under the cursor: its dot sat on the band's edge with nothing in the
 // readout to say what it was.
-const band = (key: string, color: string): Series => ({ kind: "band", key, fill: color, fillOpacity: 0.12, stroke: color, strokeOpacity: 0.3 })
+const band = (key: string, color: string, place?: (v: number) => number): Series => ({ kind: "band", key, place, fill: color, fillOpacity: 0.12, stroke: color, strokeOpacity: 0.3 })
 
-const NET_KEYS = [{ label: "下行", color: "var(--color-rx)" }, { label: "上行", color: "var(--color-tx)" }]
+// In the order they are drawn, top to bottom.
+const NET_KEYS = [{ label: "上行", color: "var(--color-tx)" }, { label: "下行", color: "var(--color-rx)" }]
 
 // The panels share one cursor: their widths are unified so that a CPU spike
 // and the network burst behind it sit at the same x, and the cursor in each
@@ -63,8 +64,8 @@ const rateTick = (v: number) => keepTogether(`${axisBytes(v)}/s`)
 const rateTickNarrow = (v: number) => keepTogether(axisBytes(v))
 
 /** A panel's value axis: `axis`'s range and ticks, printed by `format`, at the page's one axis width. */
-function valueAxis(axis: { domain: number[]; ticks: number[] }, format: (v: number) => string, narrow: boolean, scale?: ValueAxis["scale"]): ValueAxis {
-  return { domain: [axis.domain[0], axis.domain[1]], ticks: axis.ticks, format, width: axisWidth(narrow), scale }
+function valueAxis(axis: { domain: number[]; ticks: number[] }, format: (v: number) => string, narrow: boolean): ValueAxis {
+  return { domain: [axis.domain[0], axis.domain[1]], ticks: axis.ticks, format, width: axisWidth(narrow) }
 }
 
 /** The hovered row of a panel's chart, and the readout it puts over the title row. */
@@ -292,7 +293,9 @@ const MemoryPanel = memo(function MemoryPanel({ d }: { d: Draw }) {
  * magnitude: a week of one node runs from 0.2 KB/s idle to bursts of 70 MB/s.
  * Fitted to the bursts, a linear axis would draw the median minute less than a
  * pixel above the floor on seven of nine nodes at the day window, so this one
- * is logarithmic, each tenfold step the same height.
+ * is logarithmic, each tenfold step the same height. Folded about its lowest
+ * rung, as the overview's line is about the water (lib/wake.ts): out above, in
+ * below. On one side the two lines and their bands drew over each other.
  *
  * The line is the bucket's mean, so it integrates to the traffic totals, and a
  * 15-second speed test averaged over its minute draws at a quarter of the rate
@@ -303,14 +306,18 @@ const NetworkPanel = memo(function NetworkPanel({ d }: { d: Draw }) {
   const [readout, onActive] = useReadout(d, netText)
   // "/s" left off on a phone, where the axis is narrower and the title's peak
   // already says it is a rate.
-  const value = useMemo(() => valueAxis(d.axes.rate, d.narrow ? rateTickNarrow : rateTick, d.narrow, "log"), [d.axes.rate, d.narrow])
+  const axis = useMemo(() => mirrored(d.axes.rate), [d.axes.rate])
+  const value = useMemo((): ValueAxis => {
+    const tick = d.narrow ? rateTickNarrow : rateTick
+    return { ...valueAxis(axis, (v) => tick(axis.rate(v)), d.narrow), middle: 0 }
+  }, [axis, d.narrow])
   // Water for what comes in, the koi's red for what goes out.
   const series = useMemo((): Series[] => [
-    band("rx_band", "var(--color-rx)"),
-    band("tx_band", "var(--color-tx)"),
-    { kind: "line", key: "rx", stroke: "var(--color-rx)", solo: d.solo.has("rx") },
-    { kind: "line", key: "tx", stroke: "var(--color-tx)", solo: d.solo.has("tx") },
-  ], [d.solo])
+    band("tx_band", "var(--color-tx)", axis.up),
+    band("rx_band", "var(--color-rx)", axis.down),
+    { kind: "line", key: "tx", place: axis.up, stroke: "var(--color-tx)", solo: d.solo.has("tx") },
+    { kind: "line", key: "rx", place: axis.down, stroke: "var(--color-rx)", solo: d.solo.has("rx") },
+  ], [d.solo, axis])
   return (
     <Panel title="网络" note={d.peak.net ? `峰值 ↓ ${rate(d.peak.net.rx)} ↑ ${rate(d.peak.net.tx)}` : undefined} keys={NET_KEYS} readout={readout}>
       <Plot rows={d.rows} time={d.time} value={value} series={series} sync={syncOf(d.narrow)} onActive={onActive} label="网络速率" />

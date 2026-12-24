@@ -39,7 +39,7 @@ const EMPTY_METRIC_ROWS: (DetailPoint & {
 const EMPTY_CHART_ROWS = { chartRows: [] as { ts: number }[], solo: new Set<string>() }
 const EMPTY_PEAK: { cpu: number | null; net: { rx: number; tx: number } | null } = { cpu: null, net: null }
 const EMPTY_AXIS = { domain: [0, 1], ticks: [] as number[] }
-const EMPTY_AXES = { cpu: EMPTY_AXIS, mem: EMPTY_AXIS, counts: EMPTY_AXIS, rate: EMPTY_AXIS }
+const EMPTY_AXES = { cpu: EMPTY_AXIS, mem: EMPTY_AXIS, counts: EMPTY_AXIS, rate: { domain: [1, 10], ticks: [] as number[] } }
 const EMPTY_HAS = { swap: false, counts: false }
 const EMPTY_PING_ROWS: PingRow[] = []
 
@@ -87,9 +87,9 @@ function despikeWindow(points: { ts: number }[]): number {
 function Fact({ label, value }: { label: string; value?: React.ReactNode }) {
   if (value === null || value === undefined || value === "") return null
   return (
-    <div className="flex min-w-0 items-baseline justify-between gap-4 border-b border-dashed py-2 last:border-b-0">
-      <dt className="shrink-0 text-xs text-muted-foreground">{label}</dt>
-      <dd className="tnum min-w-0 text-right text-[13px] break-words">{value}</dd>
+    <div className="flex min-w-0 items-baseline gap-4 py-1.5">
+      <dt className="w-20 shrink-0 text-xs text-muted-foreground">{label}</dt>
+      <dd className="tnum min-w-0 text-[13px] break-words">{value}</dd>
     </div>
   )
 }

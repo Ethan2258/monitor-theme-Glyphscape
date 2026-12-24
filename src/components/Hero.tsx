@@ -3,12 +3,13 @@ import { InIcon, OutIcon } from "@/components/icons"
 
 import { daysLeft, deployed } from "@/components/NodeCard"
 import { Regions } from "@/components/Regions"
-import { lineFrom, SPEED_WINDOW, throughput, type Node } from "@/lib/api"
+import { SPEED_WINDOW, throughput, type Node } from "@/lib/api"
 import { monthly, remaining, sum, type Rates } from "@/lib/cost"
 import { cancelFrame, requestBeat } from "@/lib/beat"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter, prefetchDetailHistory } from "@/lib/detail-cache"
 import { expiryTone, money, pct, rate, trafficBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
+import { wake, WATER } from "@/lib/wake"
 
 /**
  * A figure that rolls to each new value over about half a second, easing out,
@@ -65,122 +66,66 @@ function Figure({ text, className }: { text: string; className?: string }) {
   )
 }
 
-/**
- * The line's points at one grain: pushes two seconds apart averaged into ten
- * seconds, beside the hub's minute buckets that fill what came before. At their
- * own grain the live pushes drew a jagged fringe at the right edge of an
- * otherwise smooth line.
- */
-const GRAIN = 10_000
-function evenGrain(history: { at: number; rx: number; tx: number }[]) {
-  const out: { at: number; rx: number; tx: number }[] = []
-  let bin: { key: number; at: number; rx: number; tx: number; n: number } | null = null
-  const flush = () => {
-    if (bin) out.push({ at: bin.at / bin.n, rx: bin.rx / bin.n, tx: bin.tx / bin.n })
-    bin = null
-  }
-  for (let i = 0; i < history.length; i++) {
-    const s = history[i]
-    const next = history[i + 1]
-    const prev = history[i - 1]
-    // A minute bucket (no neighbour within half a minute) stands on its own.
-    const coarse = (!prev || s.at - prev.at > 30_000) && (!next || next.at - s.at > 30_000)
-    if (coarse) {
-      flush()
-      out.push(s)
-      continue
-    }
-    const key = Math.floor(s.at / GRAIN)
-    if (bin && bin.key !== key) flush()
-    bin ??= { key, at: 0, rx: 0, tx: 0, n: 0 }
-    bin.at += s.at
-    bin.rx += s.rx
-    bin.tx += s.tx
-    bin.n++
-  }
-  flush()
-  return out
-}
-
-const round2 = (n: number) => Math.round(n * 100) / 100
+/** Nothing at `from`, whole a seventh of the width on, or half-way along a line shorter than two of those. */
+const fadeIn = (from: number) => `linear-gradient(to right, transparent ${from}%, #000 ${from + Math.min(14, (100 - from) / 2)}%)`
 
 /**
- * The fleet's throughput over the last ten minutes: in, sky; out, terracotta.
- * Both on one scale, so the two stay comparable.
+ * The fleet's throughput over the last ten minutes, as a wake on still water:
+ * what goes out above the waterline, what comes in below it, as their arrows
+ * point (lib/wake.ts). The past fades out where the lines begin; at the right edge a dot
+ * marks each line where it is now. Beneath, the highest of either, so that the
+ * line has a measure.
  */
 const Wake = memo(function Wake({ series }: { series: { at: number; rx: number; tx: number }[] }) {
-  const paths = useMemo(() => {
-    const even = evenGrain(series)
-    if (even.length < 2) return null
-    // On a time axis: the newest at 现在, ten minutes back at the left edge. A
-    // line with nothing older starts part-way across rather than stretching a few
-    // seconds over the whole span.
-    const end = even[even.length - 1].at
-    const history = lineFrom(even, end - SPEED_WINDOW)
-    const top = Math.max(...history.flatMap((s) => [s.rx, s.tx]), 1)
-    type P = [number, number][]
-    const points = (pick: (s: { rx: number; tx: number }) => number): P =>
-      history.map((s) => [
-        round2(100 - ((end - s.at) / SPEED_WINDOW) * 100),
-        round2(38 - (pick(s) / top) * 34),
-      ])
-    // Through every point, as a Catmull-Rom spline turned to cubic Béziers,
-    // with each control point held within the band so the curve never dips
-    // below zero or overshoots the peak between two samples.
-    const curve = (p: P) => {
-      let d = `M${p[0][0]},${p[0][1]}`
-      for (let i = 0; i < p.length - 1; i++) {
-        const [p0, p1, p2, p3] = [p[i - 1] ?? p[i], p[i], p[i + 1], p[i + 2] ?? p[i + 1]]
-        const lo = Math.min(p1[1], p2[1]), hi = Math.max(p1[1], p2[1])
-        const c1y = round2(Math.min(hi, Math.max(lo, p1[1] + (p2[1] - p0[1]) / 6)))
-        const c2y = round2(Math.min(hi, Math.max(lo, p2[1] - (p3[1] - p1[1]) / 6)))
-        d += ` C${round2(p1[0] + (p2[0] - p0[0]) / 6)},${c1y} ${round2(p2[0] - (p3[0] - p1[0]) / 6)},${c2y} ${p2[0]},${p2[1]}`
-      }
-      return d
-    }
-    const rx = points((s) => s.rx), tx = points((s) => s.tx)
-    const rxCurve = curve(rx), txCurve = curve(tx)
-    return {
-      rxCurve,
-      txCurve,
-      rxArea: `${rxCurve} L100,40 L${rx[0][0]},40 Z`,
-      txArea: `${txCurve} L100,40 L${tx[0][0]},40 Z`,
-    }
-  }, [series])
-  // A line needs two points. The hub's history usually gives them at once; a
-  // hub without it, the second push, four seconds in. Until then a dotted
-  // level line says the line is being recorded.
-  if (!paths) {
-    return (
-      <div className="mt-4">
-        <div className="flex h-10 items-end sm:h-14">
-          <div className="w-full border-t border-dashed border-muted-foreground/40" />
-        </div>
-        <div className="mt-1 text-[11px] text-muted-foreground">正在记录最近十分钟的网速…</div>
-      </div>
-    )
-  }
+  const drawn = useMemo(() => wake(series, SPEED_WINDOW), [series])
   return (
     <div className="mt-4">
-      <svg viewBox="0 0 100 40" preserveAspectRatio="none" className="h-10 w-full sm:h-14" aria-hidden>
-        <defs>
-          <linearGradient id="wake-rx" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="var(--rx)" stopOpacity="0.28" />
-            <stop offset="1" stopColor="var(--rx)" stopOpacity="0" />
-          </linearGradient>
-          <linearGradient id="wake-tx" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="var(--tx)" stopOpacity="0.2" />
-            <stop offset="1" stopColor="var(--tx)" stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        <path d={paths.rxArea} fill="url(#wake-rx)" />
-        <path d={paths.txArea} fill="url(#wake-tx)" />
-        <path d={paths.rxCurve} fill="none" stroke="var(--rx)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
-        <path d={paths.txCurve} fill="none" stroke="var(--tx)" strokeWidth={1.5} strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
-      </svg>
-      <div className="mt-1 flex justify-between text-[11px] text-muted-foreground">
-        <span>十分钟前</span>
-        <span>现在</span>
+      <div className="relative h-14 sm:h-20">
+        {/* The water itself. Dashed until there is a line to draw: the hub's
+            history usually gives one at once; without it, the second push does,
+            four seconds in. */}
+        <div className={cn("absolute inset-x-0 top-1/2 border-t", drawn ? "border-foreground/20" : "border-dashed border-foreground/35")} />
+        {drawn && (
+          <>
+            <svg
+              viewBox="0 0 100 100"
+              preserveAspectRatio="none"
+              className="absolute inset-0 size-full"
+              style={{ maskImage: fadeIn(drawn.from) }}
+              aria-hidden
+            >
+              <defs>
+                {/* Deepest at the line, thinning out towards the water. */}
+                <linearGradient id="wake-tx" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2={WATER}>
+                  <stop offset="0" stopColor="var(--tx)" stopOpacity="0.3" />
+                  <stop offset="1" stopColor="var(--tx)" stopOpacity="0.03" />
+                </linearGradient>
+                <linearGradient id="wake-rx" gradientUnits="userSpaceOnUse" x1="0" y1="100" x2="0" y2={WATER}>
+                  <stop offset="0" stopColor="var(--rx)" stopOpacity="0.3" />
+                  <stop offset="1" stopColor="var(--rx)" stopOpacity="0.03" />
+                </linearGradient>
+              </defs>
+              <path d={drawn.up.area} fill="url(#wake-tx)" />
+              <path d={drawn.down.area} fill="url(#wake-rx)" />
+              <path d={drawn.up.line} fill="none" stroke="var(--tx)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+              <path d={drawn.down.line} fill="none" stroke="var(--rx)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+            </svg>
+            {/* Outside the drawing, whose box is stretched and would make them
+                ovals. With next to nothing moving each rests on its own side of
+                the water, where at the lines' ends one hid the other. */}
+            <span className="keep-colors absolute -right-0.75 size-1.5 -translate-y-1/2 rounded-full bg-tx" style={{ top: `min(${drawn.up.now[1]}%, ${WATER}% - 3px)` }} />
+            <span className="keep-colors absolute -right-0.75 size-1.5 -translate-y-1/2 rounded-full bg-rx" style={{ top: `max(${drawn.down.now[1]}%, ${WATER}% + 3px)` }} />
+          </>
+        )}
+      </div>
+      <div className="mt-1.5 flex justify-between gap-x-3 text-[11px] whitespace-nowrap text-muted-foreground">
+        {drawn ? (
+          <>
+            <span>十分钟前</span>
+            <span className="tnum">最高 ↓ {rate(drawn.peak.rx)} ↑ {rate(drawn.peak.tx)}</span>
+            <span>现在</span>
+          </>
+        ) : "正在记录最近十分钟的网速…"}
       </div>
     </div>
   )
@@ -310,15 +255,14 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
 
       <div className="mt-5 flex flex-wrap gap-x-12 gap-y-4 sm:mt-7">
         {[
-          { label: "下行", value: now.rx, Icon: InIcon, tone: "text-rx", line: "h-0.5 rounded-full bg-rx" },
-          { label: "上行", value: now.tx, Icon: OutIcon, tone: "text-tx", line: "border-t-2 border-dashed border-tx" },
-        ].map(({ label, value, Icon, tone, line }) => (
+          { label: "下行", value: now.rx, Icon: InIcon, tone: "text-rx" },
+          { label: "上行", value: now.tx, Icon: OutIcon, tone: "text-tx" },
+        ].map(({ label, value, Icon, tone }) => (
           <div key={label}>
             <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              {/* Also the key to the line beneath: its colour, and the side of the water it is on. */}
               <Icon className={cn("size-3.5", tone)} />
               实时{label}
-              {/* The key to the line beneath, beside the figure it draws. */}
-              <span className={cn("keep-colors ml-0.5 w-4", line)} />
             </div>
             <RollingFigure value={value} format={rate} className="mt-1.5 block text-3xl/none font-medium tracking-tight sm:text-5xl/none" />
           </div>
@@ -328,7 +272,7 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
 
       {/* Tighter on a phone, where the overview, the globe and the chips all
           come before the first card. */}
-      <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-4 border-t pt-5 sm:mt-6 sm:flex sm:flex-wrap sm:gap-y-6 sm:pt-6 lg:max-xl:grid lg:max-xl:grid-cols-2 lg:max-xl:gap-x-8 [&>*]:lg:max-xl:border-l-0 [&>*]:lg:max-xl:pl-0">
+      <dl className="mt-6 grid grid-cols-2 gap-x-4 gap-y-4 sm:mt-8 sm:flex sm:flex-wrap sm:gap-y-6 lg:max-xl:grid lg:max-xl:grid-cols-2 lg:max-xl:gap-x-8 [&>*]:lg:max-xl:border-l-0 [&>*]:lg:max-xl:pl-0">
         <Stat wide label="今日流量" foot={
           // Likewise: on the narrowest phones the two totals are 6px more than a half.
           <span className="whitespace-normal">
@@ -420,16 +364,12 @@ export const Hero = memo(function Hero({ nodes, scope, region, onRegion, onOpen,
       // A landmark, so the overview is found and skipped like the list below it.
       aria-label="概览"
       className={cn(
-        // One bottom padding for both scenes: room for the realm's graveyard
-        // under the globe, and open water below the figures for the pond.
-        // Switching scene then moves nothing on the page, where a padding
-        // eased between two values laid the whole list out again on every
-        // frame of the switch. 144px from lg: the graves stand up to an
-        // eighth of the head's height above its horizon, and at 1024, where
-        // the stats wrap onto a second row, 128px left the exchange-rate line
-        // standing on the first gravestone. Less on a phone, whose graveyard
-        // is a third the height and where every pixel puts the first card
-        // further down.
+        // Deeper under the realm (`tall-scene`), for its graveyard: the graves
+        // stand up to an eighth of the head's height above its horizon, and at
+        // 1024, where the stats wrap onto a second row, 128px left the
+        // exchange-rate line standing on the first gravestone. The same for
+        // both on a phone, whose graveyard is a third the height and where
+        // every pixel puts the first card further down.
         "relative mx-auto grid w-full max-w-[1320px] items-center gap-x-10 gap-y-6 px-4 pt-4 pb-8 sm:gap-y-10 sm:px-6 sm:pb-12 lg:pt-6 lg:pb-14 xl:gap-x-16 [.tall-scene_&]:sm:pb-20 [.tall-scene_&]:lg:pb-36 [.tall-scene_&]:xl:pb-28",
         summary && showGlobe && "lg:grid-cols-[minmax(0,1fr)_auto]",
       )}

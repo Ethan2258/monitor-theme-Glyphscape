@@ -235,8 +235,9 @@ for (const [low, high] of [[RATE_FLOOR, 3e3], [2e5, 9e6], [RATE_FLOOR, 7e7], [RA
   eq(m.ticks.includes(0), true, `${what}：中线有刻度`)
   eq(m.ticks, m.ticks.map((t) => 0 - t).reverse().map((t) => t + 0), `${what}：刻度上下对称`)
   eq(m.ticks.length >= 3 && m.ticks.length <= 7, true, `${what}：每边 1 到 3 条，实得 ${m.ticks.length}`)
-  // Read back, a tick is one of the axis's own round figures, the same on both sides.
-  eq(m.ticks.every((t) => axis.ticks.some((v) => Math.abs(m.rate(t) / v - 1) < 1e-9)), true, `${what}：刻度读数是整档`)
+  // Read back, a tick is one of the axis's own round figures, the same on both
+  // sides; the middle is its lowest rung, which a long axis leaves unlabelled.
+  eq(m.ticks.every((t) => [axis.domain[0], ...axis.ticks].some((v) => Math.abs(m.rate(t) / v - 1) < 1e-9)), true, `${what}：刻度读数是整档`)
 }
 
 if (failed) {

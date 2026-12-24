@@ -489,7 +489,7 @@ export function PingSummaryLines({ lines, onClick, onIntent }: { lines: ProbeLin
     </span>
   ))
   // A flex line, whose baseline is its first row's: the label stays beside that.
-  const row = "inline-flex max-w-full flex-wrap justify-end gap-x-[0.35em]"
+  const row = "inline-flex max-w-full flex-wrap gap-x-[0.35em]"
   if (!onClick) return <span className={row}>{content}</span>
   return (
     <button
@@ -498,7 +498,7 @@ export function PingSummaryLines({ lines, onClick, onIntent }: { lines: ProbeLin
       onFocus={onIntent}
       onClick={onClick}
       data-tip="查看网络延迟图表"
-      className={cn(row, "touch:relative touch:-my-3 touch:py-3 cursor-pointer rounded-sm text-right outline-none hover:underline hover:decoration-border hover:underline-offset-4 focus-visible:ring-2 focus-visible:ring-focus")}
+      className={cn(row, "touch:relative touch:-my-3 touch:py-3 cursor-pointer rounded-sm text-left outline-none hover:underline hover:decoration-border hover:underline-offset-4 focus-visible:ring-2 focus-visible:ring-focus")}
     >
       {content}
     </button>

@@ -456,6 +456,12 @@
   transition: none !important;
 }
 
+/* A card out of sight while the palette changes (lib/aside.ts): left out of the
+   page at the size it had, so its styles are worked out once it comes back. */
+[data-aside] {
+  content-visibility: hidden !important;
+}
+
 @view-transition {
   navigation: auto;
 }

@@ -44,6 +44,18 @@ const xs = (d: string) => [...d.matchAll(/(-?[\d.]+),-?[\d.]+/g)].map((m) => Num
   assert.equal(w.up.now[1], ys(w.up.line).at(-1))
 }
 
+// Where minutes give way to pushes ten seconds apart, the line still only runs
+// forward: evenly spaced tangents bent it back on itself there.
+{
+  const push = (s: number, v: number) => ({ at: T - s * 1_000, rx: v, tx: 5e6 - v })
+  const w = wake([...[10, 9, 8, 7, 6, 5, 4, 3].map((m) => push(m * 60, m % 2 ? 1e6 : 4e6)), ...Array.from({ length: 60 }, (_, i) => push(118 - i * 2, i % 7 ? 2e6 : 5e6))], SPAN)
+  assert.ok(w)
+  for (const d of [w.up.line, w.down.line]) xs(d).reduce((was, x) => (assert.ok(x >= was, `曲线倒退：${was} → ${x}`), x), 0)
+}
+
+// Where the line begins, for the fade that takes the place of a cut edge.
+assert.equal(wake(line([1e6, 1e6, 1e6, 1e6], [1e6, 1e6, 1e6, 1e6]), SPAN)?.from, 70)
+
 // What is older than the window neither shows nor sets the scale or the peak.
 {
   const w = wake([{ at: T - 660_000, rx: 9e9, tx: 9e9 }, ...line(Array(11).fill(1e6), Array(11).fill(2e6))], SPAN)
