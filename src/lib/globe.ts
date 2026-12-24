@@ -325,8 +325,11 @@ export function grab(view: View, from: Spot, to: Spot): View {
 /** One short step of a drag. */
 function nudge(view: View, from: Spot, to: Spot): View {
   const travel = Math.hypot(to.x - from.x, to.y - from.y) * DEG
-  const own = clamp((view.own ?? view.lat) + height(from.y) - height(to.y), -TILT, TILT)
-  let lent = view.lent ?? 0
+  const asked = (view.own ?? view.lat) + height(from.y) - height(to.y)
+  const own = clamp(asked, -TILT, TILT)
+  // Pushed against the limit of the tilt, it owes nothing further that way, so that it turns back as
+  // soon as the pointer does.
+  let lent = Math.abs(asked) > TILT && Math.sign(view.lent ?? 0) === Math.sign(asked) ? 0 : view.lent ?? 0
   let lat = tilted(own, lent)
   // By the pointer's travel alone.
   let dLon = ((from.x - to.x) * DEG) / Math.max(0.45, Math.cos(view.lat * RAD))
