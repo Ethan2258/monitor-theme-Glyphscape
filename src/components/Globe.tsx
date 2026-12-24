@@ -84,17 +84,6 @@ function phase(code: string): number {
   return h / 997
 }
 
-/**
- * The fleet on a globe: a soft paper sphere lit from the upper left, the land a
- * weave of fine ink dots lying on it, flatter the further they turn away, and
- * each country with nodes a terracotta bead with a ring spreading from it over
- * the surface. No WebGL and no map tiles -- some two thousand dots a frame on a
- * 2D canvas, from a list of which are land that ships in the bundle.
- *
- * Drag to turn it; left alone it turns slowly by itself. A marker is one
- * country's nodes: hover names it, click filters the list to it, and the globe
- * turns to face whichever country is selected.
- */
 /** What of the globe stays put while it turns, drawn once a size and a palette. */
 type Stage = { ball: HTMLCanvasElement; paint: CanvasPattern; glow: HTMLCanvasElement }
 
@@ -175,10 +164,11 @@ type Vec = { x: number; y: number; z: number }
  */
 function ring(ctx: CanvasRenderingContext2D, axis: Vec, height: number, cx: number, cy: number, r: number, about?: Vec, span = Math.PI) {
   const wide = Math.sqrt(1 - height * height)
-  // Nothing is square to the line of sight exactly, or there would be no ellipse to speak of.
-  const lean = Math.max(1e-6, Math.hypot(axis.x, axis.y))
-  // Two directions along the circle: `u` in the plane of the disc's edge, `v` a quarter turn on, towards the reader.
-  const ux = -axis.y / lean, uy = axis.x / lean
+  const across = Math.hypot(axis.x, axis.y)
+  const lean = Math.max(1e-6, across)
+  // Two directions along the circle: `u` in the plane of the disc's edge, `v` a quarter turn on, towards the
+  // reader. Seen square on, any direction in that plane will do.
+  const ux = across < lean ? 1 : -axis.y / lean, uy = across < lean ? 0 : axis.x / lean
   // A point at the angle t from u is this deep: axis.z * height + wide * lean * sin t.
   const hidden = (-axis.z * height) / (wide * lean)
   if (hidden >= 1) return
@@ -204,6 +194,17 @@ let savedView: { lon: number; lat: number; fleet: string } | null = null
 
 export type Country = { code: string; count: number; online: number }
 
+/**
+ * The fleet on a globe: a soft paper sphere lit from the upper left, the land a
+ * weave of fine ink dots lying on it, flatter the further they turn away, and
+ * each country with nodes a terracotta bead with a ring spreading from it over
+ * the surface. No WebGL and no map tiles -- some two thousand dots a frame on a
+ * 2D canvas, from a list of which are land that ships in the bundle.
+ *
+ * Drag to turn it; left alone it turns slowly by itself. A marker is one
+ * country's nodes: hover names it, click filters the list to it, and the globe
+ * turns to face whichever country is selected.
+ */
 export function Globe({ countries, selected, onPick }: {
   /** The countries with nodes; each this theme has a place for gets a marker. */
   countries: Country[]
@@ -258,10 +259,8 @@ export function Globe({ countries, selected, onPick }: {
     } else if (initialMarkers.length) {
       const pick = initialSelected ? initialMarkers.find((m) => m.code === initialSelected) : undefined
       const centre = pick ? { lon: wrapLon(pick.lon), lat: clamp(pick.lat, -50, 50) } : front(regions)
-      if (centre) {
-        view.lon = centre.lon
-        view.lat = centre.lat
-      }
+      view.lon = centre.lon
+      view.lat = centre.lat
       view.fleet = initialFleet
     }
     // Explicit target when turning towards a picked country or updated fleet.
@@ -360,7 +359,7 @@ export function Globe({ countries, selected, onPick }: {
       // Lines of latitude and longitude, just there: over open sea nothing else shows that it turns.
       ctx.beginPath()
       for (let lat = GRID - 90; lat < 90; lat += GRID) ring(ctx, turn(0, 1, 0), Math.sin(lat * RAD), cx, cy, r)
-      // From one polar circle to the other: carried on, they would all run together at the pole.
+      // From 60° south to 60° north: carried on, they would all run together at the pole.
       for (let lon = 0; lon < 360; lon += GRID) {
         const s = Math.sin(lon * RAD), c = Math.cos(lon * RAD)
         ring(ctx, turn(c, 0, -s), 0, cx, cy, r, turn(s, 0, c), (90 - GRID) * RAD)
@@ -484,9 +483,12 @@ export function Globe({ countries, selected, onPick }: {
           ctx.arc(x, y, reach - 0.6, 0, Math.PI * 2)
           ctx.stroke()
         }
-        // Its count, further in: at the very edge it would hang in the air beside the globe.
-        beads.push({ code: m.code, count: m.count, x, y, reach, near: limb(z - 0.12) })
-        hits.push({ code: m.code, x, y, reach: Math.max(12, bead + 6) })
+        // Its count, further in: at the very edge it would hang in the air beside
+        // the globe. Until then others only keep clear of the bead.
+        const inside = limb(z - 0.12)
+        beads.push({ code: m.code, count: inside > 0 ? m.count : 0, x, y, reach, raised: up > 0, near: inside })
+        // Nor is there anything to point at until it can be seen.
+        if (near > 0.15) hits.push({ code: m.code, x, y, reach: Math.max(12, bead + 6) })
       }
       drawCounts(beads, cx, cy, step)
       ctx.globalAlpha = 1
@@ -671,7 +673,7 @@ export function Globe({ countries, selected, onPick }: {
       if (raf > 0 || !inView) return
       // Waiting for the beat, it answers on the next frame instead.
       if (raf < 0) cancelFrame(raf)
-      else last = performance.now()
+      else last = drawnAt = performance.now()
       raf = requestAnimationFrame(tick)
     }
     wakeRef.current = wake
@@ -789,7 +791,7 @@ export function Globe({ countries, selected, onPick }: {
       const was = inView
       inView = entry.isIntersecting
       if (inView && !was) {
-        last = performance.now()
+        last = drawnAt = performance.now()
         if (!raf) raf = requestAnimationFrame(tick)
       } else if (!inView && raf) {
         cancelFrame(raf)

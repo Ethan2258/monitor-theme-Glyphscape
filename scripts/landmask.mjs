@@ -15,7 +15,8 @@ const require = createRequire(import.meta.url)
 const topology = JSON.parse(readFileSync(require.resolve("world-atlas/land-50m.json"), "utf8"))
 const land = feature(topology, topology.objects.land)
 
-// Every polygon: a continent or an island, its lakes left out by its own inner rings.
+// Every polygon: a continent or an island, with the seas it encloses (the
+// Caspian) left out by its own inner rings. Lakes count as land in this data.
 const polygons = []
 const collect = (geometry) => {
   if (geometry.type === "Polygon") polygons.push(geometry.coordinates)

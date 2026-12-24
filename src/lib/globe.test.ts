@@ -1,5 +1,5 @@
 import {
-  COARSE, cruiseLat, cruiseSpeed, FINE, grab, landDots, lattice, limb, placeCounts, poseLon, regionsOf, shortestArc, type Side, springStep, wrapLon,
+  COARSE, cruiseLat, cruiseSpeed, FINE, grab, landDots, lattice, limb, placeCounts, poseLon, regionsOf, shortestArc, type Bead, type Side, springStep, wrapLon,
 } from "./globe.ts"
 
 let failed = 0
@@ -213,12 +213,74 @@ for (const view of [{ lat: 20, lon: 0 }, { lat: 69, lon: 0 }, { lat: -69, lon: 0
     ok(Math.abs(shortestArc(view.lon, after.lon)) <= 8 && Math.abs(after.lat - view.lat) <= 8, `一小步转不了多远 ${JSON.stringify([view, x.toFixed(1), y.toFixed(1), after])}`)
   }
 }
+// A long level drag, from the middle to well off the globe: it turns the globe
+// all the way and hardly tilts it, and drawn back again leaves it as it was.
+for (const lat of [0, 22, 35, 50, -25]) {
+  let view = { lat, lon: 0 }
+  let tilt = 0
+  const [steps, end] = [150, 1.5]
+  for (let i = 0; i < steps; i++) {
+    const after = grab(view, { x: (i / steps) * end, y: 0 }, { x: ((i + 1) / steps) * end, y: 0 })
+    ok(shortestArc(view.lon, after.lon) < -0.3, `平拖一路都在转 (${lat}°，${((i / steps) * end).toFixed(2)})`)
+    view = after
+    tilt = Math.max(tilt, Math.abs(view.lat - lat))
+  }
+  ok(tilt <= 10, `平拖不把球翻向极点 (${lat}° 时俯仰变了 ${tilt.toFixed(1)}°)`)
+  ok(shortestArc(0, view.lon) < -75, `平拖到球外转过大半面 (${view.lon.toFixed(0)}°)`)
+  for (let i = steps; i > 0; i--) view = grab(view, { x: (i / steps) * end, y: 0 }, { x: ((i - 1) / steps) * end, y: 0 })
+  ok(Math.abs(view.lat - lat) < 1 && Math.abs(shortestArc(0, view.lon)) < 2, `拖出去再拖回来回到原处 ${JSON.stringify(view)}`)
+}
+// Straight up beside the globe tilts it, no faster than the pointer goes.
+const aside = grab({ lat: 0, lon: 0 }, { x: 1.4, y: 0 }, { x: 1.4, y: -0.1 })
+ok(aside.lat < 0 === grab({ lat: 0, lon: 0 }, { x: 0, y: 0 }, { x: 0, y: -0.1 }).lat < 0 && Math.abs(aside.lat) < 7, `球外竖拖只慢慢俯仰 (${aside.lat.toFixed(1)}°)`)
+// Any drag at all, a flick right across the disc included, leaves a view to draw,
+// and turns it by no more than a few times the pointer's travel.
+{
+  let wrong = 0
+  let seed = 1
+  const next = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  for (let i = 0; i < 20000; i++) {
+    const view = { lat: next() * 140 - 70, lon: next() * 360 - 180 }
+    const from = { x: next() * 3 - 1.5, y: next() * 3 - 1.5 }, to = { x: next() * 3 - 1.5, y: next() * 3 - 1.5 }
+    const after = grab(view, from, to)
+    const most = Math.hypot(to.x - from.x, to.y - from.y) * (180 / Math.PI) * 3 + 1e-6
+    if (!(Math.abs(after.lat) <= 70 && Math.abs(after.lon) <= 180 && Math.abs(after.lat - view.lat) <= most && Math.abs(shortestArc(view.lon, after.lon)) <= most)) wrong++
+  }
+  eq(wrong, 0, "任意拖动都得到有效的朝向")
+}
+// A flick reaches the page as one long step, or a few: it turns the globe as the
+// same path drawn slowly would.
+{
+  let off = 0
+  for (const lat of [-40, -20, 0, 20, 40]) for (const [a, b] of [[[-0.8, 0], [0, 0.6]], [[0.8, 0], [0, -0.6]], [[-0.6, 0.4], [0.6, -0.4]], [[0, 0], [0.7, 0.2]], [[0.1, 0.7], [0.7, 0.1]]]) {
+    const at = (t: number) => ({ x: a[0] + (b[0] - a[0]) * t, y: a[1] + (b[1] - a[1]) * t })
+    const flick = grab({ lat, lon: 0 }, at(0), at(1))
+    let slow = { lat, lon: 0 }
+    for (let i = 0; i < 200; i++) slow = grab(slow, at(i / 200), at((i + 1) / 200))
+    off = Math.max(off, Math.abs(flick.lat - slow.lat), Math.abs(shortestArc(flick.lon, slow.lon)))
+  }
+  ok(off < 5, `甩一下和慢慢拖同一段路，转到同一处 (最多差 ${off.toFixed(1)}°)`)
+}
+// It lets go of the ball little by little: no jerk on the way out over the edge.
+for (const lat of [0, 22, -35]) {
+  let rate: number | null = null
+  let jerk = 0
+  let view = { lat, lon: 0 }
+  for (let y = 0.6; y < 1.3; y += 0.01) {
+    const after = grab(view, { x: 0.35, y }, { x: 0.35, y: y + 0.01 })
+    const now = after.lat - view.lat
+    if (rate !== null && Math.abs(after.lat) < 69) jerk = Math.max(jerk, Math.abs(now - rate))
+    rate = now
+    view = after
+  }
+  ok(jerk < 0.25, `竖拖出球边时转速不突变 (${lat}°，每步差 ${jerk.toFixed(2)}°)`)
+}
 const wide = grab({ lat: 0, lon: 0 }, { x: 1.3, y: 0 }, { x: 1.4, y: 0 })
 ok(wide.lon < 0, "拖到球外仍往同一方向转")
 
 // Counts beside the beads. `reach` is what a count has to clear: the bead, or the ring round a picked one.
 const PX = 12, C = 150
-const bead = (code: string, count: number, x: number, y: number, reach = 5) => ({ code, count, x, y, reach })
+const bead = (code: string, count: number, x: number, y: number, reach = 5): Bead => ({ code, count, x, y, reach })
 const none = new Map<string, Side>()
 const sideOf = (list: ReturnType<typeof bead>[], before = none) => placeCounts(list, PX, C, C, before).map((c) => `${c.code}:${c.side}`)
 eq(sideOf([bead("US", 8, 200, 150)]), ["US:right"], "圆心右边，台数朝外")
@@ -240,6 +302,16 @@ for (const c of set) {
 const ringed = placeCounts([bead("US", 8, 200, 150, 10)], PX, C, C, none)[0]
 ok(ringed.x >= 210, "选中的描边不压台数")
 eq(placeCounts([bead("A", 9, 150, 150), bead("B", 1, 165, 150), bead("C", 1, 135, 150), bead("D", 1, 150, 164), bead("E", 1, 150, 136)], PX, C, C, none), [], "四面都挡住就不写")
+
+// Each of these is wrong if one rule is dropped: keeping clear of counts already
+// set, keeping nearest its own bead, the largest first, below before above in
+// the lower half.
+eq(sideOf([bead("A", 11, 146, 161), bead("B", 13, 146, 157)]).sort(), ["A:right", "B:left"], "避开已经写下的台数")
+eq(sideOf([bead("A", 13, 160, 148), bead("B", 13, 161, 143)]).sort(), ["A:left", "B:right"], "离自己的珠子最近")
+eq(sideOf([bead("A", 3, 172, 150), bead("B", 9, 169, 139)]).sort(), ["A:left", "B:right"], "台数大的先挑")
+eq(sideOf([bead("A", 13, 163, 149), bead("B", 2, 149, 156), bead("C", 10, 179, 149)]).sort(), ["A:above", "B:left", "C:right"], "上半面先上后下")
+eq(sideOf([bead("US", 12, 290, 150)]), ["US:left"], "不写到画布外面")
+eq(sideOf([bead("NL", 2, 156, 100), { ...bead("DE", 2, 160, 104, 10), raised: true }]), ["DE:right"], "珠子被选中的描边盖住时不写它的台数")
 
 // At the edge a bead comes in from nothing.
 eq(limb(-0.1), 0, "背面看不见")
