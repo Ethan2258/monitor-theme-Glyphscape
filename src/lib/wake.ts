@@ -23,34 +23,34 @@ export const WATER = 50
 const REACH = 46
 
 /**
- * One side's points at one grain: pushes two seconds apart averaged into ten
- * seconds, beside the hub's minute buckets that fill what came before. At their
- * own grain the live pushes drew a jagged fringe at the right edge of an
- * otherwise smooth line. Two readings stand as they are, being figures on the
- * page: the `highest`, in place of its ten seconds' mean, and the `newest`, after
- * the mean of those just before it.
+ * The points one side's line is drawn through: the first and the last reading of
+ * `run`, and between them one for every ten seconds. All readings, two seconds
+ * apart, drew a jagged fringe at the right edge beside the hub's minutes. The
+ * mean, as those minutes are, or the line would step up where the two meet; but
+ * where a reading stands an eighth of the scale above it, that reading, or a
+ * burst would shrink as its ten seconds filled up.
  */
 const GRAIN = 10_000
-function evenGrain(run: Sample[], highest: Sample, newest: Sample): Sample[] {
+function outline(run: Sample[], pick: (s: Sample) => number, top: number): Sample[] {
+  const newest = run[run.length - 1]
   const bins: Sample[][] = []
-  const its = (s: Sample) => Math.floor(s.at / GRAIN)
-  run.forEach((s, i) => {
-    if (i && s !== newest && its(s) === its(run[i - 1])) bins[bins.length - 1].push(s)
+  for (const s of run.slice(1, -1)) {
+    const bin = bins[bins.length - 1]
+    if (bin && Math.floor(bin[0].at / GRAIN) === Math.floor(s.at / GRAIN)) bin.push(s)
     else bins.push([s])
-  })
-  // One or two pushes that have just begun their ten seconds go with those
-  // before, unless those are the hub's minute: two seconds from the newest, their
-  // own point bent the line's end into a hook.
-  const [before, begun, end] = bins.slice(-3)
-  if (end?.[0] === newest && begun.length < 3 && its(begun[0]) - its(before[0]) === 1) {
-    before.push(...begun)
-    bins.splice(-2, 1)
   }
-  return bins.map((bin) => {
-    if (bin.includes(highest)) return highest
-    const mean = (pick: (s: Sample) => number) => bin.reduce((sum, s) => sum + pick(s), 0) / bin.length
-    return { at: mean((s) => s.at), rx: mean((s) => s.rx), tx: mean((s) => s.tx) }
-  })
+  const out = [run[0]]
+  for (const bin of bins) {
+    const mean = (of: (s: Sample) => number) => bin.reduce((sum, s) => sum + of(s), 0) / bin.length
+    const even = { at: mean((s) => s.at), rx: mean((s) => s.rx), tx: mean((s) => s.tx) }
+    const high = bin.reduce((hi, s) => (pick(s) > pick(hi) ? s : hi))
+    const above = (level: number) => pick(high) - level > top / 8
+    // The mean of a push or two just before the last bent the line's end into a
+    // hook: only there if it stands out from the points either side of it.
+    if (above(pick(even))) out.push(high)
+    else if (newest.at - even.at >= 4_000 || above(Math.max(pick(out[out.length - 1]), pick(newest)))) out.push(even)
+  }
+  return [...out, newest]
 }
 
 /**
@@ -92,35 +92,36 @@ function curve(p: Point[]): string {
   return d
 }
 
-/** The last `span` ms of `history`, or null while no two readings in it have a line between them. */
+/** The last `span` ms of `history`, or null while it holds no line: that takes two readings with no gap between them. */
 export function wake(history: Sample[], span: number): Wake | null {
-  if (history.length < 2) return null
+  if (!history.length) return null
   // On a time axis: the newest at the right edge, `span` back at the left. A
   // history shorter than that starts part-way across rather than stretching a
   // few seconds over the whole width.
   const newest = history[history.length - 1]
   const end = newest.at, start = end - span
-  // The highest are readings themselves rather than means of five, which would
-  // say less than the figure above the line showed at that moment.
-  const seen = history.filter((s) => s.at >= start)
-  const highest = (pick: (s: Sample) => number) => seen.reduce((hi, s) => (pick(s) > pick(hi) ? s : hi))
-  const rx = highest((s) => s.rx), tx = highest((s) => s.tx)
-  const top = Math.max(rx.rx, tx.tx, 1)
-  const runs = unbroken(history)
-  const side = (pick: (s: Sample) => number, hi: Sample, away: 1 | -1): WakeSide & { from: number } => {
+  // From one reading before the window on, for the point at its left edge.
+  const from = history.findIndex((s) => s.at >= start)
+  const runs = unbroken(history.slice(Math.max(0, from - 1))).filter((run) => run.length > 1 && run[run.length - 1].at > start)
+  if (!runs.length) return null
+  // Of what is drawn: a reading alone between two gaps would press the lines flat
+  // under a figure nobody could find on them.
+  const seen = [...runs.flat().filter((s) => s.at >= start), newest]
+  const peak = { rx: Math.max(...seen.map((s) => s.rx)), tx: Math.max(...seen.map((s) => s.tx)) }
+  const top = Math.max(peak.rx, peak.tx, 1)
+  const side = (key: "rx" | "tx", away: 1 | -1): WakeSide & { from: number } => {
     // Held to its highest in view: the point at the left edge, worked out between
     // two, can be most of a burst just before it.
-    const point = (s: Sample): Point => [round2(100 - ((end - s.at) / span) * 100), round2(WATER + away * (Math.min(pick(s), pick(hi)) / top) * REACH)]
-    const lines = runs.map((run) => lineFrom(evenGrain(run, hi, newest), start).map(point)).filter((p) => p.length > 1)
+    const point = (s: Sample): Point => [round2(100 - ((end - s.at) / span) * 100), round2(WATER + away * (Math.min(s[key], peak[key]) / top) * REACH)]
+    const lines = runs.map((run) => lineFrom(outline(run, (s) => s[key], top), start).map(point))
     const drawn = lines.map(curve)
     return {
       line: drawn.join(" "),
       area: lines.map((p, i) => `${drawn[i]} L${p[p.length - 1][0]},${WATER} L${p[0][0]},${WATER} Z`).join(" "),
       now: point(newest),
-      from: lines.length ? lines[0][0][0] : 100,
+      from: lines[0][0][0],
     }
   }
-  const up = side((s) => s.tx, tx, -1), down = side((s) => s.rx, rx, 1)
-  if (!up.line) return null
-  return { up, down, from: Math.min(up.from, down.from), peak: { rx: rx.rx, tx: tx.tx } }
+  const up = side("tx", -1), down = side("rx", 1)
+  return { up, down, from: Math.min(up.from, down.from), peak }
 }

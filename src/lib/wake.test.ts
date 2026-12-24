@@ -104,13 +104,30 @@ for (const s of [0, 2, 4, 6, 8]) {
     const near = [...w.down.line.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].filter((m) => Number(m[1]) > 97)
     return Math.max(...near.map((m) => Number(m[2]))) - WATER
   })
-  assert.ok(heights.every((h) => h > 8), `刚发生的突发不能消失：${heights}`)
+  assert.ok(heights.every((h) => Math.abs(h - 36.8) < 0.1), `刚发生的突发要留在原来的高度：${heights}`)
+}
+// Pushes that vary a little meet the hub's minutes, which are means, without a
+// step: drawn by their highest, opening the page looked like a rise in traffic.
+{
+  let seed = 3
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  const w = wake([...[9, 8, 7, 6, 5, 4, 3].map((m) => ({ at: T - m * 60_000, rx: 5e6, tx: 5e6 })), ...Array.from({ length: 75 }, (_, i) => ({ at: T - (74 - i) * 2_000, rx: 4.5e6 + rnd() * 1e6, tx: 5e6 }))], SPAN)
+  assert.ok(w)
+  const live = [...w.down.line.matchAll(/ (-?[\d.]+),(-?[\d.]+)(?= C|$)/g)].filter((m) => Number(m[1]) > 77 && Number(m[1]) < 99).map((m) => Number(m[2]) - WATER)
+  const mean = live.reduce((a, b) => a + b, 0) / live.length
+  assert.ok(live.length > 8 && Math.abs(mean / ((46 * 5e6) / w.peak.rx) - 1) < 0.02, `接缝处有台阶：${mean}`)
+}
+// Two bursts of much the same speed are as high as each other, whichever is the highest.
+{
+  const w = wake(Array.from({ length: 60 }, (_, i) => ({ at: T - (59 - i) * 2_000, rx: i === 20 ? 8e6 : i === 50 ? 8.1e6 : 1e6, tx: 1e6 })), SPAN)
+  assert.ok(w)
+  assert.ok(ys(w.down.line).some((y) => Math.abs(y - WATER - (46 * 8) / 8.1) < 0.1), "差不多的两次突发要画得差不多高")
 }
 
-// The last stretch to the dot is no steeper a hook for a push or two that have
-// just begun their ten seconds: the point before it stands four seconds off.
+// The last stretch to the dot is no hook for a push or two that have just begun
+// their ten seconds: the point before it stands four seconds off.
 for (const s of [2, 4, 6, 8, 10]) {
-  const w = wake(Array.from({ length: 60 }, (_, i) => ({ at: T + s * 1_000 - (59 - i) * 2_000, rx: i % 2 ? 1e6 : 3e6, tx: 1e6 })), SPAN)
+  const w = wake(Array.from({ length: 60 }, (_, i) => ({ at: T + s * 1_000 - (59 - i) * 2_000, rx: i % 2 ? 2.8e6 : 3e6, tx: 1e6 })), SPAN)
   assert.ok(w)
   const ends = w.down.line.split(" C").slice(1).map((c) => Number(c.split(" ").at(-1)!.split(",")[0]))
   assert.ok(100 - ends[ends.length - 2] >= 0.66, `右端最后一段太窄：${100 - ends[ends.length - 2]}`)
@@ -150,6 +167,8 @@ const at = (s: number) => ({ at: T - s * 1_000, rx: 3e6, tx: 2e6 })
   for (const d of [w.up.line, w.down.line, w.up.area, w.down.area]) assert.equal(d.match(/M/g)?.length, 2, "缺口处要断开")
   assert.equal(w.from, 0)
   assert.equal(wake([at(660), at(300), at(240), at(0)], SPAN)?.from, 50)
+  // Longer than the window, it starts at the very edge, wherever the minutes fall.
+  assert.equal(wake([630, 570, 510, 450, 390, 330, 270, 210, 150, 90, 30, 0].map(at), SPAN)?.from, 0)
   // One minute missing of the hub's.
   assert.equal(wake([at(600), at(540), at(480), at(360), at(300), at(240)], SPAN)?.up.line.match(/M/g)?.length, 2)
   // A reading alone is no line; the newest still has its dot.
@@ -160,6 +179,19 @@ const at = (s: number) => ({ at: T - s * 1_000, rx: 3e6, tx: 2e6 })
   assert.equal(wake([at(650), at(0)], SPAN), null, "窗口里没有线可画")
   assert.equal(wake([at(300), at(0)], SPAN), null)
 }
+// What has no line drawn sets neither the scale nor the peak: a figure nobody
+// can find on the drawing, with everything on it pressed flat.
+{
+  const w = wake([{ at: T - 500_000, rx: 1e8, tx: 1e8 }, at(300), at(240), at(180), at(120), at(60), at(0)], SPAN)
+  assert.deepEqual(w?.peak, { rx: 3e6, tx: 2e6 })
+  assert.equal(w?.down.now[1], WATER + 46)
+}
+// Eight seconds of pushes and then a gap are a line, short as it is.
+{
+  const w = wake([...[138, 136, 134, 132, 130].map((s) => ({ at: T - s * 1_000, rx: 5e7, tx: 1e6 })), at(0)], SPAN)
+  assert.deepEqual(w?.peak, { rx: 5e7, tx: 2e6 })
+  assert.equal(Math.max(...ys(w!.down.line)), WATER + 46)
+}
 // The hub's minutes are left out within half a minute of a push, so between two
 // stretches of pushes up to two minutes are empty with none of them missing. Not
 // a gap, and not one on some pushes and none on others.
@@ -167,6 +199,47 @@ for (const hidden of [89, 95, 105, 119]) for (let s = 0; s < 10; s++) {
   const pushes = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ at: T + (from + i * 2) * 1_000, rx: 1e6, tx: 1e6 }))
   const w = wake([...pushes(-hidden - 60, 31), ...pushes(0, s + 2)], SPAN)
   assert.equal(w?.up.line.match(/M/g)?.length, 1, `空了 ${hidden} 秒不是缺口（第 ${s} 次推送）`)
+}
+
+// Histories of every kind, pushed to one reading at a time: the line runs forward
+// inside the box, comes within an eighth of the highest of each side, ends at the
+// newest, and on the same scale what it has drawn further back than the ten
+// seconds under way stays where it was.
+{
+  let seed = 7
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  const points = (d: string) => d.split(/ ?M| C/).filter(Boolean).map((c) => c.split(" ").at(-1)!.split(",").map(Number))
+  for (let round = 0; round < 300; round++) {
+    const every = rnd() < 0.3 ? 5_000 : 2_000
+    const reading = (at: number) => ({ at, rx: rnd() < 0.1 ? rnd() * 5e7 : rnd() * 2e6, tx: rnd() < 0.1 ? 0 : rnd() * 3e6 })
+    let t = T + Math.floor(rnd() * 10_000)
+    const all = Array.from({ length: Math.floor(rnd() * 11) }, (_, i) => reading(t - i * 60_000)).reverse()
+    t += 31_000
+    let was = null as { end: number; top: number; rx: number[][] } | null
+    for (let i = 0; i < 40; i++, t += rnd() < 0.02 ? 150_000 : every) {
+      all.push(reading(t))
+      const w = wake(all, SPAN)
+      if (!w) continue
+      const [up, down] = [points(w.up.line), points(w.down.line)]
+      for (const p of [up, down]) p.reduce((x, [y]) => (assert.ok(y >= x, "曲线倒退"), y), 0)
+      assert.ok(ys(w.up.line).every((y) => y >= 4 && y <= WATER) && ys(w.down.line).every((y) => y >= WATER && y <= 96), "出了画面")
+      assert.ok([w.up.line, w.down.line].every((d) => d.split("M").slice(1).every((run) => run.includes("C"))), "只有一个点的线")
+      if (all[all.length - 1].at - (all[all.length - 2]?.at ?? 0) < 120_000) assert.deepEqual([up.at(-1), down.at(-1)], [w.up.now, w.down.now], "线要接到圆点")
+      const top = Math.max(w.peak.rx, w.peak.tx)
+      const near = (y: number, v: number) => Math.abs(Math.abs(y - WATER) - (46 * v) / top) < 0.02
+      // The newest, alone after a gap, is a dot.
+      const reach = (ys: number[][]) => Math.max(...ys.map(([, y]) => Math.abs(y - WATER)))
+      assert.ok(reach([...up, w.up.now]) > 46 * (w.peak.tx / top - 1 / 8) - 0.02 && reach([...down, w.down.now]) > 46 * (w.peak.rx / top - 1 / 8) - 0.02, "线离标出的最高值太远")
+      assert.ok(near(w.down.now[1], all[all.length - 1].rx) && w.down.now[0] === 100, "圆点不是最新读数")
+      // Back to times and rates, leaving out the left edge and the last ten seconds.
+      const rx = down.map(([x, y]) => [t - (100 - x) * 6_000, ((y - WATER) / 46) * top])
+      for (const [at, v] of was?.top === top ? was.rx : []) {
+        if (at < t - SPAN + 61_000 || at > was!.end - 10_100) continue
+        assert.ok(rx.some(([a, b]) => Math.abs(a - at) < 100 && Math.abs(b - v) < 0.0006 * top), `第 ${round} 组：已画出的点动了`)
+      }
+      was = { end: t, top, rx }
+    }
+  }
 }
 
 // Nothing moving: still water, both lines on it.

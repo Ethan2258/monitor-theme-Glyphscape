@@ -224,7 +224,7 @@ eq(pct("63.0"), "63.0\u00a0%", "字符串百分数保留不换行空格")
 // mirrored: a rate axis folded about its lowest rung, out above and in below,
 // so that a rate stands as far from the middle on either side.
 for (const [make, low, high] of [rateAxis, snugRateAxis].flatMap((make) =>
-  [[RATE_FLOOR, 3e3], [2e5, 9e6], [RATE_FLOOR, 7e6], [RATE_FLOOR, 38e6], [RATE_FLOOR, 7e7], [RATE_FLOOR, 107e6], [RATE_FLOOR, 2e9], [RATE_FLOOR, 2e10], [5e6, 6e6]].map(([low, high]) => [make, low, high] as const))) {
+  [[RATE_FLOOR, 3e3], [2e5, 9e6], [RATE_FLOOR, 7e6], [RATE_FLOOR, 38e6], [RATE_FLOOR, 7e7], [RATE_FLOOR, 107e6], [RATE_FLOOR, 2e9], [RATE_FLOOR, 2e10], [RATE_FLOOR, 9e10], [5e6, 6e6]].map(([low, high]) => [make, low, high] as const))) {
   const axis = make(low, high)
   const m = mirrored(axis)
   const what = `对称轴 ${make.name} ${low}–${high}`

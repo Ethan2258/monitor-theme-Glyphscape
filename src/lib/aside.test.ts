@@ -29,6 +29,7 @@ function page(rows: number, cols: number, scrolled = 0) {
     /** The page moves up by `by`, without a scroll: a shorter head. */
     move: (by: number) => void (moved += by),
     listening: () => listeners.size,
+    waiting: () => frames.length,
     env: {
       height: 900,
       focus: null as unknown,
@@ -80,6 +81,8 @@ function page(rows: number, cols: number, scrolled = 0) {
   assert.deepEqual(p.off(), [], "最后要全部放回")
   assert.ok(frames > 2, "要分几帧放回")
   assert.ok(!p.listening(), "放完要停止监听滚动")
+  p.tick()
+  assert.equal(p.waiting(), 0, "放完要停下每帧的检查")
 }
 
 // Scrolled meanwhile, all of them at once: a reader must never meet an empty card.
