@@ -1,4 +1,6 @@
-import { cruiseLat, cruiseSpeed, isLand, landDots, lattice, regionsOf, shortestArc, springStep, wrapLon } from "./globe.ts"
+import {
+  COARSE, cruiseLat, cruiseSpeed, FINE, grab, landDots, lattice, limb, placeCounts, poseLon, regionsOf, shortestArc, type Side, springStep, wrapLon,
+} from "./globe.ts"
 
 let failed = 0
 function eq(got: unknown, want: unknown, what: string) {
@@ -145,37 +147,118 @@ ok(least > GAP * 0.7, `lattice dots never crowd (${least.toFixed(2)})`)
 ok(most < GAP * 1.15, `lattice leaves no holes (${most.toFixed(2)})`)
 ok(heights.size > total * 0.98, "lattice has no rows of latitude")
 
-// The land bitmap. Rings that run over the antimeridian were once filled across
-// the whole map: Fiji's drew a line of land round the world, Chukotka's swapped
-// land for sea along its rows, and the South Pole was open water.
-for (const [what, lat, lon] of [["the Pacific at 16.5°S", -16.5, -130], ["the Atlantic at 16.5°S", -16.5, -20], ["the Bering Sea", 60.5, -179.5], ["the Norwegian Sea", 66.5, 0.5], ["the North Pole", 89.5, 0.5]] as const) {
-  ok(!isLand(lat, lon), `${what} is sea`)
-}
-for (const [what, lat, lon] of [["Brazil at 16.5°S", -16.5, -50], ["Chukotka", 66.5, 179.5], ["Chukotka past 180°", 66.5, -175.5], ["Siberia at 66.5°N", 66.5, 100], ["the South Pole", -89.5, 0.5]] as const) {
-  ok(isLand(lat, lon), `${what} is land`)
-}
-ok(isLand(71.5, 180.5) && isLand(71.5, -179.5), "isLand wraps past 180° (Wrangel Island)")
-ok(isLand(71.5, -179.5 - 360) && isLand(71.5, 180.5 + 360), "isLand wraps a whole turn either way")
-
 // The dots drawn are the land's, in the frame the globe projects from: x east, y north, z at longitude 0.
-const drawn = landDots()
-ok(drawn.length / 3 > 1800 && drawn.length / 3 < 3500, `landDots holds the land (${drawn.length / 3})`)
-const closest = (lat: number, lon: number) => {
+const unit = (lat: number, lon: number) => {
   const [p, l] = [(lat * Math.PI) / 180, (lon * Math.PI) / 180]
-  const [x, y, z] = [Math.cos(p) * Math.sin(l), Math.sin(p), Math.cos(p) * Math.cos(l)]
+  return [Math.cos(p) * Math.sin(l), Math.sin(p), Math.cos(p) * Math.cos(l)] as const
+}
+const closest = (drawn: Float32Array, lat: number, lon: number) => {
+  const [x, y, z] = unit(lat, lon)
   let dot = -1
   for (let i = 0; i < drawn.length; i += 3) dot = Math.max(dot, x * drawn[i] + y * drawn[i + 1] + z * drawn[i + 2])
   return (Math.acos(Math.min(1, dot)) * 180) / Math.PI
 }
-for (const [what, lat, lon] of [["Xi'an", 34, 109], ["Kansas", 38, -98], ["the Sahara", 23, 10], ["the Amazon", -5, -62], ["Alice Springs", -24, 134]] as const) {
-  ok(closest(lat, lon) < 2.5, `a dot at ${what} (${closest(lat, lon).toFixed(1)}°)`)
+for (const spacing of [FINE, COARSE]) {
+  const drawn = landDots(spacing)
+  const share = drawn.length / lattice(spacing).length
+  ok(share > 0.27 && share < 0.33, `${spacing}°：陆地占全球的份额 (${share.toFixed(3)})`)
+  for (const [what, lat, lon] of [["Xi'an", 34, 109], ["Kansas", 38, -98], ["the Sahara", 23, 10], ["the Amazon", -5, -62], ["Alice Springs", -24, 134], ["Brazil at 16.5°S", -16.5, -50], ["Chukotka", 66.5, 179], ["Chukotka past 180°", 66.5, -175], ["Siberia at 66.5°N", 66.5, 100], ["Antarctica", -78, 30]] as const) {
+    const d = closest(drawn, lat, lon)
+    ok(d < spacing, `${spacing}°：${what} 有点 (${d.toFixed(1)}°)`)
+  }
+  // Rings that run over the antimeridian were once filled across the whole map:
+  // Fiji's drew a line of land round the world at 16.5°S.
+  for (const [what, lat, lon] of [["the South Pacific", -40, -120], ["the North Atlantic", 40, -40], ["the Indian Ocean", -30, 80], ["the Pacific at 16.5°S", -16.5, -130], ["the Atlantic at 16.5°S", -16.5, -20], ["the Bering Sea", 58, -178], ["the Norwegian Sea", 67, 0.5], ["the North Pole", 89.5, 0.5], ["the Sea of Japan", 40, 134.6], ["the Black Sea", 43.2, 34.5], ["Hudson Bay", 59, -86], ["the Gulf of Mexico", 25, -90], ["the Bay of Bengal", 14, 88]] as const) {
+    const d = closest(drawn, lat, lon)
+    ok(d > spacing, `${spacing}°：${what} 没有点 (${d.toFixed(1)}°)`)
+  }
+  let top = 0
+  for (let i = 1; i < drawn.length; i += 3) top = Math.max(top, Math.abs(drawn[i]))
+  ok(top <= Math.sin((82.001 * Math.PI) / 180), "no dot crowds the poles")
 }
-let top = 0
-for (let i = 1; i < drawn.length; i += 3) top = Math.max(top, Math.abs(drawn[i]))
-ok(top <= Math.sin((82.001 * Math.PI) / 180), "no dot crowds the poles")
-for (const [what, lat, lon] of [["the South Pacific", -40, -120], ["the North Atlantic", 40, -40], ["the Indian Ocean", -30, 80]] as const) {
-  ok(closest(lat, lon) > 10, `no dot in ${what} (${closest(lat, lon).toFixed(1)}°)`)
+// The islands a reader looks for, on a globe large enough to show them.
+for (const [what, lat, lon] of [["台湾", 23.7, 121], ["大不列颠", 53, -1.5], ["爱尔兰", 53.3, -8], ["本州", 36.5, 138], ["北海道", 43.4, 142.8], ["新西兰南岛", -43.8, 171], ["新西兰北岛", -38.7, 176], ["吕宋", 16.5, 121], ["爪哇", -7.3, 110], ["古巴", 21.8, -78.5], ["斯里兰卡", 7.6, 80.7], ["冰岛", 65, -18.5]] as const) {
+  const d = closest(landDots(FINE), lat, lon)
+  ok(d < 1.5, `${what} 有点 (${d.toFixed(1)}°)`)
 }
+
+// A drag holds on to the place it took: that place, wherever on the middle of
+// the disc it was taken, is under the pointer after the move.
+const seen = (lat: number, lon: number, view: { lat: number; lon: number }) => {
+  const [x0, y0, z0] = unit(lat, lon - view.lon)
+  const v = (view.lat * Math.PI) / 180
+  return { x: x0, y: y0 * Math.cos(v) - z0 * Math.sin(v), z: y0 * Math.sin(v) + z0 * Math.cos(v) }
+}
+const under = (x: number, y: number, view: { lat: number; lon: number }) => {
+  const z = Math.sqrt(1 - x * x - y * y), v = (view.lat * Math.PI) / 180
+  const y0 = y * Math.cos(v) + z * Math.sin(v), z1 = z * Math.cos(v) - y * Math.sin(v)
+  return { lat: (Math.asin(y0) * 180) / Math.PI, lon: wrapLon(view.lon + (Math.atan2(x, z1) * 180) / Math.PI) }
+}
+for (const view of [{ lat: 20, lon: 105 }, { lat: -20, lon: 179 }, { lat: 0, lon: -100 }]) {
+  for (const [from, to] of [[[0, 0], [0.02, 0]], [[0.5, 0.2], [0.52, 0.19]], [[-0.45, -0.4], [-0.43, -0.42]], [[0.3, -0.5], [0.28, -0.47]], [[-0.6, 0.1], [-0.58, 0.12]]] as const) {
+    const place = under(from[0], from[1], view)
+    const after = grab(view, { x: from[0], y: from[1] }, { x: to[0], y: to[1] })
+    const p = seen(place.lat, place.lon, after)
+    ok(p.z > 0 && Math.hypot(p.x - to[0], p.y - to[1]) < 1e-6, `抓住的地方跟着指针 ${JSON.stringify([view, from, to, p])}`)
+  }
+}
+eq(grab({ lat: 20, lon: 105 }, { x: 0.3, y: 0.3 }, { x: 0.3, y: 0.3 }), { lat: 20, lon: 105 }, "指针不动，球不动")
+// Off the disc and next to a pole it still turns, by no more than a few times the pointer's own travel.
+for (const view of [{ lat: 20, lon: 0 }, { lat: 69, lon: 0 }, { lat: -69, lon: 0 }]) {
+  for (let x = -1.6; x <= 1.6; x += 0.1) for (let y = -1.6; y <= 1.6; y += 0.1) {
+    const after = grab(view, { x, y }, { x: x + 0.03, y: y + 0.01 })
+    ok(Number.isFinite(after.lon) && Math.abs(after.lat) <= 70, "拖动的结果有限，纬度不出 ±70")
+    ok(Math.abs(shortestArc(view.lon, after.lon)) <= 8 && Math.abs(after.lat - view.lat) <= 8, `一小步转不了多远 ${JSON.stringify([view, x.toFixed(1), y.toFixed(1), after])}`)
+  }
+}
+const wide = grab({ lat: 0, lon: 0 }, { x: 1.3, y: 0 }, { x: 1.4, y: 0 })
+ok(wide.lon < 0, "拖到球外仍往同一方向转")
+
+// Counts beside the beads. `reach` is what a count has to clear: the bead, or the ring round a picked one.
+const PX = 12, C = 150
+const bead = (code: string, count: number, x: number, y: number, reach = 5) => ({ code, count, x, y, reach })
+const none = new Map<string, Side>()
+const sideOf = (list: ReturnType<typeof bead>[], before = none) => placeCounts(list, PX, C, C, before).map((c) => `${c.code}:${c.side}`)
+eq(sideOf([bead("US", 8, 200, 150)]), ["US:right"], "圆心右边，台数朝外")
+eq(sideOf([bead("US", 8, 100, 150)]), ["US:left"], "圆心左边，台数朝外")
+eq(sideOf([bead("US", 8, 145, 150)], new Map([["US", "right"]])), ["US:right"], "转过正中不换边")
+eq(sideOf([bead("US", 8, 145, 150), bead("CA", 1, 158, 150)], new Map([["US", "right"]])), ["US:left"], "原来那边挡住了才换")
+eq(sideOf([bead("JP", 1, 200, 150)]), [], "只有一台不写")
+const crowd = [bead("HK", 3, 140, 118), bead("TW", 3, 150, 115), bead("KR", 2, 156, 98), bead("JP", 12, 168, 104), bead("SG", 3, 128, 150)]
+const set = placeCounts(crowd, PX, C, C, none)
+ok(set.length >= 3, `挤在一起也写得下几个 (${set.length})`)
+for (const c of set) {
+  const own = crowd.find((b) => b.code === c.code)!
+  const box = { l: c.x, r: c.x + c.width, t: c.y - PX / 2, b: c.y + PX / 2 }
+  for (const b of crowd) ok(b.x + b.reach <= box.l || b.x - b.reach >= box.r || b.y + b.reach <= box.t || b.y - b.reach >= box.b, `${c.code} 的台数不压 ${b.code}`)
+  for (const o of set) ok(o === c || o.x + o.width <= box.l || o.x >= box.r || Math.abs(o.y - c.y) >= PX, `${c.code} 与 ${o.code} 的台数不重叠`)
+  const mid = [(box.l + box.r) / 2, c.y]
+  ok(crowd.every((b) => b === own || Math.hypot(mid[0] - b.x, mid[1] - b.y) > Math.hypot(mid[0] - own.x, mid[1] - own.y)), `${c.code} 的台数离自己的珠子最近`)
+}
+const ringed = placeCounts([bead("US", 8, 200, 150, 10)], PX, C, C, none)[0]
+ok(ringed.x >= 210, "选中的描边不压台数")
+eq(placeCounts([bead("A", 9, 150, 150), bead("B", 1, 165, 150), bead("C", 1, 135, 150), bead("D", 1, 150, 164), bead("E", 1, 150, 136)], PX, C, C, none), [], "四面都挡住就不写")
+
+// At the edge a bead comes in from nothing.
+eq(limb(-0.1), 0, "背面看不见")
+ok(limb(0.01) < 0.05, "刚露出来时几乎透明")
+eq(limb(0.5), 1, "正面不透明")
+for (let z = 0; z < 1; z += 0.01) ok(limb(z + 0.01) >= limb(z) && limb(z + 0.01) - limb(z) < 0.12, `淡入连续 ${z.toFixed(2)}`)
+
+// First sight: close to the nodes, with at least as much land in view as straight at them.
+const inView = (lat: number, lon: number) => {
+  const dots = landDots(COARSE)
+  const [x, y, z] = unit(lat, lon)
+  let sum = 0
+  for (let i = 0; i < dots.length; i += 3) sum += Math.max(0, x * dots[i] + y * dots[i + 1] + z * dots[i + 2])
+  return sum
+}
+for (const r of [{ lon: 120, lat: 22, count: 14 }, { lon: -97, lat: 38, count: 8 }, { lon: 8, lat: 35, count: 6 }, { lon: 175, lat: -25, count: 1 }, { lon: -178, lat: 0, count: 1 }]) {
+  const lon = poseLon(r)
+  ok(Math.abs(shortestArc(r.lon, lon)) <= 16, `首屏离舰队最多 16° (${r.lon} → ${lon})`)
+  ok(inView(r.lat, lon) >= inView(r.lat, r.lon) - 1e-6, `首屏看得见的陆地不减少 (${r.lon} → ${lon})`)
+}
+ok(shortestArc(120, poseLon({ lon: 120, lat: 22, count: 14 })) < -8, "舰队在东亚时往大陆一侧偏")
 
 if (failed) {
   console.error(`\n${failed} 项不通过`)
