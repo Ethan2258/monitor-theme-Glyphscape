@@ -442,11 +442,8 @@ export const NodeCard = memo(function NodeCard({ node, authed, price, rates, pri
  */
 export function NodeHead({ node, onBack }: { node: Node; onBack: () => void }) {
   return (
-    // One bottom padding for both scenes, room for the realm's graveyard under
-    // the name and open water for the pond: switching scene then moves nothing
-    // below it, where a padding eased between two values laid the page out
-    // again on every frame of the switch.
-    <section data-pond-avoid="" data-pond-dim="box" data-sky-dim="" className="relative mx-auto w-full max-w-[1320px] px-4 pt-2 pb-8 sm:px-6 sm:pb-10 lg:pt-4 lg:pb-12 [.tall-scene_&]:sm:pb-16 [.tall-scene_&]:lg:pb-20">
+    // Deeper under the realm, whose graves otherwise stand behind the badges.
+    <section data-pond-avoid="" data-pond-dim="box" data-sky-dim="" className="relative mx-auto w-full max-w-[1320px] px-4 pt-2 pb-8 sm:px-6 sm:pb-10 lg:pt-4 lg:pb-12 [.tall-scene_&]:pb-15 [.tall-scene_&]:sm:pb-16 [.tall-scene_&]:lg:pb-20">
       <button type="button" onClick={onBack} className="tap -mx-1.5 mb-3 inline-flex min-h-10 items-center gap-1.5 rounded-md px-1.5 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus sm:mb-5 sm:min-h-6 touch:min-h-10">
         <BackIcon className="size-4" /> 全部节点
       </button>
@@ -466,9 +463,7 @@ export function NodeHead({ node, onBack }: { node: Node; onBack: () => void }) {
         {node.agent_version && <Badge className="tnum font-normal text-muted-foreground">agent {node.agent_version}</Badge>}
         {node.group && <Badge className="max-w-full font-normal text-muted-foreground"><span className="truncate">{node.group}</span></Badge>}
       </div>
-      <p className="mt-3 text-sm text-muted-foreground">
-        {[osName(node.os), node.virt !== "none" ? node.virt : "", node.arch].filter(Boolean).join(" · ") || "等待首次上报"}
-      </p>
+      {!deployed(node) && <p className="mt-3 text-sm text-muted-foreground">等待首次上报</p>}
       {node.public_remark && (
         <p className="mt-4 max-w-2xl border-l-2 border-marker/60 pl-3 text-sm leading-relaxed break-words">
           {node.public_remark}

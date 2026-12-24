@@ -1,3 +1,4 @@
+import { setAside } from "@/lib/aside"
 import { setPondTheme, stir, syncPond } from "@/lib/pond"
 import { setRealmTheme, syncRealm } from "@/lib/realm"
 import { hush } from "@/lib/still"
@@ -58,7 +59,23 @@ function atOnce(toggle: () => void) {
  * new page dissolves cleanly over the old snapshot (`mix-blend-mode: normal`),
  * the page's own transitions of colour held meanwhile (lib/swap.ts).
  */
-const swap = swapper(root.classList, (change) => document.startViewTransition(change))
+const swap = swapper(root.classList, (change) => {
+  const letBack = setAside(document.querySelectorAll("[data-node]"), {
+    get height() {
+      return innerHeight
+    },
+    focus: document.activeElement,
+    frame: requestAnimationFrame,
+    onScroll: (run) => {
+      addEventListener("scroll", run, { passive: true })
+      return () => removeEventListener("scroll", run)
+    },
+  })
+  const transition = document.startViewTransition(change)
+  // Settled whether it ran to its end, was cut short by the next, or failed.
+  transition.finished.then(letBack, letBack)
+  return transition
+})
 function crossFade(toggle: () => void): boolean {
   if (!canCrossFade()) return false
   swap(() => {

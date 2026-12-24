@@ -408,6 +408,32 @@ export function snugRateAxis(low: number, high: number): { domain: [number, numb
 }
 
 /**
+ * A rate axis folded about its lowest rung: what goes out above the middle, what
+ * comes in below it, in decades from there. On one side two lines of much the
+ * same rate, each with its band of peaks, drew over each other for the length of
+ * the panel.
+ *
+ * At most three gridlines a side, as each has half the panel's height. Counted
+ * from the outermost, which is the one that says how far the axis reaches; one
+ * within a sixth of the way, 10 px, would run into the middle's label.
+ */
+export function mirrored({ domain: [floor, top], ticks }: { domain: [number, number] | number[]; ticks: number[] }) {
+  const decades = (v: number) => Math.max(0, Math.log10(v / floor))
+  const reach = decades(top)
+  const above = ticks.filter((v) => v > floor)
+  const every = Math.ceil(above.length / 3)
+  const kept = above.filter((_, i) => (above.length - 1 - i) % every === 0).map(decades).filter((d) => d >= reach / 6)
+  return {
+    domain: [-reach, reach] as [number, number],
+    ticks: [...kept.map((d) => -d).reverse(), 0, ...kept],
+    up: decades,
+    down: (v: number) => 0 - decades(v),
+    /** The rate a gridline stands for, on either side: whole again after the logarithm. */
+    rate: (tick: number) => Math.round(floor * 10 ** Math.abs(tick)),
+  }
+}
+
+/**
  * Hampel filter (Hampel 1974; MATLAB ships it as `hampel`). A sample more than
  * `sigmas` robust deviations from the median of its window is replaced by that
  * median, while everything else passes through unchanged, which is what

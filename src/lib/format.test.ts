@@ -4,8 +4,8 @@
 //
 // Nothing imports it, so the bundle never includes it.
 import {
-  axisBytes, axisTop, bytes, cpuName, cycle, daysUntil, despike, money, osName, pair, pct, percent, quarters,
-  RATE_FLOOR, rateAxis, sinceSeen, tickClock, timeTicks, trafficBytes, uptime, windows, withGaps,
+  axisBytes, axisTop, bytes, cpuName, cycle, daysUntil, despike, mirrored, money, osName, pair, pct, percent, quarters,
+  RATE_FLOOR, rateAxis, sinceSeen, snugRateAxis, tickClock, timeTicks, trafficBytes, uptime, windows, withGaps,
 } from "./format.ts"
 
 let failed = 0
@@ -220,6 +220,29 @@ eq(osName("Debian GNU/Linux 12 (bookworm)"), "Debian 12", "发行版名去掉代
 eq(cpuName("Intel(R) Xeon(R) CPU E5-2680 8-Core Processor"), "Intel Xeon E5-2680", "CPU 名去掉商标和核数")
 eq(pct(100), "100\u00a0%", "百分数保留不换行空格")
 eq(pct("63.0"), "63.0\u00a0%", "字符串百分数保留不换行空格")
+
+// mirrored: a rate axis folded about its lowest rung, out above and in below,
+// so that a rate stands as far from the middle on either side.
+for (const [make, low, high] of [rateAxis, snugRateAxis].flatMap((make) =>
+  [[RATE_FLOOR, 3e3], [2e5, 9e6], [RATE_FLOOR, 7e6], [RATE_FLOOR, 38e6], [RATE_FLOOR, 7e7], [RATE_FLOOR, 107e6], [RATE_FLOOR, 2e9], [RATE_FLOOR, 2e10], [RATE_FLOOR, 9e10], [5e6, 6e6]].map(([low, high]) => [make, low, high] as const))) {
+  const axis = make(low, high)
+  const m = mirrored(axis)
+  const what = `对称轴 ${make.name} ${low}–${high}`
+  // The outermost label says how far the axis reaches; none so near the middle's as to run into it.
+  eq(Math.round(m.rate(m.ticks[m.ticks.length - 1])), Math.round(axis.ticks[axis.ticks.length - 1]), `${what}：最外一档有标签`)
+  eq(m.ticks.every((t, i) => !i || t - m.ticks[i - 1] >= m.domain[1] / 6), true, `${what}：标签不挤在一起`)
+  eq(m.domain[0], -m.domain[1], `${what}：上下一样高`)
+  eq(m.up(axis.domain[1]), m.domain[1], `${what}：最高档在顶端`)
+  eq(m.down(axis.domain[1]), m.domain[0], `${what}：最高档在底端`)
+  eq([m.up(axis.domain[0]), m.down(axis.domain[0])], [0, 0], `${what}：最低档在中线`)
+  eq([m.up(0), m.down(0)], [0, 0], `${what}：没有流量停在中线`)
+  eq(m.ticks.includes(0), true, `${what}：中线有刻度`)
+  eq(m.ticks, m.ticks.map((t) => 0 - t).reverse().map((t) => t + 0), `${what}：刻度上下对称`)
+  eq(m.ticks.length >= 3 && m.ticks.length <= 7, true, `${what}：每边 1 到 3 条，实得 ${m.ticks.length}`)
+  // Read back, a tick is one of the axis's own round figures, the same on both
+  // sides; the middle is its lowest rung, which a long axis leaves unlabelled.
+  eq(m.ticks.every((t) => [axis.domain[0], ...axis.ticks].some((v) => Math.abs(m.rate(t) / v - 1) < 1e-9)), true, `${what}：刻度读数是整档`)
+}
 
 if (failed) {
   console.error(`\n${failed} 项不通过`)
