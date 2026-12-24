@@ -4,9 +4,9 @@
  * the country is large (Frankfurt, Mumbai, São Paulo, Sydney). The United States
  * takes its middle, since no one city stands for both coasts.
  *
- * A tile on the globe covers three to five degrees, so a degree either way does
- * not show. A code missing from here simply has no marker; its nodes are still
- * listed under the globe.
+ * The dots of land stand 1.7 degrees apart, or 2.3, and a bead covers several of
+ * them, so a degree either way does not show. A code missing from here simply
+ * has no marker; its nodes are still listed under the globe.
  */
 const PLACES: Record<string, [number, number]> = {
   // East Asia
