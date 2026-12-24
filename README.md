@@ -7,7 +7,7 @@
 [![Release](https://img.shields.io/github/v/release/Ethan2258/monitor-theme-Glyphscape?style=flat-square&color=c8623f)](https://github.com/Ethan2258/monitor-theme-Glyphscape/releases/latest)
 [![License](https://img.shields.io/github/license/Ethan2258/monitor-theme-Glyphscape?style=flat-square&color=5f8a52)](LICENSE)
 [![Monitor](https://img.shields.io/badge/Monitor-%E6%8E%A2%E9%92%88%E4%B8%BB%E9%A2%98-2f5a92?style=flat-square)](https://github.com/monitor-probe/monitor)
-[![Size](https://img.shields.io/badge/%E5%AE%89%E8%A3%85%E5%8C%85-~0.72%20MiB-6d6861?style=flat-square)](https://github.com/Ethan2258/monitor-theme-Glyphscape/releases/latest)
+[![Size](https://img.shields.io/badge/%E5%AE%89%E8%A3%85%E5%8C%85-~0.75%20MiB-6d6861?style=flat-square)](https://github.com/Ethan2258/monitor-theme-Glyphscape/releases/latest)
 
 [快速安装](#快速安装) · [界面预览](#界面预览) · [核心亮点](#核心亮点) · [交互与快捷键](#交互与快捷键) · [三网延迟配置](#三网延迟配置) · [主题设置](#主题设置) · [反代与开发](#路由与反代说明)
 
@@ -66,7 +66,7 @@ https://github.com/Ethan2258/monitor-theme-Glyphscape
 - **三网延迟色块与多线图表**：卡片底部展示电信/联通/移动的当前延迟、丢包率与绿/黄/红时段色块条（按偏离常态分深浅，划过逐格查看毫秒值平滑不闪烁）；列表视图展示前三个探测点的当前延迟，悬停查看全部和丢包率；详情页展示当前延迟，延迟图表支持**削峰**、**拖拽区间缩放**与单探测点显隐的多线延迟曲线。
 - **双币种成本折算与计费周期对齐**：总览自动统计月均支出与剩余价值（支持人民币 / 美元主副双币展示与跨币种价格排序，每日自动同步多源公开汇率，亦可一键关闭外网请求）；完整遵循双向 / 单向 / 取大 `traffic_mode` 与 `1000 MB` / `1024 MiB` 计费制，并在详情页展示**每月流量重置日与剩余天数**。
 - **卡片 / 列表双视图与高效检索**：支持分组标签、状态筛选（离线 / 流量预警 / 即将到期 / 不公开）、实时关键词检索、10 种排序及**列表视图点击列头快捷排序**；1280px 宽表格完整展示免横滚，卡片与列表切换顺滑自然。
-- **约 `0.72 MiB` 零图表库依赖与瞬时切页**：详情页采用零依赖自绘 SVG 图表（在线率条、CPU 峰值带、内存与 Swap、实时网速、硬盘、TCP/UDP 与进程数），支持意图预取与共享历史缓存，二次切入近零骨架直出；点击「后台」原地平滑衔接管理端。
+- **约 `0.75 MiB` 零图表库依赖与瞬时切页**：详情页采用零依赖自绘 SVG 图表（在线率条、CPU 峰值带、内存与 Swap、实时网速、硬盘、TCP/UDP 与进程数），支持意图预取与共享历史缓存，二次切入近零骨架直出；点击「后台」原地平滑衔接管理端。
 
 ---
 
