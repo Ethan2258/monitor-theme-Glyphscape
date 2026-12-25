@@ -285,11 +285,8 @@ export function Meters({ node, className }: { node: Node; className: string }) {
         pct={node.traffic_limit > 0 ? percent(used, node.traffic_limit) : null}
         empty={FOREVER}
         warn={TRAFFIC_WARN}
-        foot={
-          node.traffic_limit > 0
-            ? pair(used, node.traffic_limit, node.traffic_base)
-            : `${trafficBytes(used, node.traffic_base)} · ${FOREVER}`
-        }
+        // Without a limit, what has been used alone: the word is above it.
+        foot={node.traffic_limit > 0 ? pair(used, node.traffic_limit, node.traffic_base) : trafficBytes(used, node.traffic_base)}
       />
     </div>
   )

@@ -43,7 +43,9 @@ export const Meter = memo(function Meter({ label, pct, foot, empty = "—", warn
           style={{ transform: `translateX(${filled - 100}%)` }}
         />
       </div>
-      <div className="tnum mt-1.5 truncate text-xs text-muted-foreground">{foot}</div>
+      {/* On the narrowest phones a size smaller: two amounts and their unit are
+          a few pixels more than half a card there, and lost the unit. */}
+      <div className="tnum mt-1.5 truncate text-xs text-muted-foreground max-[22rem]:text-[11px] max-[22rem]:tracking-tight">{foot}</div>
     </div>
   )
 })

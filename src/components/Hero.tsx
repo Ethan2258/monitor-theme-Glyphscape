@@ -168,7 +168,9 @@ function NodeName({ node, onOpen, onPrefetch, block = false }: { node: Node; onO
   useEffect(() => {
     if (hovering.current) void prefetchDetailHistory(id, "resources")
   }, [id])
-  const shape = block ? "block max-w-full truncate" : "min-w-0 max-w-[16rem] truncate text-foreground"
+  // Among the stats a long one takes a second line on a phone, where the
+  // traffic beside it has three.
+  const shape = block ? "block max-w-full truncate max-sm:line-clamp-2 max-sm:break-words max-sm:whitespace-normal" : "min-w-0 max-w-[16rem] truncate text-foreground"
   if (!onOpen) return <span className={shape} data-tip={name} data-tip-overflow="">{name}</span>
   return (
     <button
@@ -260,7 +262,8 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
           </span>
         </span>
         {wrong.slice(0, NAMED).map(({ node, found }) => (
-          <span key={node.id} className="flex min-w-0 max-w-full items-baseline gap-2">
+          // What is wrong goes under the name before the name is cut short.
+          <span key={node.id} className="flex min-w-0 max-w-full flex-wrap items-baseline gap-x-2">
             <NodeName node={node} {...link} />
             <span className="tnum shrink-0">
               {found.map(({ text, tone }, i) => (

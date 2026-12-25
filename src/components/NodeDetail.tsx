@@ -683,9 +683,10 @@ const NodeCharts = memo(function NodeCharts({
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          {/* Seven equal columns on a phone, so 1 年 does not drop to a row of
-              its own; spaced pills above it. */}
-          <div role="group" aria-label="时间范围" className="grid w-full grid-cols-7 gap-0.5 sm:flex sm:w-auto sm:flex-wrap sm:gap-1 touch:gap-y-2">
+          {/* Seven columns on a phone, so 1 年 does not drop to a row of its
+              own, each as wide as its words and an equal share of what is left:
+              seven equal ones left "6 小时" none at 320 px. Spaced pills above it. */}
+          <div role="group" aria-label="时间范围" className="grid w-full grid-cols-[repeat(7,auto)] gap-0.5 sm:flex sm:w-auto sm:flex-wrap sm:gap-1 touch:gap-y-2">
             {ranges.map((r) => (
               <button
                 key={r.hours}

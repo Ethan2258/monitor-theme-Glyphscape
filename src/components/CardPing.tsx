@@ -41,8 +41,20 @@ const listeners = new Map<string, Set<() => void>>()
 const anyListeners = new Set<() => void>()
 const inflight = new Set<string>()
 let cacheVersion = 0
-/** What each line of a node does when clear, by probe. */
+/**
+ * What each line of a node does when clear, by probe. Kept from visit to visit,
+ * for a day: asked anew on each, the strips came up grey and took their colours
+ * a moment later, and the head of the page waited for its chart behind them.
+ */
+const DAYS_KEY = "inkpond:clear"
 const days = new Map<number, { at: number; usual: Usual | null }>()
+try {
+  for (const [id, day] of JSON.parse(localStorage.getItem(DAYS_KEY) ?? "[]")) {
+    if (Date.now() - day.at < 24 * 60 * FRESH) days.set(id, day)
+  }
+} catch {
+  // Storage closed, or not ours to read: asked for like the first time.
+}
 const EMPTY_RANKS: ReadonlyMap<number, number | null> = new Map()
 
 // How many cards near the screen, and sorts by latency, want each key now. A
@@ -109,11 +121,20 @@ function loadDay(id: number, key: string) {
   const done = (found: Usual | null) => {
     const usual = found ?? have?.usual ?? null
     days.set(id, { at: Date.now(), usual })
+    try {
+      localStorage.setItem(DAYS_KEY, JSON.stringify([...days]))
+    } catch {
+      // Full, or closed: it holds for this visit.
+    }
     const entry = cache.get(key)
     if (entry) cache.set(key, { ...entry, usual })
     listeners.get(key)?.forEach((fn) => fn())
   }
-  history<PingData>(`/nodes/${id}/metrics?series=ping&hours=24&points=48`, { wanted: () => wanting.has(key) })
+  history<PingData>(`/nodes/${id}/metrics?series=ping&hours=24&points=48`, {
+    // With yesterday's to go by, this can wait till everything else is in.
+    rank: have?.usual ? "low" : "normal",
+    wanted: () => wanting.has(key),
+  })
     .then(({ ping = [] }) => {
       const by: Record<string, (number | null)[]> = {}
       for (const p of ping) (by[p.task_id] ??= []).push(p.latency)
@@ -523,17 +544,18 @@ export function PingSummaryLines({ lines, onClick, onIntent }: { lines: ProbeLin
   if (!lines.length) return null
   const content = lines.map((l, i) => (
     // Whole on a line of its own before it breaks; the name breaks, never the
-    // figure or the dot after it.
+    // figure. Set apart by space alone: on a phone each has a line to itself,
+    // where a dot between them was left hanging at its end.
     <span key={l.id} className="max-w-full wrap-anywhere">
       <span className="text-muted-foreground">{l.name} </span>
       <span className="whitespace-nowrap">
         <span className={latencyTone(l)}>{ms(l.latest)}</span>
-        {i < lines.length - 1 && <span className="text-muted-foreground"> ·</span>}
+        {i < lines.length - 1 && <span className="sr-only">，</span>}
       </span>
     </span>
   ))
   // A flex line, whose baseline is its first row's: the label stays beside that.
-  const row = "inline-flex max-w-full flex-wrap gap-x-[0.35em]"
+  const row = "inline-flex max-w-full flex-wrap gap-x-4"
   if (!onClick) return <span className={row}>{content}</span>
   return (
     <button
