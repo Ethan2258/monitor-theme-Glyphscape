@@ -1,10 +1,10 @@
 import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 
-import { history, Unwanted } from "@/lib/api"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter } from "@/lib/detail-cache"
 import { useHubOffset } from "@/lib/clock"
 import { pct } from "@/lib/format"
-import { blockTier, pickProbes, recent, shortNames, usual, type Tone } from "@/lib/latency"
+import { blockTier, shortNames, type Tone } from "@/lib/latency"
+import { answersSeen, entryOf, keyOf, listen, listenAll, load, probeLines, SLOTS, TICK, want, watch, type PingEntry, type ProbeLine } from "@/lib/ping"
 import { cn } from "@/lib/utils"
 
 /**
@@ -12,158 +12,24 @@ import { cn } from "@/lib/utils"
  * card and on its page: the latest round trip, a strip of the last hour (or
  * whatever the operator picked) coloured by how each stretch compares with the
  * line when it is clear (lib/latency.ts), and the window's loss. Asked for in
- * issue #2: "which hours were slowest".
- *
- * One history query per node and window, `series=ping`, queued with every
- * other (`history` in api.ts), asked only once the card is on screen, kept a
- * minute, and shared by the card and the page. And one a node for the last day,
- * in half-hours, which says what clear is: kept an hour.
+ * issue #2: "which hours were slowest". What it draws is kept in lib/ping.ts.
  */
-
-type PingPoint = { task_id: number; ts: number; latency: number | null; loss?: number }
-type PingData = { ping?: PingPoint[]; probes?: Record<string, string>; loss?: Record<string, number> }
 
 export type PingSettings = { show: boolean; probes: string; hours: number }
 export const PingConfig = createContext<PingSettings>({ show: false, probes: "", hours: 1 })
 
-/** How many blocks the strip is drawn in. */
-const SLOTS = 30
-/** How long an answer is kept before the card asks again, */
-const FRESH = 60_000
-/** and how often it looks whether that is over. */
-const TICK = FRESH / 4
-
-type Usual = Record<string, number | null>
-/** `usual`: undefined until the day is in, null where it could not be had. */
-type Entry = { data: PingData | null; at: number; failed: boolean; usual?: Usual | null }
-const cache = new Map<string, Entry>()
-const listeners = new Map<string, Set<() => void>>()
-const anyListeners = new Set<() => void>()
-const inflight = new Set<string>()
-let cacheVersion = 0
-/**
- * What each line of a node does when clear, by probe. Kept from visit to visit,
- * for a day: asked anew on each, the strips came up grey and took their colours
- * a moment later, and the head of the page waited for its chart behind them.
- */
-const DAYS_KEY = "inkpond:clear"
-const days = new Map<number, { at: number; usual: Usual | null }>()
-try {
-  for (const [id, day] of JSON.parse(localStorage.getItem(DAYS_KEY) ?? "[]")) {
-    if (Date.now() - day.at < 24 * 60 * FRESH) days.set(id, day)
-  }
-} catch {
-  // Storage closed, or not ours to read: asked for like the first time.
-}
 const EMPTY_RANKS: ReadonlyMap<number, number | null> = new Map()
-
-// How many cards near the screen, and sorts by latency, want each key now. A
-// query queued for a key no one wants by its turn is dropped (`history`), and
-// asked for again if its card comes back.
-const wanting = new Map<string, number>()
-function want(key: string) {
-  wanting.set(key, (wanting.get(key) ?? 0) + 1)
-  return () => {
-    const n = (wanting.get(key) ?? 1) - 1
-    if (n > 0) wanting.set(key, n)
-    else wanting.delete(key)
-  }
-}
-
-// The latency order follows the answers once a second at most: sorting by
-// latency asks for every node, and each answer re-sorted the whole list.
-let rankedAt = 0
-let rankTimer: ReturnType<typeof setTimeout> | null = null
-function ranksChanged() {
-  if (rankTimer) return
-  rankTimer = setTimeout(() => {
-    rankTimer = null
-    rankedAt = Date.now()
-    cacheVersion++
-    anyListeners.forEach((fn) => fn())
-  }, Math.max(0, rankedAt + 1000 - Date.now()))
-}
-
-function load(id: number, hours: number) {
-  const key = `${id}:${hours}`
-  const have = cache.get(key)
-  if (inflight.has(key) || (have && Date.now() - have.at < FRESH)) return
-  inflight.add(key)
-  const done = (entry: Entry) => {
-    inflight.delete(key)
-    cache.set(key, entry)
-    listeners.get(key)?.forEach((fn) => fn())
-    ranksChanged()
-  }
-  history<PingData>(`/nodes/${id}/metrics?series=ping&hours=${hours}&points=${SLOTS * 2}`, { wanted: () => wanting.has(key) })
-    .then((data) => {
-      // A strip of a whole day has its usual in it.
-      const whole = hours >= 24
-      done({ data, at: Date.now(), failed: false, usual: whole ? null : days.get(id)?.usual })
-      if (!whole && data.ping?.length) loadDay(id, key)
-    })
-    .catch((e: unknown) => {
-      if (e instanceof Unwanted) inflight.delete(key)
-      // A failure is kept no longer than till the next look, and what came before stays shown.
-      else done({ data: have?.data ?? null, at: Date.now() - FRESH + TICK / 2, failed: true, usual: have?.usual })
-    })
-}
-
-/**
- * The last day of node `id`, for what its lines do when clear. After the strip
- * rather than with it: the strips of the cards in view come first, and take
- * their colours a moment later.
- */
-function loadDay(id: number, key: string) {
-  const have = days.get(id)
-  if (inflight.has(`${id}`) || (have && Date.now() - have.at < (have.usual ? 60 : 1) * FRESH)) return
-  inflight.add(`${id}`)
-  const done = (found: Usual | null) => {
-    const usual = found ?? have?.usual ?? null
-    days.set(id, { at: Date.now(), usual })
-    try {
-      localStorage.setItem(DAYS_KEY, JSON.stringify([...days]))
-    } catch {
-      // Full, or closed: it holds for this visit.
-    }
-    const entry = cache.get(key)
-    if (entry) cache.set(key, { ...entry, usual })
-    listeners.get(key)?.forEach((fn) => fn())
-  }
-  history<PingData>(`/nodes/${id}/metrics?series=ping&hours=24&points=48`, {
-    // With yesterday's to go by, this can wait till everything else is in.
-    rank: have?.usual ? "low" : "normal",
-    wanted: () => wanting.has(key),
-  })
-    .then(({ ping = [] }) => {
-      const by: Record<string, (number | null)[]> = {}
-      for (const p of ping) (by[p.task_id] ??= []).push(p.latency)
-      done(Object.fromEntries(Object.entries(by).map(([task, answers]) => [task, usual(answers)])))
-    })
-    .catch((e: unknown) => {
-      if (!(e instanceof Unwanted)) done(null)
-    })
-    .finally(() => inflight.delete(`${id}`))
-}
 
 /**
  * The latency history of node `id`, asked for while `active` and refreshed each
  * minute. Pauses while the tab is hidden and catches up immediately on return.
  */
-export function useNodePing(id: number, hours: number, active: boolean): Entry | undefined {
-  const key = `${id}:${hours}`
-  const entry = useSyncExternalStore(
-    (notify) => {
-      let set = listeners.get(key)
-      if (!set) listeners.set(key, (set = new Set()))
-      set.add(notify)
-      return () => set.delete(notify)
-    },
-    () => cache.get(key),
-  )
+export function useNodePing(id: number, hours: number, active: boolean): PingEntry | undefined {
+  const key = keyOf(id, hours)
+  const entry = useSyncExternalStore((notify) => listen(key, notify), () => entryOf(key))
   useEffect(() => {
     if (!active) return
-    const unwant = want(key)
+    const letGo = [want(key), watch(id)]
     const refresh = () => {
       if (!document.hidden) load(id, hours)
     }
@@ -171,7 +37,7 @@ export function useNodePing(id: number, hours: number, active: boolean): Entry |
     const timer = setInterval(refresh, TICK)
     document.addEventListener("visibilitychange", refresh)
     return () => {
-      unwant()
+      letGo.forEach((fn) => fn())
       clearInterval(timer)
       document.removeEventListener("visibilitychange", refresh)
     }
@@ -188,17 +54,13 @@ export function usePingRanks(ids: number[], active: boolean, settings: PingSetti
   const enabled = active && show
   const offset = useHubOffset()
   const version = useSyncExternalStore(
-    (notify) => {
-      if (!enabled) return () => {}
-      anyListeners.add(notify)
-      return () => anyListeners.delete(notify)
-    },
-    () => (enabled ? cacheVersion : 0),
+    (notify) => (enabled ? listenAll(notify) : () => {}),
+    () => (enabled ? answersSeen() : 0),
   )
   const idsKey = enabled ? ids.join(",") : ""
   useEffect(() => {
     if (!enabled || !idsKey) return
-    const unwant = idsKey.split(",").map((raw) => want(`${raw}:${hours}`))
+    const unwant = idsKey.split(",").map((raw) => want(keyOf(raw, hours)))
     const loadAll = () => {
       if (document.hidden) return
       for (const raw of idsKey.split(",")) load(Number(raw), hours)
@@ -220,7 +82,7 @@ export function usePingRanks(ids: number[], active: boolean, settings: PingSetti
     const map = new Map<number, number | null>()
     for (const raw of idsKey.split(",")) {
       const id = Number(raw)
-      const entry = cache.get(`${id}:${hours}`)
+      const entry = entryOf(keyOf(id, hours))
       const lines = probeLines(entry, probes, hours, offset)
       if (!lines.length) continue
       const answered = lines.map((l) => l.latest).filter((v): v is number => typeof v === "number")
@@ -238,71 +100,13 @@ export function usePingRanks(ids: number[], active: boolean, settings: PingSetti
   }, [enabled, idsKey, version, probes, hours, offset])
 }
 
-export type ProbeLine = {
-  id: number
-  name: string
-  /** Latest round trip in ms, null for a timeout, undefined when no samples exist in the window. */
-  latest: number | null | undefined
-  loss: number
-  /** One block per slot: its median, null for a timeout, undefined for no data. */
-  slots: (number | null | undefined)[]
-  /** Window start timestamp in unix seconds, for per-slot tooltips. */
-  start: number
-  /** Its round trip when clear, over the last day (`usual`); undefined until that is in, null for a line that never answered. */
-  clear: number | null | undefined
-}
-
-const median = (xs: number[]) => {
-  if (!xs.length) return null
-  const s = [...xs].sort((a, b) => a - b)
-  return s.length % 2 ? s[s.length >> 1] : (s[(s.length >> 1) - 1] + s[s.length >> 1]) / 2
-}
-
-/**
- * The chosen probes' lines over `hours`, ending now, in SLOTS blocks. The
- * samples carry the hub's stamps, so its now: the browser's and `offset` ms.
- */
-export function probeLines(entry: Entry | undefined, wanted: string, hours: number, offset: number): ProbeLine[] {
-  const { probes, ping, loss } = entry?.data ?? {}
-  if (!entry || !probes || !ping) return []
-  const end = (Date.now() + offset) / 1000
-  const span = hours * 3600
-  const start = end - span
-  return pickProbes(probes, wanted).map(([id, name]) => {
-    const rows = ping.filter((p) => p.task_id === id).sort((a, b) => a.ts - b.ts)
-    const buckets: (number | null)[][] = Array.from({ length: SLOTS }, () => [])
-    for (const r of rows) {
-      const i = Math.floor(((r.ts - start) / span) * SLOTS)
-      if (i >= 0 && i < SLOTS) buckets[i].push(r.latency)
-    }
-    const slots = buckets.map((b) => {
-      if (!b.length) return undefined
-      const answered = b.filter((v): v is number => v !== null)
-      return answered.length ? median(answered) : null
-    })
-    // None when the last is old: a node gone offline 50 minutes into an hour
-    // read its last answer as current, and sorted with the fastest.
-    const last = recent(rows[rows.length - 1], end, span / SLOTS)
-    return {
-      id,
-      name,
-      latest: last ? last.latency : undefined,
-      loss: loss?.[id] ?? 0,
-      slots,
-      start,
-      // By the window's own where the day has none: it could not be had, or the probe is new.
-      clear: entry.usual === undefined ? undefined : (entry.usual?.[id] ?? usual(rows.map((r) => r.latency))),
-    }
-  })
-}
-
 // A block's colour (lib/latency.ts), faint and deep, as classes: literal, for
 // Tailwind to find. The deep one leans towards the next colour up: a deeper green
 // read as healthier than the usual one, and it stands for a slower stretch.
 const TONES: Record<Tone, [faint: string, deep: string]> = {
   ok: ["bg-online/70", "bg-[color-mix(in_srgb,var(--online)_45%,var(--warn))]/80"],
   warn: ["bg-warn/80", "bg-[color-mix(in_srgb,var(--warn)_55%,var(--hot))]/85"],
-  hot: ["bg-hot/80", "bg-hot"],
+  hot: ["bg-hot/80", "bg-hot/80"],
   timeout: ["bg-hot", "bg-hot"],
   plain: ["bg-foreground/25", "bg-foreground/25"],
   none: ["bg-foreground/10", "bg-foreground/10"],
@@ -325,9 +129,13 @@ function lossTone(loss: number): string {
   return "text-muted-foreground"
 }
 
+/** A line in words: its latest reading, what it is when clear, which the reading's colour is against, and its loss. */
+const inWords = (l: ProbeLine, between: string) =>
+  [`${l.name} ${ms(l.latest)}`, l.clear !== null && `顺畅时 ${ms(l.clear)}`, l.loss >= 1 && `丢包 ${l.loss.toFixed(1)} %`].filter(Boolean).join(between)
 /** The strip in words, for a screen reader: what the colours show at a glance. */
-const spoken = (lines: ProbeLine[]) =>
-  lines.map((l) => `${l.name} ${ms(l.latest)}${typeof l.clear === "number" ? `，顺畅时 ${ms(l.clear)}` : ""}${l.loss >= 1 ? `，丢包 ${l.loss.toFixed(1)} %` : ""}`).join("；")
+const spoken = (lines: ProbeLine[]) => lines.map((l) => inWords(l, "，")).join("；")
+/** And for a hint, a line to each. */
+const hinted = (lines: ProbeLine[]) => lines.map((l) => inWords(l, " · ")).join("\n")
 const ms = (v: number | null | undefined) => (v === undefined ? "—" : v === null ? "超时" : v < 1 ? "<1 ms" : `${Math.round(v)} ms`)
 
 function hhmm(sec: number): string {
@@ -346,7 +154,7 @@ const PING_ROW =
 /** A probe's row: name, strip, latest, loss. */
 function ProbeRow({ line, hours }: { line: ProbeLine; hours: number }) {
   const step = (hours * 3600) / SLOTS
-  const summary = `最近 ${hours} 小时${line.loss > 0 ? ` · 丢包 ${line.loss.toFixed(1)} %` : ""}${typeof line.clear === "number" ? `\n顺畅时 ${ms(line.clear)}（近一天最快的一成）` : ""}\n绿：和顺畅时差不多 · 黄：明显变慢 · 红：慢很多或超时`
+  const summary = `最近 ${hours} 小时${line.loss > 0 ? ` · 丢包 ${line.loss.toFixed(1)} %` : ""}${line.clear !== null ? `\n顺畅时 ${ms(line.clear)}（近 ${line.clearOf} 小时最快的一成）` : ""}\n绿：和顺畅时差不多 · 黄：明显变慢 · 红：慢很多或超时`
   return (
     <div className={`${PING_ROW} text-xs`}>
       <span className="truncate text-muted-foreground transition-colors group-hover/ping:text-foreground" data-tip={`${line.name} · ${summary}`}>{line.name}</span>
@@ -493,7 +301,7 @@ export const PingCell = memo(function PingCell({ id, onOpen }: { id: number; onO
   const names = shortNames(first.map((l) => l.name))
   const clickable = !!onOpen && lines.length > 0
   const cellTip = lines.length
-    ? `${lines.map((l) => `${l.name} ${ms(l.latest)}${l.loss >= 1 ? ` · 丢包 ${l.loss.toFixed(1)} %` : ""}`).join("\n")}${clickable ? "\n点击查看延迟图表" : ""}`
+    ? `${hinted(lines)}${clickable ? "\n点击查看延迟图表" : ""}`
     : undefined
   return (
     <div
@@ -550,7 +358,8 @@ export function PingSummaryLines({ lines, onClick, onIntent }: { lines: ProbeLin
       <span className="text-muted-foreground">{l.name} </span>
       <span className="whitespace-nowrap">
         <span className={latencyTone(l)}>{ms(l.latest)}</span>
-        {i < lines.length - 1 && <span className="sr-only">，</span>}
+        {/* What the colour is against: a red 110 ms beside a plain 300 needs the reason. */}
+        <span className="sr-only">{l.clear !== null && `，顺畅时 ${ms(l.clear)}`}{i < lines.length - 1 && "；"}</span>
       </span>
     </span>
   ))
@@ -563,7 +372,7 @@ export function PingSummaryLines({ lines, onClick, onIntent }: { lines: ProbeLin
       onPointerEnter={onIntent}
       onFocus={onIntent}
       onClick={onClick}
-      data-tip="查看网络延迟图表"
+      data-tip={`${hinted(lines)}\n点击查看延迟图表`}
       className={cn(row, "touch:relative touch:-my-3 touch:py-3 cursor-pointer rounded-sm text-left outline-none hover:underline hover:decoration-border hover:underline-offset-4 focus-visible:ring-2 focus-visible:ring-focus")}
     >
       {content}

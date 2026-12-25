@@ -17,7 +17,7 @@ type Props = { label: ReactNode; pct: number | null; foot: ReactNode; empty?: Re
 export const Meter = memo(function Meter({ label, pct, foot, empty = "—", warn }: Props) {
   // null means the metric has no ceiling to fill, so the bar stays empty rather
   // than reporting 0%. What replaces the percentage depends on the reason:
-  // unknown for a node with no metrics, ∞ for a plan with no limit. The bar stops
+  // unknown for a node with no metrics, 不限 for a plan with no limit. The bar stops
   // at full while the figure does not, so a plan past its quota reads 209%.
   const filled = pct === null ? 0 : Math.min(100, Math.max(0, pct))
   const hot = pct !== null && pct >= HOT

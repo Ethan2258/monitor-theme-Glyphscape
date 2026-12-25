@@ -48,4 +48,10 @@ assert.deepEqual(troubled([make(1), soon, halo, down, lapsed, near]).map((t) => 
 for (const n of [make(1), halo, soon, down, lapsed, near, off(null, { cpu_cores: 0, mem_total: 0 }), make(6, { traffic_limit: 100, month_rx: 85 })])
   assert.equal(trouble(n).length > 0, (["offline", "traffic", "expiring"] as const).some((s) => hasStatus(n, s)), n.name)
 
+// A hub from before `expires_in` leaves the count to the browser.
+{
+  const { expires_in: _, ...old } = make(7, { expires_at: "2000-01-01" })
+  assert.match(trouble(old as Node)[0].text, /^已过期 \d+ 天$/)
+}
+
 console.log("trouble 校验通过")

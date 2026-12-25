@@ -1,0 +1,182 @@
+/// <reference types="node" />
+// The latency store behind the strips (ping.ts): what it asks for, when, and what it keeps. Run with `npm test`.
+import assert from "node:assert/strict"
+
+type Ping = typeof import("./ping.ts")
+const saved = new Map<string, string>()
+Object.assign(globalThis, { localStorage: { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => void saved.set(k, v) } })
+let ahead = 0
+const clock = Date.now
+Date.now = () => clock() + ahead
+const now = () => Date.now()
+/** A store of its own, as a page freshly opened has. */
+let opened = 0
+const open = async (): Promise<Ping> => await import("./ping.ts" + `?${opened++}`)
+
+const probes = { 1: "北京电信", 2: "北京联通" }
+/** `n` answers of `ms`, a minute apart, up to now. */
+const answers = (n: number, ms: number, task_id = 1) =>
+  Array.from({ length: n }, (_, i) => ({ task_id, ts: Math.floor(now() / 1000) - (n - 1 - i) * 60, latency: ms }))
+let asked: string[] = []
+let strip = () => ({ ping: answers(60, 205), probes, loss: {} })
+let day = () => ({ ping: answers(61, 106), probes: {}, loss: {} })
+let gate: Promise<void> | null = null
+let broken = false
+globalThis.fetch = (async (url: string) => {
+  asked.push(url.replace(/^\/api\/nodes\//, "").replace(/\/metrics\?series=ping&hours=(\d+).*/, "/$1"))
+  const whole = url.includes("hours=24")
+  if (whole && gate) await gate
+  if (broken) return { ok: false, status: 502, headers: new Headers(), text: async () => "" }
+  return { ok: true, status: 200, json: async () => (whole ? day() : strip()) }
+}) as unknown as typeof fetch
+const settled = () => new Promise((r) => setTimeout(r, 15))
+const shown = (p: Ping, id: number, hours = 1) => p.probeLines(p.entryOf(p.keyOf(id, hours)), "电信", hours, 0)[0]
+const on = (p: Ping, id: number, hours = 1) => {
+  const off = [p.want(p.keyOf(id, hours)), p.watch(id)]
+  p.load(id, hours)
+  return () => off.forEach((fn) => fn())
+}
+
+// The strip first, then the day, once; what is clear comes from the day.
+{
+  const p = await open()
+  on(p, 1)
+  await settled()
+  assert.deepEqual(asked, ["1/1", "1/24"])
+  assert.deepEqual([shown(p, 1).latest, shown(p, 1).clear, shown(p, 1).clearOf], [205, 106, 24])
+  p.load(1, 1)
+  await settled()
+  assert.equal(asked.length, 2, "都还新鲜，不再问")
+  // Kept from visit to visit: the next has it with its first strip.
+  asked = []
+  const next = await open()
+  on(next, 1)
+  await settled()
+  assert.deepEqual(asked, ["1/1"])
+  assert.equal(shown(next, 1).clear, 106)
+  console.log("先问色块，再问一天，存到下次")
+}
+
+// A card scrolled past before its day came is asked again when it comes back,
+// though its strip is still fresh: it stayed grey for up to a minute.
+{
+  saved.clear()
+  asked = []
+  const p = await open()
+  const busy = [on(p, 1), on(p, 2), on(p, 3)]
+  const off = on(p, 4)
+  const seen = p.listen("4:1", () => off())
+  await settled()
+  seen()
+  assert.ok(asked.includes("4/1") && !asked.includes("4/24"), asked.join())
+  assert.equal(shown(p, 4).clear, null, "还不知道顺畅时是多少")
+  on(p, 4)
+  await settled()
+  assert.ok(asked.includes("4/24"), "回到屏幕上就补问")
+  assert.equal(shown(p, 4).clear, 106)
+  busy.forEach((fn) => fn())
+  console.log("划走再回来，补问一天")
+}
+
+// The operator's window changed while the day was on its way: the new one gets it too.
+{
+  saved.clear()
+  const p = await open()
+  let release = () => {}
+  gate = new Promise((r) => (release = r))
+  on(p, 5, 1)
+  await settled()
+  on(p, 5, 6)
+  await settled()
+  assert.equal(shown(p, 5, 6).clear, null)
+  release()
+  gate = null
+  await settled()
+  assert.deepEqual([shown(p, 5, 1).clear, shown(p, 5, 6).clear], [106, 106])
+  console.log("换了时间范围，两边都拿到")
+}
+
+// A sort by latency reads every node's figure and colours none of them.
+{
+  saved.clear()
+  asked = []
+  const p = await open()
+  p.want("6:1")
+  p.load(6, 1)
+  await settled()
+  assert.deepEqual(asked, ["6/1"])
+  p.watch(6)
+  p.load(6, 1)
+  await settled()
+  assert.deepEqual(asked, ["6/1", "6/24"], "卡片到了屏幕上才问")
+  console.log("按延迟排序不多问一天")
+}
+
+// A refresh that fails leaves what was shown, colours and all.
+{
+  saved.clear()
+  const p = await open()
+  on(p, 7)
+  await settled()
+  ahead += 61_000
+  broken = true
+  p.load(7, 1)
+  await settled()
+  const entry = p.entryOf("7:1")!
+  assert.equal(entry.failed, true)
+  assert.equal(shown(p, 7).clear, 106)
+  // And is tried again at the next look.
+  broken = false
+  ahead += p.TICK
+  p.load(7, 1)
+  await settled()
+  assert.equal(p.entryOf("7:1")!.failed, false)
+  console.log("刷新失败保留原来的颜色，下一轮重试")
+}
+
+// What the browser kept: nothing from a clock that ran ahead, nothing a day
+// old, and nothing unreadable is an error.
+{
+  const kept = (at: number) => JSON.stringify([[8, { at, usual: { 1: 50 } }]])
+  for (const [what, value] of [["来自未来", kept(now() + 86_400_000)], ["过了一天", kept(now() - 86_400_001)], ["不是 JSON", "{"], ["不是列表", "7"], ["空的条目", "[null]"], ["null", "null"]]) {
+    saved.set("inkpond:clear", value)
+    asked = []
+    const p = await open()
+    on(p, 8)
+    await settled()
+    assert.deepEqual(asked, ["8/1", "8/24"], what)
+    assert.equal(shown(p, 8).clear, 106, what)
+  }
+  console.log("存坏的、过期的、来自未来的都重新问")
+}
+
+// Too few answers to say: the fastest of five is one lucky answer.
+{
+  saved.clear()
+  strip = () => ({ ping: [...answers(4, 205).map((a) => ({ ...a, ts: a.ts - 60 })), ...answers(1, 90)], probes, loss: {} })
+  day = () => ({ ping: answers(5, 90), probes: {}, loss: {} })
+  const p = await open()
+  on(p, 9)
+  await settled()
+  assert.equal(shown(p, 9).clear, null)
+  // A probe the day hardly knows, once the strip's own window can say.
+  strip = () => ({ ping: answers(12, 205), probes, loss: {} })
+  ahead += 61_000
+  p.load(9, 1)
+  await settled()
+  assert.deepEqual([shown(p, 9).clear, shown(p, 9).clearOf], [205, 1])
+  console.log("样本太少时先不下结论")
+}
+
+// A strip of a whole day has its own to go by, and asks for no other.
+{
+  saved.clear()
+  asked = []
+  day = () => ({ ping: answers(60, 120), probes, loss: {} })
+  const p = await open()
+  on(p, 10, 24)
+  await settled()
+  assert.deepEqual(asked, ["10/24"])
+  assert.deepEqual([p.entryOf("10:24")!.usual, p.probeLines(p.entryOf("10:24"), "电信", 24, 0)[0].clear], [null, 120])
+  console.log("色块本身是一天时只问一次")
+}

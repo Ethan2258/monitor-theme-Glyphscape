@@ -120,8 +120,8 @@ type DetailTab = "resources" | "latency"
 /**
  * Scrolls a node page down to its charts, for a visit meant for them -- from a
  * card's latency strip, or a link with `?tab=latency` -- where they would start
- * in the lower half of the screen or below it: on a phone, a whole screen of
- * facts above them. The page renders in stages, so the charts may not be there
+ * in the lower half of the screen or below it: on a phone, under the node's name
+ * and its meters. The page renders in stages, so the charts may not be there
  * yet; it then waits for them, a second and a half at most, and glides there
  * rather than jumping. False if they never came.
  */

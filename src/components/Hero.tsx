@@ -8,7 +8,7 @@ import { monthly, remaining, sum, type Rates } from "@/lib/cost"
 import { cancelFrame, requestBeat } from "@/lib/beat"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter, prefetchDetailHistory } from "@/lib/detail-cache"
 import { expiryText, expiryTone, money, pct, rate, trafficBytes } from "@/lib/format"
-import { HOT } from "@/lib/filter"
+import { HOT, sortNodes } from "@/lib/filter"
 import { troubled } from "@/lib/trouble"
 import { cn, showList } from "@/lib/utils"
 import { wake, WATER } from "@/lib/wake"
@@ -170,8 +170,11 @@ function NodeName({ node, onOpen, onPrefetch, block = false }: { node: Node; onO
   }, [id])
   // Among the stats a long one takes a second line on a phone, where the
   // traffic beside it has three.
-  const shape = block ? "block max-w-full truncate max-sm:line-clamp-2 max-sm:break-words max-sm:whitespace-normal" : "min-w-0 max-w-[16rem] truncate text-foreground"
-  if (!onOpen) return <span className={shape} data-tip={name} data-tip-overflow="">{name}</span>
+  // Cut on a box of its own: in the button, whose padding is a finger's room,
+  // the line after the last one kept showed at its foot.
+  const words = <span className={cn("block truncate", block && "max-sm:line-clamp-2 max-sm:break-words max-sm:whitespace-normal")} data-tip={onOpen ? undefined : name} data-tip-overflow={onOpen ? undefined : ""}>{name}</span>
+  const shape = block ? "block max-w-full" : "min-w-0 max-w-[16rem] text-foreground"
+  if (!onOpen) return <span className={shape}>{words}</span>
   return (
     <button
       type="button"
@@ -187,10 +190,12 @@ function NodeName({ node, onOpen, onPrefetch, block = false }: { node: Node; onO
       onPointerDown={(e) => { onPrefetch?.(); onIntentDown(e.pointerType, e.button, id, "resources") }}
       onFocus={() => { onPrefetch?.(); void prefetchDetailHistory(id, "resources") }}
       onClick={() => onOpen(id)}
-      className={cn(shape, "touch:relative touch:-my-3 touch:py-3 cursor-pointer rounded-xs text-left underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus")}
+      // In a row of several, only as far as half-way to the next: at more, the
+      // foot of one machine's name opened the one under it.
+      className={cn(shape, block ? "touch:-my-3 touch:py-3" : "touch:-my-1.5 touch:py-1.5", "touch:relative cursor-pointer rounded-xs text-left underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus")}
       data-tip={`查看 ${name} 详情`}
     >
-      {name}
+      {words}
     </button>
   )
 }
@@ -223,7 +228,9 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
   const now = history.at(-1) ?? { rx: 0, tx: 0 }
   // What is wrong, and with which machine, before anything else: a node over its
   // quota and a week from expiry stood under a line that read "CPU 最高 5.5 %".
-  const wrong = troubled(nodes)
+  // Alike ones in the operator's order, whatever the list is sorted by: by CPU,
+  // the names changed places every two seconds, under the pointer.
+  const wrong = troubled(sortNodes(nodes, "default"))
   const busiest = wrong.length ? null : online.reduce<Node | null>(
     (top, n) => (n.metrics && (!top || n.metrics.cpu > top.metrics!.cpu) ? n : top),
     null,
@@ -252,7 +259,7 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
 
   return (
     <div data-pond-avoid="" data-pond-dim="box" data-sky-dim="" className="min-w-0">
-      <p className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
+      <p className="flex flex-wrap items-center gap-x-4 gap-y-2 touch:gap-y-3 text-sm text-muted-foreground">
         <span className="inline-flex h-7 items-center gap-2 rounded-full border bg-card/80 px-3 shadow-xs">
           <span className={cn("keep-colors size-2 rounded-full", offline.length ? "bg-hot" : "bg-online")} />
           <span>
@@ -265,7 +272,7 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
           // What is wrong goes under the name before the name is cut short.
           <span key={node.id} className="flex min-w-0 max-w-full flex-wrap items-baseline gap-x-2">
             <NodeName node={node} {...link} />
-            <span className="tnum shrink-0">
+            <span className="tnum min-w-0">
               {found.map(({ text, tone }, i) => (
                 <span key={i} className={tone === "hot" ? "text-hot" : "text-warn"}>{i > 0 && " · "}{text}</span>
               ))}
@@ -274,8 +281,8 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
         ))}
         {/* The rest are a press away: the chips over the list pick them out by what is wrong. */}
         {wrong.length > NAMED && (
-          <button type="button" onClick={showList} className="tnum cursor-pointer touch:relative touch:-my-3 touch:py-3 rounded-xs underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus">
-            另有 {wrong.length - NAMED} 台
+          <button type="button" onClick={showList} className="tnum cursor-pointer touch:relative touch:-my-1.5 touch:py-1.5 rounded-xs underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus">
+            另有 {wrong.length - NAMED} 台有问题
           </button>
         )}
         {busiest?.metrics && (

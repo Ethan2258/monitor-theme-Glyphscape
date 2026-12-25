@@ -231,7 +231,10 @@ export function lineFrom(line: { at: number; rx: number; tx: number }[], start: 
  * so they wait here instead, two at a time, and a 503 is tried again shortly,
  * three times at most. One lost on the network is too, sooner and once more:
  * left to its card's next round, on a line that dropped three in ten, nine cards
- * took up to a minute to fill. A timeout is not, having had its tries (`api`).
+ * took up to a minute to fill. Not once `DEAD` in a row were lost with no answer
+ * between, or the browser knows it is offline: that is no longer a bad line, and
+ * every card asking five times over would greet a hub coming back with six times
+ * the queries. A timeout is not, having had its tries (`api`).
  *
  * In three ranks, each first come first served: a node page's charts, which
  * someone is waiting on; then the cards' latency; then the throughput fill,
@@ -244,6 +247,9 @@ export function lineFrom(line: { at: number; rx: number; tx: number }[], start: 
  * bottom of 100 nodes, the strips in view waited 19 seconds behind the rest.
  */
 const HISTORY_AT_ONCE = 2
+const DEAD = 8
+/** History queries lost on the network since the last one answered. */
+let lost = 0
 export type HistoryRank = "high" | "normal" | "low"
 const RANKS: Record<HistoryRank, number> = { high: 2, normal: 1, low: 0 }
 type HistoryJob = { run: () => void; rank: number }
@@ -266,9 +272,13 @@ export function history<T>(path: string, opts: { rank?: HistoryRank; wanted?: ()
         return reject(new Unwanted(path))
       }
       api<T>(path)
-        .then(resolve, (e: unknown) => {
+        .then((answer) => {
+          lost = 0
+          resolve(answer)
+        }, (e: unknown) => {
+          if (e instanceof ApiError) lost = e.dropped ? lost + 1 : e.status ? 0 : lost
           const wait = !(e instanceof ApiError) ? 0
-            : e.dropped ? [300, 600, 1200, 2400][attempt]
+            : e.dropped ? (lost < DEAD && globalThis.navigator?.onLine !== false ? [300, 600, 1200, 2400][attempt] : 0)
             : e.status === 503 ? [1500, 3000, 4500][attempt]
             : 0
           if (wait) setTimeout(() => history<T>(path, opts, attempt + 1).then(resolve, reject), wait)

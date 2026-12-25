@@ -1,0 +1,240 @@
+import { history, Unwanted } from "./api.ts"
+import { pickProbes, recent, usual } from "./latency.ts"
+
+/**
+ * The latency history behind the strips (CardPing.tsx): asked for, kept and
+ * shared by every card, row and page that shows a node's.
+ *
+ * One history query per node and window, `series=ping`, queued with every other
+ * (`history` in api.ts), asked only once a card is on screen and kept a minute.
+ * And one a node for the last day, which says what each line does when clear
+ * (`usual`): kept an hour here, and a day in the browser.
+ */
+
+type PingPoint = { task_id: number; ts: number; latency: number | null; loss?: number }
+export type PingData = { ping?: PingPoint[]; probes?: Record<string, string>; loss?: Record<string, number> }
+/** By probe; null for one with too few answers to say. */
+type Usual = Record<string, number | null>
+/** `usual`: undefined until the day is in, null where it could not be had, or the window is a day itself. */
+export type PingEntry = { data: PingData | null; at: number; failed: boolean; usual?: Usual | null }
+
+/** How many blocks the strip is drawn in. */
+export const SLOTS = 30
+/** How long an answer is kept before the card asks again, */
+const FRESH = 60_000
+/** and how often it looks whether that is over. */
+export const TICK = FRESH / 4
+const DAY = 24 * 60 * 60_000
+
+/** Whether something of time `at` is younger than `ms`. Not one from the future, left by a clock since put right: it would stay young for good. */
+const younger = (at: number, ms: number) => {
+  const age = Date.now() - at
+  return age >= 0 && age < ms
+}
+
+const cache = new Map<string, PingEntry>()
+const listeners = new Map<string, Set<() => void>>()
+const inflight = new Set<string>()
+export const keyOf = (id: number | string, hours: number) => `${id}:${hours}`
+export const entryOf = (key: string) => cache.get(key)
+export function listen(key: string, notify: () => void) {
+  let set = listeners.get(key)
+  if (!set) listeners.set(key, (set = new Set()))
+  set.add(notify)
+  return () => void set.delete(notify)
+}
+function put(key: string, entry: PingEntry) {
+  cache.set(key, entry)
+  listeners.get(key)?.forEach((fn) => fn())
+}
+
+/** How many hold each key now; `hold` gives back what lets go of it. */
+function holders<K>() {
+  const held = new Map<K, number>()
+  return {
+    has: (key: K) => held.has(key),
+    hold(key: K) {
+      held.set(key, (held.get(key) ?? 0) + 1)
+      return () => {
+        const n = (held.get(key) ?? 1) - 1
+        if (n > 0) held.set(key, n)
+        else held.delete(key)
+      }
+    },
+  }
+}
+// The strips that cards near the screen, and sorts by latency, want now. A
+// query queued for one no one wants by its turn is dropped (`history`), and
+// asked for again if its card comes back.
+const wanting = holders<string>()
+// And the nodes whose strip is near the screen: only those are coloured, and a
+// sort by latency, which reads every node's figure, has no use for the day.
+const watching = holders<number>()
+export const want = wanting.hold
+export const watch = watching.hold
+
+/**
+ * The days, kept from visit to visit: asked anew on each, the strips came up
+ * grey and took their colours a moment later, and the head of the page waited
+ * for its chart behind them.
+ */
+const DAYS_KEY = "inkpond:clear"
+const days = new Map<number, { at: number; usual: Usual | null }>()
+try {
+  for (const [id, day] of JSON.parse(localStorage.getItem(DAYS_KEY) ?? "[]")) if (younger(day.at, DAY)) days.set(id, day)
+} catch {
+  // Storage closed, or not ours to read: asked for like the first time.
+}
+
+// The latency order follows the answers once a second at most: sorting by
+// latency asks for every node, and each answer re-sorted the whole list.
+const anyListeners = new Set<() => void>()
+let version = 0
+let rankedAt = 0
+let rankTimer: ReturnType<typeof setTimeout> | null = null
+/** Counts up as answers come in, a second apart at least. */
+export const answersSeen = () => version
+export function listenAll(notify: () => void) {
+  anyListeners.add(notify)
+  return () => void anyListeners.delete(notify)
+}
+function answered() {
+  if (rankTimer) return
+  rankTimer = setTimeout(() => {
+    rankTimer = null
+    rankedAt = Date.now()
+    version++
+    anyListeners.forEach((fn) => fn())
+  }, Math.max(0, rankedAt + 1000 - Date.now()))
+}
+
+/** Asks for the last `hours` of node `id`, and for its day, unless what is kept is still good. */
+export function load(id: number, hours: number) {
+  const key = keyOf(id, hours)
+  // A strip of a whole day has its usual in it.
+  const whole = hours >= 24
+  const have = cache.get(key)
+  if (have?.data?.ping?.length && !whole) loadDay(id)
+  if (inflight.has(key) || (have && younger(have.at, FRESH))) return
+  inflight.add(key)
+  // Of the day as it now is, which may have come in while this was asked for.
+  const settle = (entry: PingEntry) => put(key, { ...entry, usual: whole ? null : days.get(id)?.usual })
+  history<PingData>(`/nodes/${id}/metrics?series=ping&hours=${hours}&points=${SLOTS * 2}`, { wanted: () => wanting.has(key) })
+    .then((data) => {
+      settle({ data, at: Date.now(), failed: false })
+      answered()
+      // After the strip rather than with it: the strips in view come first, and
+      // take their colours a moment later.
+      if (data.ping?.length && !whole) loadDay(id)
+    })
+    .catch((e: unknown) => {
+      if (e instanceof Unwanted) return
+      // A failure is kept no longer than till the next look, and what came before stays shown.
+      settle({ data: have?.data ?? null, at: Date.now() - FRESH + TICK / 2, failed: true })
+      answered()
+    })
+    .finally(() => inflight.delete(key))
+}
+
+/** The last day of node `id`, in the hub's 24-minute buckets, for what its lines do when clear. */
+function loadDay(id: number) {
+  const key = `${id}`
+  const have = days.get(id)
+  if (!watching.has(id) || inflight.has(key) || (have && younger(have.at, (have.usual ? 60 : 1) * FRESH))) return
+  inflight.add(key)
+  const done = (found: Usual | null) => {
+    const day = { at: Date.now(), usual: found ?? have?.usual ?? null }
+    days.set(id, day)
+    try {
+      localStorage.setItem(DAYS_KEY, JSON.stringify([...days]))
+    } catch {
+      // Full, or closed: it holds for this visit.
+    }
+    // Every window of the node's: the operator's setting may have moved to another since.
+    for (const [of, entry] of cache) {
+      const [node, hours] = of.split(":").map(Number)
+      if (node === id && hours < 24) put(of, { ...entry, usual: day.usual })
+    }
+  }
+  history<PingData>(`/nodes/${id}/metrics?series=ping&hours=24&points=60`, {
+    // With yesterday's to go by, this can wait till everything else is in.
+    rank: have?.usual ? "low" : "normal",
+    wanted: () => watching.has(id),
+  })
+    .then(({ ping = [] }) => {
+      const by: Record<string, (number | null)[]> = {}
+      for (const p of ping) (by[p.task_id] ??= []).push(p.latency)
+      done(Object.fromEntries(Object.entries(by).map(([task, answers]) => [task, enough(answers)])))
+    })
+    .catch((e: unknown) => {
+      if (!(e instanceof Unwanted)) done(null)
+    })
+    .finally(() => inflight.delete(key))
+}
+
+/** `usual`, of ten answers or more: the fastest tenth of fewer is one answer, and a lucky one would show the rest as slow. */
+const enough = (answers: (number | null)[]) => (answers.filter((v) => v !== null).length >= 10 ? usual(answers) : null)
+
+export type ProbeLine = {
+  id: number
+  name: string
+  /** Latest round trip in ms, null for a timeout, undefined when no samples exist in the window. */
+  latest: number | null | undefined
+  loss: number
+  /** One block per slot: its median, null for a timeout, undefined for no data. */
+  slots: (number | null | undefined)[]
+  /** Window start timestamp in unix seconds, for per-slot tooltips. */
+  start: number
+  /** Its round trip when clear (`usual`); null while there is too little to say. */
+  clear: number | null
+  /** The hours `clear` is of: the last day, or the strip's own window where the day has none. */
+  clearOf: number
+}
+
+const median = (xs: number[]) => {
+  if (!xs.length) return null
+  const s = [...xs].sort((a, b) => a - b)
+  return s.length % 2 ? s[s.length >> 1] : (s[(s.length >> 1) - 1] + s[s.length >> 1]) / 2
+}
+
+/**
+ * The chosen probes' lines over `hours`, ending now, in SLOTS blocks. The
+ * samples carry the hub's stamps, so its now: the browser's and `offset` ms.
+ */
+export function probeLines(entry: PingEntry | undefined, wanted: string, hours: number, offset: number): ProbeLine[] {
+  const { probes, ping, loss } = entry?.data ?? {}
+  if (!entry || !probes || !ping) return []
+  const end = (Date.now() + offset) / 1000
+  const span = hours * 3600
+  const start = end - span
+  return pickProbes(probes, wanted).map(([id, name]) => {
+    const rows = ping.filter((p) => p.task_id === id).sort((a, b) => a.ts - b.ts)
+    const buckets: (number | null)[][] = Array.from({ length: SLOTS }, () => [])
+    for (const r of rows) {
+      const i = Math.floor(((r.ts - start) / span) * SLOTS)
+      if (i >= 0 && i < SLOTS) buckets[i].push(r.latency)
+    }
+    const slots = buckets.map((b) => {
+      if (!b.length) return undefined
+      const answered = b.filter((v): v is number => v !== null)
+      return answered.length ? median(answered) : null
+    })
+    // None when the last is old: a node gone offline 50 minutes into an hour
+    // read its last answer as current, and sorted with the fastest.
+    const last = recent(rows[rows.length - 1], end, span / SLOTS)
+    // By the window's own where the day has none -- it could not be had, or the
+    // probe is new -- but not before that is known: the colours would change.
+    const day = entry.usual?.[id] ?? null
+    const own = day === null && entry.usual !== undefined
+    return {
+      id,
+      name,
+      latest: last ? last.latency : undefined,
+      loss: loss?.[id] ?? 0,
+      slots,
+      start,
+      clear: own ? enough(rows.map((r) => r.latency)) : day,
+      clearOf: own ? hours : 24,
+    }
+  })
+}

@@ -300,3 +300,29 @@ console.log("a failed fill is tried again")
   assert.equal(calls, 7)
 }
 console.log("a history query dropped on the network is asked again at once")
+
+// A hub that is down is not a bad line: once nothing gets through, each query
+// is lost once and left to its next round, and the first answer ends that.
+{
+  let calls = 0
+  let down = true
+  globalThis.fetch = (async () => {
+    calls++
+    if (down) throw new TypeError("Failed to fetch")
+    return { ok: true, status: 200, json: async () => ({}) }
+  }) as unknown as typeof fetch
+  const round = () => Promise.allSettled(Array.from({ length: 50 }, (_, i) => history(`/down${i}`)))
+  await round()
+  assert.ok(calls <= 60, `连不上时一轮 50 个查询发了 ${calls} 次`)
+  calls = 0
+  await round()
+  assert.equal(calls, 50, "之后每轮各问一次")
+  down = false
+  await history("/back")
+  calls = 0
+  down = true
+  setTimeout(() => (down = false), 100)
+  await history("/again")
+  assert.equal(calls, 2, "通过一次就恢复快速重试")
+}
+console.log("a hub that is down is not asked five times over")

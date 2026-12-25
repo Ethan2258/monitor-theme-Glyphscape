@@ -6,8 +6,8 @@ import { Card } from "@/components/ui/card"
 import type { Node } from "@/lib/api"
 import { convert, remaining, type Rates } from "@/lib/cost"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter } from "@/lib/detail-cache"
-import { TRAFFIC_WARN, type SortKey } from "@/lib/filter"
-import { bytes, cycle, expiryTone, FOREVER, money, pct as formatPct, percent, rate, sinceSeen, trafficBytes, uptime } from "@/lib/format"
+import { HOT, TRAFFIC_WARN, type SortKey } from "@/lib/filter"
+import { bytes, cycle, expiryText, expiryTone, FOREVER, money, pct as formatPct, percent, rate, sinceSeen, trafficBytes, uptime } from "@/lib/format"
 import { monthUsage } from "@/lib/traffic"
 import { cn } from "@/lib/utils"
 
@@ -24,7 +24,7 @@ const COLUMNS_NO_PING = "grid grid-cols-[minmax(12rem,2.4fr)_minmax(5.5rem,1fr)_
 const Bar = memo(function Bar({ pct, foot, warn }: { pct: number | null; foot?: string; warn?: number }) {
   if (pct === null) return <span className="tnum text-xs text-muted-foreground">—</span>
   const filled = Math.min(100, Math.max(0, pct))
-  const hot = pct >= 90
+  const hot = pct >= HOT
   const warned = !hot && warn !== undefined && pct >= warn
   return (
     <div className="min-w-0">
@@ -247,7 +247,7 @@ const Row = memo(function Row({ n, price, ping, rates, primary, onOpen }: {
           {/* In the plan's own currency where it has no rate, as the card shows it. */}
           {price && left !== null ? `剩余 ${worth ? pick(worth) : money(left, code)} · ` : ""}
           <span className={expiryTone(days)}>
-            {days === null ? "长期" : days < 0 ? `已过期 ${-days} 天` : days === 0 ? "今天到期" : `${days} 天后到期`}
+            {days === null ? "长期" : expiryText(days)}
           </span>
         </div>
       </div>

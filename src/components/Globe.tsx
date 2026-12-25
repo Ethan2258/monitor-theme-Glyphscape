@@ -851,13 +851,13 @@ export function Globe({ countries, selected, onPick }: {
   const pointed = tip && markers.find((m) => m.code === tip.code)
 
   return (
-    // Smaller on a phone, where at full size it would be a screen of its own
-    // between the summary and the nodes. A press on the globe turns it or picks
+    // Smaller on a phone, where at full size it would be a screen of its own at
+    // the foot of the list. A press on the globe turns it or picks
     // a country; it is not a throw of food into the pond behind.
     <div
       data-pond-ignore=""
       data-sky-ignore=""
-      // The same box as Regions.tsx's stand-in (GLOBE_BOX), so nothing moves as it loads.
+      // The same box as its stand-in in Regions.tsx, so nothing moves as it loads.
       className="relative mx-auto aspect-square w-full max-w-[17rem] lg:max-w-[19rem]"
     >
       <canvas

@@ -8,7 +8,8 @@ import {
   CHART_MARGIN, isDense, PALETTE, pct, Placeholder, RING, Swatch, axisWidth, binaryAxis, useNarrow,
 } from "@/components/detail/chart"
 import { history, Unwanted, type Node } from "@/lib/api"
-import { PingConfig, PingSummaryLines, probeLines, useNodePing } from "@/components/CardPing"
+import { PingConfig, PingSummaryLines, useNodePing } from "@/components/CardPing"
+import { probeLines } from "@/lib/ping"
 import { convert, remaining, type Rates } from "@/lib/cost"
 import {
   acquireDetailHistory, cancelIntentPrefetch, EMPTY_HISTORY, estimateDetailPoints, onIntentDown, onIntentEnter,
@@ -145,7 +146,7 @@ type NodeChartsProps = {
 
 /**
  * The charts subtree, taking only primitive node fields so 2-second WebSocket
- * pushes update the facts sheet above without reconciling or diffing five SVGs.
+ * pushes update the figures around them without reconciling or diffing five SVGs.
  */
 const NodeCharts = memo(function NodeCharts({
   nodeId, online, goneSeconds, memTotal, swapTotal, diskTotal, historyDays, tab, tabSwitched, onTab, areaRef,
@@ -353,9 +354,10 @@ const NodeCharts = memo(function NodeCharts({
       // As far as the page runs on below the window, the floor can go when
       // the content shrinks: the page then shortens by no more than it can
       // without the browser clamping the scroll, so nothing jumps. At the top
-      // of the page that is all of it, which left 280 px of blank under the
-      // latency chart at 1440 x 900; scrolled to the foot, none of it.
-      const room = Math.max(0, document.documentElement.scrollHeight - innerHeight - scrollY)
+      // of the page there is no scroll to clamp and all of the floor goes: in
+      // a window taller than the page it was kept, 200 px of blank between the
+      // chart and the facts. Scrolled to the foot, none of it.
+      const room = scrollY > 0 ? Math.max(0, document.documentElement.scrollHeight - innerHeight - scrollY) : Infinity
       setFloor((f) => {
         const held = f.key === floorKey ? f.height : 0
         if (height >= held) return height === held ? f : { key: floorKey, height }
