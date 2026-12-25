@@ -5,7 +5,7 @@
 // Nothing imports it, so the bundle never includes it.
 import {
   axisBytes, axisTop, bytes, cpuName, cycle, daysUntil, despike, mirrored, money, osName, pair, pct, percent, quarters,
-  RATE_FLOOR, rateAxis, sinceSeen, snugRateAxis, tickClock, timeTicks, trafficBytes, uptime, windows, withGaps,
+  rateAxis, sinceSeen, snugRateAxis, tickClock, timeTicks, trafficBytes, uptime, windows, withGaps,
 } from "./format.ts"
 
 let failed = 0
@@ -83,16 +83,16 @@ const axis = (low: number, high: number) => {
   const { domain, ticks } = rateAxis(low, high)
   return [domain.map(axisBytes), ticks.map(axisBytes)]
 }
-eq(axis(209, 70 * 1024 ** 2), [["1 KB", "100 MB"], ["1 KB", "10 KB", "100 KB", "1 MB", "10 MB", "100 MB"]],
-   "空闲 209 B/s 落在标了的底上，突发 70 MB/s")
-eq(axis(744, 229 * 1024 ** 2), [["1 KB", "1 GB"], ["1 KB", "100 KB", "10 MB", "1 GB"]], "七档隔一档标")
-eq(axis(300, 1.5 * 1024 ** 3), [["1 KB", "10 GB"], ["10 KB", "1 MB", "100 MB", "10 GB"]], "八档从顶往下数")
+eq(axis(209, 70 * 1024 ** 2), [["100 B", "100 MB"], ["100 B", "10 KB", "1 MB", "100 MB"]], "空闲 209 B/s，突发 70 MB/s：七档隔一档标")
+eq(axis(744, 9 * 1024 ** 2), [["100 B", "10 MB"], ["100 B", "1 KB", "10 KB", "100 KB", "1 MB", "10 MB"]], "六档逐档标")
+eq(axis(300, 1.5 * 1024 ** 3), [["100 B", "10 GB"], ["100 B", "10 KB", "1 MB", "100 MB", "10 GB"]], "九档从顶往下数")
 eq(axis(5 * 1024 ** 2, 80 * 1024 ** 2), [["1 MB", "100 MB"], ["1 MB", "10 MB", "100 MB"]], "底随最慢的速率上移")
 eq(axis(1100, 5100), [["1 KB", "10 KB"], ["1 KB", "10 KB"]], "不到一档时也有一档")
 eq(axis(1024, 1024), [["1 KB", "10 KB"], ["1 KB", "10 KB"]], "正好落在档上")
-eq(axis(0, 0), [["1 KB", "10 KB"], ["1 KB", "10 KB"]], "全是零")
-eq(axis(Infinity, 0), [["1 KB", "10 KB"], ["1 KB", "10 KB"]], "空窗口：最小值的初值是 Infinity")
-eq(RATE_FLOOR, 1024, "底是 1 KB/s")
+// No lower than 10 KB/s at the top: an agent's own reports are not a peak.
+eq(axis(400, 700), [["100 B", "10 KB"], ["100 B", "1 KB", "10 KB"]], "只有上报流量的节点仍显得空闲")
+eq(axis(0, 0), [["100 B", "10 KB"], ["100 B", "1 KB", "10 KB"]], "全是零")
+eq(axis(Infinity, 0), [["100 B", "10 KB"], ["100 B", "1 KB", "10 KB"]], "空窗口：最小值的初值是 Infinity")
 
 // timeTicks: round clock values, phased on local midnight rather than the epoch,
 // and never more than requested.
@@ -221,27 +221,37 @@ eq(cpuName("Intel(R) Xeon(R) CPU E5-2680 8-Core Processor"), "Intel Xeon E5-2680
 eq(pct(100), "100\u00a0%", "百分数保留不换行空格")
 eq(pct("63.0"), "63.0\u00a0%", "字符串百分数保留不换行空格")
 
-// mirrored: a rate axis folded about its lowest rung, out above and in below,
-// so that a rate stands as far from the middle on either side.
+// mirrored: a rate axis folded about nothing at all, out above and in below, so
+// that a rate stands as far from the middle on either side.
 for (const [make, low, high] of [rateAxis, snugRateAxis].flatMap((make) =>
-  [[RATE_FLOOR, 3e3], [2e5, 9e6], [RATE_FLOOR, 7e6], [RATE_FLOOR, 38e6], [RATE_FLOOR, 7e7], [RATE_FLOOR, 107e6], [RATE_FLOOR, 2e9], [RATE_FLOOR, 2e10], [RATE_FLOOR, 9e10], [5e6, 6e6]].map(([low, high]) => [make, low, high] as const))) {
+  [[0, 0], [366, 1.8e3], [0, 3e3], [2e5, 9e6], [313, 5.3e3], [313, 7e6], [313, 38e6], [313, 7e7], [313, 107e6], [313, 2e9], [313, 2e10], [313, 9e10], [5e6, 6e6]].map(([low, high]) => [make, low, high] as const))) {
   const axis = make(low, high)
   const m = mirrored(axis)
   const what = `对称轴 ${make.name} ${low}–${high}`
   // The outermost label says how far the axis reaches; none so near the middle's as to run into it.
-  eq(Math.round(m.rate(m.ticks[m.ticks.length - 1])), Math.round(axis.ticks[axis.ticks.length - 1]), `${what}：最外一档有标签`)
+  eq(m.rate(m.ticks[m.ticks.length - 1]), Math.round(axis.ticks[axis.ticks.length - 1]), `${what}：最外一档有标签`)
   eq(m.ticks.every((t, i) => !i || t - m.ticks[i - 1] >= m.domain[1] / 6), true, `${what}：标签不挤在一起`)
   eq(m.domain[0], -m.domain[1], `${what}：上下一样高`)
   eq(m.up(axis.domain[1]), m.domain[1], `${what}：最高档在顶端`)
   eq(m.down(axis.domain[1]), m.domain[0], `${what}：最高档在底端`)
-  eq([m.up(axis.domain[0]), m.down(axis.domain[0])], [0, 0], `${what}：最低档在中线`)
-  eq([m.up(0), m.down(0)], [0, 0], `${what}：没有流量停在中线`)
+  eq([m.up(0), m.down(0), m.rate(0)], [0, 0, 0], `${what}：中线就是没有流量`)
   eq(m.ticks.includes(0), true, `${what}：中线有刻度`)
   eq(m.ticks, m.ticks.map((t) => 0 - t).reverse().map((t) => t + 0), `${what}：刻度上下对称`)
   eq(m.ticks.length >= 3 && m.ticks.length <= 7, true, `${what}：每边 1 到 3 条，实得 ${m.ticks.length}`)
-  // Read back, a tick is one of the axis's own round figures, the same on both
-  // sides; the middle is its lowest rung, which a long axis leaves unlabelled.
-  eq(m.ticks.every((t) => [axis.domain[0], ...axis.ticks].some((v) => Math.abs(m.rate(t) / v - 1) < 1e-9)), true, `${what}：刻度读数是整档`)
+  // Read back, a tick is one of the axis's own round figures, the same on both sides.
+  eq(m.ticks.every((t) => [0, ...axis.ticks].some((v) => m.rate(t) === Math.round(v))), true, `${what}：刻度读数是整档`)
+  // Faster is always further out, slow rates included.
+  const rates = [0, 1, 50, 209, 366, 742, 1023, 1024, 5e3, 1e5, 1e6, 1e8].filter((v) => v <= axis.domain[1])
+  eq(rates.every((v, i) => !i || m.up(v) > m.up(rates[i - 1])), true, `${what}：越快离中线越远`)
+}
+// The means of four idle nodes, in and out, on axes that hold their peaks and a
+// speed test: two lines, each clear of the middle, on the panel's 58 px a side.
+for (const [rx, tx] of [[313, 769], [742, 366], [554, 397], [920, 1013]]) for (const high of [1.8e3, 5.3e3, 8e6, 7e7]) {
+  const m = mirrored(snugRateAxis(Math.min(rx, tx), high))
+  const [above, below] = [m.up(tx), -m.down(rx)].map((d) => (d / m.domain[1]) * 58)
+  eq(above >= 4 && below >= 4, true, `↓${rx} ↑${tx} 峰值 ${high}：两条线都离开中线，实得 ${above.toFixed(1)}、${below.toFixed(1)} px`)
+  // And in its lower part while the node does nothing else: not drawn up into activity.
+  eq(Math.max(above, below) <= 58 * 0.6, true, `↓${rx} ↑${tx} 峰值 ${high}：空闲的节点仍显得空闲`)
 }
 
 if (failed) {
