@@ -253,3 +253,50 @@ for (const [status, rounds] of [[502, 2], [403, 1]] as const) {
   assert.equal(calls, rounds, `HTTP ${status}`)
 }
 console.log("a failed fill is tried again")
+
+// A history query lost on the network is asked again at once, not left to the
+// card's next round half a minute on: with three in ten dropped, nine cards
+// took 30 to 60 seconds to fill.
+{
+  let calls = 0
+  let drop = 2
+  globalThis.fetch = (async () => {
+    calls++
+    if (drop-- > 0) throw new TypeError("Failed to fetch")
+    return { ok: true, status: 200, json: async () => ({ ping: [] }) }
+  }) as unknown as typeof fetch
+  const t0 = Date.now()
+  assert.deepEqual(await history("/dropped"), { ping: [] })
+  assert.equal(calls, 3)
+  assert.ok(Date.now() - t0 < 1500, `两次断线后 ${Date.now() - t0} ms 才读到`)
+
+  // Down for good, it gives up within seconds and says so.
+  calls = 0
+  drop = Infinity
+  const t1 = Date.now()
+  await assert.rejects(history("/down"), { status: 0, message: "网络连接失败，稍后再试" })
+  assert.equal(calls, 5)
+  assert.ok(Date.now() - t1 < 6000, `断网 ${Date.now() - t1} ms 才报错`)
+
+  // A card scrolled past in the meantime is let go of, not asked for again.
+  calls = 0
+  await assert.rejects(history("/left", { wanted: () => calls === 0 }), Unwanted)
+  assert.equal(calls, 1)
+
+  // What the hub refused stays refused; what timed out has had its tries.
+  calls = 0
+  globalThis.fetch = (async () => {
+    calls++
+    return { ok: false, status: 404, headers: new Headers(), text: async () => "" }
+  }) as unknown as typeof fetch
+  await assert.rejects(history("/gone"), { status: 404 })
+  assert.equal(calls, 1)
+  calls = 0
+  globalThis.fetch = (async () => {
+    calls++
+    throw new DOMException("signal timed out", "TimeoutError")
+  }) as unknown as typeof fetch
+  await assert.rejects(history("/hung"), { status: 0 })
+  assert.equal(calls, 7)
+}
+console.log("a history query dropped on the network is asked again at once")
