@@ -17,7 +17,7 @@ import {
 } from "@/lib/detail-cache"
 import {
   axisTop, bytes, cycle, despike, expiryTone, quarters, rollingMean, cpuName, FOREVER, money, osName, pair,
-  RATE_FLOOR, sinceSeen, snugRateAxis, trafficBytes, windows, withGaps,
+  sinceSeen, snugRateAxis, trafficBytes, windows, withGaps,
 } from "@/lib/format"
 import { useHubOffset } from "@/lib/clock"
 import { monthUsage, trafficReset } from "@/lib/traffic"
@@ -31,8 +31,6 @@ type TabKey = DetailTabKey
 const EMPTY_PING_SERIES: { id: number; name: string; points: DetailPingPoint[]; loss: number }[] = []
 const EMPTY_METRIC_ROWS: (DetailPoint & {
   cpu_band: number[]
-  rx: number
-  tx: number
   rx_band: number[]
   tx_band: number[]
 })[] = []
@@ -129,7 +127,7 @@ function Facts({ title, children }: { title: string; children: React.ReactNode }
 const TWO_ACROSS = matchMedia("(min-width: 64rem)")
 
 // The series of a resource row a dot can mark, by key.
-const RESOURCE_KEYS = ["cpu", "mem_used", "swap_used", "rx", "tx", "disk_used", "tcp", "udp", "procs"] as const
+const RESOURCE_KEYS = ["cpu", "mem_used", "swap_used", "net_rx", "net_tx", "disk_used", "tcp", "udp", "procs"] as const
 
 type NodeChartsProps = {
   nodeId: number
@@ -422,21 +420,16 @@ const NodeCharts = memo(function NodeCharts({
 
   // The hub answers in seconds; the time axis requires milliseconds. CPU and
   // each rate also span from their mean to their peak, which is the band drawn
-  // behind the line; without a peak the band has no height. The rates drawn are
-  // lifted to the floor of their log axis, which has no zero, while `net_rx` and
-  // `net_tx` keep the hub's figures for the tooltip.
+  // behind the line; without a peak the band has no height.
   const metricRows = useMemo(() => {
     const metrics = data?.metrics
     if (!metrics?.length) return EMPTY_METRIC_ROWS
-    const lift = (v: number) => Math.max(v, RATE_FLOOR)
     return metrics.map((p) => ({
       ...p,
       ts: p.ts * 1_000,
       cpu_band: [p.cpu, p.cpu_max ?? p.cpu],
-      rx: lift(p.net_rx),
-      tx: lift(p.net_tx),
-      rx_band: [lift(p.net_rx), lift(p.net_rx_max ?? p.net_rx)],
-      tx_band: [lift(p.net_tx), lift(p.net_tx_max ?? p.net_tx)],
+      rx_band: [p.net_rx, p.net_rx_max ?? p.net_rx],
+      tx_band: [p.net_tx, p.net_tx_max ?? p.net_tx],
     }))
   }, [data])
   // What the panels draw: the rows above, broken where the node was silent, and
@@ -497,7 +490,7 @@ const NodeCharts = memo(function NodeCharts({
       // From the slowest rate drawn to the highest peak, so the band stays
       // within the panel.
       rate: snugRateAxis(
-        metricRows.reduce((lo, m) => Math.min(lo, m.rx, m.tx), Infinity),
+        metricRows.reduce((lo, m) => Math.min(lo, m.net_rx, m.net_tx), Infinity),
         max((m) => Math.max(m.rx_band[1], m.tx_band[1])),
       ),
     }

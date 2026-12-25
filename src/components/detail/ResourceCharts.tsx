@@ -43,7 +43,6 @@ const memTextNoSwap = (r: Row) => {
   const used = num(r.mem_used)
   return used === undefined ? "无数据" : `内存 ${bytes(used)}`
 }
-// The hub's figures rather than the drawn ones, which are lifted to the axis floor.
 const netText = (r: Row) => {
   const rx = num(r.net_rx)
   const tx = num(r.net_tx)
@@ -293,9 +292,9 @@ const MemoryPanel = memo(function MemoryPanel({ d }: { d: Draw }) {
  * magnitude: a week of one node runs from 0.2 KB/s idle to bursts of 70 MB/s.
  * Fitted to the bursts, a linear axis would draw the median minute less than a
  * pixel above the floor on seven of nine nodes at the day window, so this one
- * is logarithmic, each tenfold step the same height. Folded about its lowest
- * rung, as the overview's line is about the water (lib/wake.ts): out above, in
- * below. On one side the two lines and their bands drew over each other.
+ * is logarithmic, each tenfold step the same height. Folded about zero, as the
+ * overview's line is about the water (lib/wake.ts): out above, in below. On one
+ * side the two lines and their bands drew over each other.
  *
  * The line is the bucket's mean, so it integrates to the traffic totals, and a
  * 15-second speed test averaged over its minute draws at a quarter of the rate
@@ -315,8 +314,8 @@ const NetworkPanel = memo(function NetworkPanel({ d }: { d: Draw }) {
   const series = useMemo((): Series[] => [
     band("tx_band", "var(--color-tx)", axis.up),
     band("rx_band", "var(--color-rx)", axis.down),
-    { kind: "line", key: "tx", place: axis.up, stroke: "var(--color-tx)", solo: d.solo.has("tx") },
-    { kind: "line", key: "rx", place: axis.down, stroke: "var(--color-rx)", solo: d.solo.has("rx") },
+    { kind: "line", key: "net_tx", place: axis.up, stroke: "var(--color-tx)", solo: d.solo.has("net_tx") },
+    { kind: "line", key: "net_rx", place: axis.down, stroke: "var(--color-rx)", solo: d.solo.has("net_rx") },
   ], [d.solo, axis])
   return (
     <Panel title="网络" note={d.peak.net ? `峰值 ↓ ${rate(d.peak.net.rx)} ↑ ${rate(d.peak.net.tx)}` : undefined} keys={NET_KEYS} readout={readout}>
