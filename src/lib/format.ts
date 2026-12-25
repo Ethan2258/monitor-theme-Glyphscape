@@ -349,8 +349,8 @@ const rung = (i: number) => 1024 ** Math.floor(i / 3) * 10 ** (i % 3)
 const [FLOOR, LEAST_TOP] = [2, 4]
 
 /**
- * A logarithmic axis for transfer rates, from the rung at or below `low` to the
- * rung at or above `high`.
+ * A logarithmic axis for transfer rates, from a step below `low` to the rung at
+ * or above `high`.
  *
  * At most six labels, counted down from the top, which is the one that says how
  * far the axis reaches; wider spans take every other rung.
@@ -360,10 +360,15 @@ export function rateAxis(low: number, high: number): { domain: [number, number];
   return { domain: [rung(bottom), rung(top)], ticks: rungTicks(bottom, top) }
 }
 
-/** The rungs `rateAxis` spans: the one at or below `low`, and the one at or above `high`, at least one apart. */
+/**
+ * The rungs `rateAxis` spans: the last but one at or below `low`, and the one at
+ * or above `high`. A whole step below the slowest, or `mirrored` drew that one
+ * close to the middle, and every line jumped as it crossed a rung: the first is
+ * 1 KB/s, about which an idle node's minutes wander.
+ */
 function rateRungs(low: number, high: number): [number, number] {
   let bottom = FLOOR
-  while (rung(bottom + 1) <= Math.min(low, high)) bottom++
+  while (rung(bottom + 2) <= Math.min(low, high)) bottom++
   let top = Math.max(bottom + 1, LEAST_TOP)
   while (rung(top) < high) top++
   return [bottom, top]

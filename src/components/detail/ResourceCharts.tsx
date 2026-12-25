@@ -292,9 +292,10 @@ const MemoryPanel = memo(function MemoryPanel({ d }: { d: Draw }) {
  * magnitude: a week of one node runs from 0.2 KB/s idle to bursts of 70 MB/s.
  * Fitted to the bursts, a linear axis would draw the median minute less than a
  * pixel above the floor on seven of nine nodes at the day window, so this one
- * is logarithmic, each tenfold step the same height. Folded about zero, as the
- * overview's line is about the water (lib/wake.ts): out above, in below. On one
- * side the two lines and their bands drew over each other.
+ * is logarithmic, each tenfold step the same height but for the one next to
+ * zero. Folded there, as the overview's line is about the water (lib/wake.ts):
+ * out above, in below. On one side the two lines and their bands drew over each
+ * other.
  *
  * The line is the bucket's mean, so it integrates to the traffic totals, and a
  * 15-second speed test averaged over its minute draws at a quarter of the rate

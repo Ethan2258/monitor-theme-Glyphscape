@@ -86,9 +86,9 @@ const axis = (low: number, high: number) => {
 eq(axis(209, 70 * 1024 ** 2), [["100 B", "100 MB"], ["100 B", "10 KB", "1 MB", "100 MB"]], "空闲 209 B/s，突发 70 MB/s：七档隔一档标")
 eq(axis(744, 9 * 1024 ** 2), [["100 B", "10 MB"], ["100 B", "1 KB", "10 KB", "100 KB", "1 MB", "10 MB"]], "六档逐档标")
 eq(axis(300, 1.5 * 1024 ** 3), [["100 B", "10 GB"], ["100 B", "10 KB", "1 MB", "100 MB", "10 GB"]], "九档从顶往下数")
-eq(axis(5 * 1024 ** 2, 80 * 1024 ** 2), [["1 MB", "100 MB"], ["1 MB", "10 MB", "100 MB"]], "底随最慢的速率上移")
-eq(axis(1100, 5100), [["1 KB", "10 KB"], ["1 KB", "10 KB"]], "不到一档时也有一档")
-eq(axis(1024, 1024), [["1 KB", "10 KB"], ["1 KB", "10 KB"]], "正好落在档上")
+eq(axis(5 * 1024 ** 2, 80 * 1024 ** 2), [["100 KB", "100 MB"], ["100 KB", "1 MB", "10 MB", "100 MB"]], "底随最慢的速率上移，低它一整档")
+eq(axis(1100, 5100), [["100 B", "10 KB"], ["100 B", "1 KB", "10 KB"]], "过了 1 KB/s 仍是同一条轴")
+eq(axis(1024, 1024), [["100 B", "10 KB"], ["100 B", "1 KB", "10 KB"]], "正好落在档上")
 // No lower than 10 KB/s at the top: an agent's own reports are not a peak.
 eq(axis(400, 700), [["100 B", "10 KB"], ["100 B", "1 KB", "10 KB"]], "只有上报流量的节点仍显得空闲")
 eq(axis(0, 0), [["100 B", "10 KB"], ["100 B", "1 KB", "10 KB"]], "全是零")
@@ -245,14 +245,18 @@ for (const [make, low, high] of [rateAxis, snugRateAxis].flatMap((make) =>
   eq(rates.every((v, i) => !i || m.up(v) > m.up(rates[i - 1])), true, `${what}：越快离中线越远`)
 }
 // The means of four idle nodes, in and out, on axes that hold their peaks and a
-// speed test: two lines, each clear of the middle, on the panel's 58 px a side.
-for (const [rx, tx] of [[313, 769], [742, 366], [554, 397], [920, 1013]]) for (const high of [1.8e3, 5.3e3, 8e6, 7e7]) {
+// speed test: two lines, each clear of the middle, on the panel's 63 px a side.
+for (const [rx, tx] of [[313, 769], [742, 366], [554, 397], [920, 1013], [1030, 1100], [10300, 11000], [2e5, 1.1e5]]) for (const high of [1.8e3, 5.3e3, 8e6, 7e7, 2e9].filter((h) => h > rx && h > tx)) {
   const m = mirrored(snugRateAxis(Math.min(rx, tx), high))
-  const [above, below] = [m.up(tx), -m.down(rx)].map((d) => (d / m.domain[1]) * 58)
+  const [above, below] = [m.up(tx), -m.down(rx)].map((d) => (d / m.domain[1]) * 63)
   eq(above >= 4 && below >= 4, true, `↓${rx} ↑${tx} 峰值 ${high}：两条线都离开中线，实得 ${above.toFixed(1)}、${below.toFixed(1)} px`)
   // And in its lower part while the node does nothing else: not drawn up into activity.
-  eq(Math.max(above, below) <= 58 * 0.6, true, `↓${rx} ↑${tx} 峰值 ${high}：空闲的节点仍显得空闲`)
+  if (rx < 1500) eq(Math.max(above, below) <= 63 * 0.6, true, `↓${rx} ↑${tx} 峰值 ${high}：空闲的节点仍显得空闲`)
 }
+
+// The slowest minute of an idle node wanders about 1 KB/s: as it leaves the
+// window, no other line moves.
+for (const high of [5.3e3, 8e6, 7e7]) eq(snugRateAxis(1030, high), snugRateAxis(1000, high), `峰值 ${high}：最慢一桶越过 1 KB/s，轴不变`)
 
 if (failed) {
   console.error(`\n${failed} 项不通过`)
