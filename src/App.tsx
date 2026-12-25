@@ -8,6 +8,7 @@ import { Hero } from "@/components/Hero"
 import { late } from "@/components/Late"
 import { NodeHead } from "@/components/NodeCard"
 import { NodeList } from "@/components/NodeList"
+import { Regions } from "@/components/Regions"
 import { SceneStage } from "@/components/SceneStage"
 import { TipLayer } from "@/components/Tip"
 import { Card } from "@/components/ui/card"
@@ -23,7 +24,8 @@ import { loadRealmEngine, preloadRealm, syncRealm } from "@/lib/realm"
 import { hush } from "@/lib/still"
 import { useRates } from "@/lib/rates"
 import { PingConfig, usePingRanks } from "@/components/CardPing"
-import { cn } from "@/lib/utils"
+import { useMedia } from "@/lib/media"
+import { cn, showList } from "@/lib/utils"
 
 const WRAITH_ICON =
   'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="%23101114"/><path d="M7.5 14.5a8.5 8.5 0 0 1 17 0V27l-2.83-2.1-2.84 2.1-2.83-2.1-2.83 2.1-2.84-2.1L7.5 27Z" fill="%23e9ebf0"/><ellipse cx="12.8" cy="14" rx="1.9" ry="2.7" fill="%23101114"/><ellipse cx="19.2" cy="14" rx="1.9" ry="2.7" fill="%23101114"/><ellipse cx="16" cy="19.6" rx="1.3" ry="2" fill="%23101114"/></svg>'
@@ -362,6 +364,8 @@ function swapView(change: () => void) {
     .catch(() => {})
 }
 
+/** Below Tailwind's `lg`, where the head of the page is one column. */
+const STACKED = matchMedia("(max-width: 63.9375rem)")
 const DARK_MEDIA = matchMedia("(prefers-color-scheme: dark)")
 
 /**
@@ -603,6 +607,12 @@ export default function App() {
   const pickRegion = useCallback((region: string | null) => {
     onFilters({ region })
   }, [onFilters])
+  // From the globe under the list, which is what the pick changes.
+  const pickBelow = useCallback((region: string | null) => {
+    onFilters({ region })
+    showList()
+  }, [onFilters])
+  const stacked = useMedia(STACKED)
   // A tab or a country that has emptied is let go of, so a later one of the
   // same name does not take the page over.
   useEffect(() => {
@@ -639,12 +649,9 @@ export default function App() {
         <a
           href="#nodes"
           onClick={(e) => {
-            // Focus, not only the scroll a fragment gives: the next Tab then
-            // carries on from the list rather than from the top.
+            // Focus, not only the scroll a fragment gives.
             e.preventDefault()
-            const list = document.getElementById("nodes")
-            list?.focus({ preventScroll: true })
-            list?.scrollIntoView({ block: "start" })
+            showList()
           }}
           className="sr-only rounded-full border bg-popover px-4 py-2 text-sm shadow-sm outline-none focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus-visible:ring-2 focus-visible:ring-focus"
         >
@@ -711,6 +718,7 @@ export default function App() {
             onPrefetch={prefetchDetail}
             summary={settings.show_summary}
             globe={settings.show_globe}
+            stacked={stacked}
             cost={settings.show_price && settings.show_cost && sorted.some((n) => n.price > 0)}
             rates={rates}
             primary={primary}
@@ -755,6 +763,7 @@ export default function App() {
             ))}
           </div>
         ) : (
+          <>
           <NodeList
             nodes={sorted}
             authed={me.authed}
@@ -775,6 +784,12 @@ export default function App() {
             view={layout}
             onView={onView}
           />
+          {stacked && settings.show_globe && view.inGroup.some((n) => n.country) && (
+            <div className="pt-6">
+              <Regions nodes={view.inGroup} selected={view.region} onPick={pickBelow} chips={false} />
+            </div>
+          )}
+          </>
         )}
         </div>
       </main>

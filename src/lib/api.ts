@@ -91,9 +91,12 @@ export function groupsOf(nodes: Pick<Node, "group">[]): string[] {
 
 export class ApiError extends Error {
   status: number
-  constructor(status: number, message: string) {
+  /** Lost on the network at once, rather than refused or timed out: worth asking again. */
+  dropped: boolean
+  constructor(status: number, message: string, dropped = false) {
     super(message)
     this.status = status
+    this.dropped = dropped
   }
 }
 
@@ -147,7 +150,7 @@ export async function api<T>(path: string): Promise<T> {
       // here aborts a request.
       const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError")
       if (!timedOut || attempt === RETRIES) {
-        throw new ApiError(0, "网络连接失败，稍后再试")
+        throw new ApiError(0, "网络连接失败，稍后再试", !timedOut)
       }
     }
   }
@@ -226,7 +229,9 @@ export function lineFrom(line: { at: number; rx: number; tx: number }[], start: 
  * concurrent one with 503 rather than queueing it, and this page asks for
  * several at once -- the throughput fill, the cards' latency, a node page --
  * so they wait here instead, two at a time, and a 503 is tried again shortly,
- * three times at most.
+ * three times at most. One lost on the network is too, sooner and once more:
+ * left to its card's next round, on a line that dropped three in ten, nine cards
+ * took up to a minute to fill. A timeout is not, having had its tries (`api`).
  *
  * In three ranks, each first come first served: a node page's charts, which
  * someone is waiting on; then the cards' latency; then the throughput fill,
@@ -262,9 +267,12 @@ export function history<T>(path: string, opts: { rank?: HistoryRank; wanted?: ()
       }
       api<T>(path)
         .then(resolve, (e: unknown) => {
-          if (e instanceof ApiError && e.status === 503 && attempt < 3) {
-            setTimeout(() => history<T>(path, opts, attempt + 1).then(resolve, reject), 1500 * (attempt + 1))
-          } else reject(e)
+          const wait = !(e instanceof ApiError) ? 0
+            : e.dropped ? [300, 600, 1200, 2400][attempt]
+            : e.status === 503 ? [1500, 3000, 4500][attempt]
+            : 0
+          if (wait) setTimeout(() => history<T>(path, opts, attempt + 1).then(resolve, reject), wait)
+          else reject(e)
         })
         .finally(() => {
           historyRunning--

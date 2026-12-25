@@ -1,12 +1,10 @@
 import { memo, type ReactNode } from "react"
 
+import { HOT } from "@/lib/filter"
 import { pct as formatPct } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
 type Props = { label: ReactNode; pct: number | null; foot: ReactNode; empty?: ReactNode; warn?: number }
-
-/** From here up a meter is drawn in the page's one colour: nearly full is the thing to notice. */
-const HOT = 90
 
 /**
  * One metric: name and percentage on top, bar in the middle, raw numbers

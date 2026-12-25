@@ -1,10 +1,11 @@
-import { useMemo, useState, useSyncExternalStore } from "react"
+import { useMemo, useState } from "react"
 
 import { Flag } from "@/components/Flag"
 import { late } from "@/components/Late"
 import type { Node } from "@/lib/api"
 import { chunk } from "@/lib/chunk"
 import { countryName } from "@/lib/countries"
+import { useMedia } from "@/lib/media"
 import { cn } from "@/lib/utils"
 
 /**
@@ -18,38 +19,31 @@ const globeFile = chunk(() => import("@/components/Globe").then((m) => m.Globe))
 globeFile.load().catch(() => {})
 const Globe = late(
   globeFile,
-  <div className="mx-auto aspect-square w-full max-w-[9.5rem] sm:max-w-[17rem] lg:max-w-[19rem]" aria-hidden />,
+  <div className="mx-auto aspect-square w-full max-w-[17rem] lg:max-w-[19rem]" aria-hidden />,
   () => null,
 )
 
 /** How many countries are listed before the rest fold behind a count. */
 const SHOWN = 8
 
-const NARROW = matchMedia("(max-width: 39.9375rem)")
-
 /** Below Tailwind's `sm`, where the chips sit in one scrolling row. */
-function useNarrow() {
-  return useSyncExternalStore(
-    (notify) => {
-      NARROW.addEventListener("change", notify)
-      return () => NARROW.removeEventListener("change", notify)
-    },
-    () => NARROW.matches,
-  )
-}
+const NARROW = matchMedia("(max-width: 39.9375rem)")
 
 /**
  * Where the nodes are: the globe, and under it one chip a country, the most
  * nodes first. Either narrows the list to a country, and the same press again
- * lets go of it. The fish swim round it (`data-pond-avoid`).
+ * lets go of it. The fish swim round it (`data-pond-avoid`). Where the page is
+ * one column the two part: the chips stay over the list, the globe goes below.
  */
-export function Regions({ nodes, selected, onPick }: {
+export function Regions({ nodes, selected, onPick, globe = true, chips = true }: {
   nodes: Node[]
   selected: string | null
   onPick: (code: string | null) => void
+  globe?: boolean
+  chips?: boolean
 }) {
   const [all, setAll] = useState(false)
-  const phone = useNarrow()
+  const phone = useMedia(NARROW)
 
   const regions = useMemo(() => {
     const by = new Map<string, { code: string; count: number; online: number }>()
@@ -76,8 +70,8 @@ export function Regions({ nodes, selected, onPick }: {
 
   return (
     <div data-pond-avoid="" data-sky-ignore="" className="flex min-w-0 flex-col items-center gap-3 sm:gap-4 lg:w-[28.5rem]">
-      <Globe countries={regions} selected={selected} onPick={onPick} />
-      {regions.length > 0 && (
+      {globe && <Globe countries={regions} selected={selected} onPick={onPick} />}
+      {chips && regions.length > 0 && (
         // Below sm, one row that scrolls sideways (bleeding to the screen's
         // edges, so a chip cut off there says there are more), rather than
         // three or four wrapped rows pushing the first card further down.

@@ -7,8 +7,10 @@ import { SPEED_WINDOW, throughput, type Node } from "@/lib/api"
 import { monthly, remaining, sum, type Rates } from "@/lib/cost"
 import { cancelFrame, requestBeat } from "@/lib/beat"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter, prefetchDetailHistory } from "@/lib/detail-cache"
-import { expiryTone, money, pct, rate, trafficBytes } from "@/lib/format"
-import { cn } from "@/lib/utils"
+import { expiryText, expiryTone, money, pct, rate, trafficBytes } from "@/lib/format"
+import { HOT } from "@/lib/filter"
+import { troubled } from "@/lib/trouble"
+import { cn, showList } from "@/lib/utils"
 import { wake, WATER } from "@/lib/wake"
 
 /**
@@ -132,11 +134,11 @@ const Wake = memo(function Wake({ series }: { series: { at: number; rx: number; 
 })
 
 /** One figure of the row beneath: a label, the figure, and a quieter line under it. */
-function Stat({ label, children, foot, wide = false }: { label: string; children: React.ReactNode; foot?: React.ReactNode; wide?: boolean }) {
+function Stat({ label, children, foot, share = "sm:flex-1" }: { label: string; children: React.ReactNode; foot?: React.ReactNode; share?: string }) {
   return (
     // Two to a row on a phone; above it all in one row, a hairline between each.
-    // `wide` takes a share and a half, for a figure that is two figures.
-    <div className={cn("min-w-0 sm:min-w-[8rem] sm:border-l sm:pl-5 sm:first:border-l-0 sm:first:pl-0", wide ? "sm:flex-[1.5]" : "sm:flex-1")}>
+    // `share`: more of the row for a figure that is two figures, or a name.
+    <div className={cn("min-w-0 sm:min-w-[8rem] sm:border-l sm:pl-5 sm:first:border-l-0 sm:first:pl-0", share)}>
       <dt className="text-xs text-muted-foreground">{label}</dt>
       {/* The figures' own font sits a pixel off the text's and made its line that
           much taller: held to the line's height, so the lines beneath line up. */}
@@ -152,9 +154,48 @@ function inOrder({ cny, usd, primary }: { cny: number; usd: number; primary: "CN
   return { first, second }
 }
 
+/** How many machines in trouble the head of the page names. */
+const NAMED = 3
+
+/**
+ * A node's name among the figures, a way into its page. While the pointer rests
+ * on it, what it leads to is fetched ahead, for whichever node it now names: the
+ * busiest changes under a still pointer.
+ */
+function NodeName({ node, onOpen, onPrefetch, block = false }: { node: Node; onOpen?: (id: number) => void; onPrefetch?: () => void; block?: boolean }) {
+  const hovering = useRef(false)
+  const { id, name } = node
+  useEffect(() => {
+    if (hovering.current) void prefetchDetailHistory(id, "resources")
+  }, [id])
+  const shape = block ? "block max-w-full truncate" : "min-w-0 max-w-[16rem] truncate text-foreground"
+  if (!onOpen) return <span className={shape} data-tip={name} data-tip-overflow="">{name}</span>
+  return (
+    <button
+      type="button"
+      onPointerEnter={(e) => {
+        hovering.current = e.pointerType === "mouse"
+        onPrefetch?.()
+        onIntentEnter(e.pointerType, id, "resources")
+      }}
+      onPointerLeave={() => {
+        hovering.current = false
+        cancelIntentPrefetch()
+      }}
+      onPointerDown={(e) => { onPrefetch?.(); onIntentDown(e.pointerType, e.button, id, "resources") }}
+      onFocus={() => { onPrefetch?.(); void prefetchDetailHistory(id, "resources") }}
+      onClick={() => onOpen(id)}
+      className={cn(shape, "touch:relative touch:-my-3 touch:py-3 cursor-pointer rounded-xs text-left underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus")}
+      data-tip={`查看 ${name} 详情`}
+    >
+      {name}
+    </button>
+  )
+}
+
 /**
  * The overview, set straight on the water at the head of the page: how many
- * nodes are up, how fast the fleet is moving data right now, and a row of what
+ * nodes are up and what is wrong with which, how fast the fleet is moving data right now, and a row of what
  * matters beneath -- today's traffic, what expires next, what the fleet costs a
  * month, and what is left of what has been paid.
  *
@@ -178,17 +219,14 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
   // Summed once, for the live figures and for the line beneath them.
   const history = throughput(nodes.map((n) => n.id))
   const now = history.at(-1) ?? { rx: 0, tx: 0 }
-  const busiest = online.reduce<Node | null>(
+  // What is wrong, and with which machine, before anything else: a node over its
+  // quota and a week from expiry stood under a line that read "CPU 最高 5.5 %".
+  const wrong = troubled(nodes)
+  const busiest = wrong.length ? null : online.reduce<Node | null>(
     (top, n) => (n.metrics && (!top || n.metrics.cpu > top.metrics!.cpu) ? n : top),
     null,
   )
-  const hoveringBusiest = useRef(false)
-  const busiestId = busiest?.id ?? null
-  useEffect(() => {
-    if (hoveringBusiest.current && busiestId !== null) {
-      void prefetchDetailHistory(busiestId, "resources")
-    }
-  }, [busiestId])
+  const link = { onOpen, onPrefetch }
 
   const spend = sum(nodes.flatMap((n) => {
     const amount = monthly(n)
@@ -221,34 +259,28 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
             {offline.length > 0 && <span className="text-hot"> · {offline.length} 台离线</span>}
           </span>
         </span>
+        {wrong.slice(0, NAMED).map(({ node, found }) => (
+          <span key={node.id} className="flex min-w-0 max-w-full items-baseline gap-2">
+            <NodeName node={node} {...link} />
+            <span className="tnum shrink-0">
+              {found.map(({ text, tone }, i) => (
+                <span key={i} className={tone === "hot" ? "text-hot" : "text-warn"}>{i > 0 && " · "}{text}</span>
+              ))}
+            </span>
+          </span>
+        ))}
+        {/* The rest are a press away: the chips over the list pick them out by what is wrong. */}
+        {wrong.length > NAMED && (
+          <button type="button" onClick={showList} className="tnum cursor-pointer touch:relative touch:-my-3 touch:py-3 rounded-xs underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus">
+            另有 {wrong.length - NAMED} 台
+          </button>
+        )}
         {busiest?.metrics && (
           <span className="flex min-w-0 max-w-full items-baseline gap-1">
             <span className="shrink-0">CPU 最高</span>
-            {onOpen ? (
-              <button
-                type="button"
-                onPointerEnter={(e) => {
-                  if (e.pointerType === "mouse") hoveringBusiest.current = true
-                  onPrefetch?.()
-                  onIntentEnter(e.pointerType, busiest.id, "resources")
-                }}
-                onPointerLeave={() => {
-                  hoveringBusiest.current = false
-                  cancelIntentPrefetch()
-                }}
-                onPointerDown={(e) => { onPrefetch?.(); onIntentDown(e.pointerType, e.button, busiest.id, "resources") }}
-                onFocus={() => { onPrefetch?.(); void prefetchDetailHistory(busiest.id, "resources") }}
-                onClick={() => onOpen(busiest.id)}
-                className="min-w-0 max-w-[16rem] touch:relative touch:-my-3 touch:py-3 cursor-pointer truncate rounded-xs text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
-                data-tip={`查看 ${busiest.name} 详情`}
-              >
-                {busiest.name}
-              </button>
-            ) : (
-              <span className="min-w-0 max-w-[16rem] truncate text-foreground">{busiest.name}</span>
-            )}
+            <NodeName node={busiest} {...link} />
             {/* Set off by a dot: a name ending in a figure ran into this one. */}
-            <span className={cn("tnum shrink-0", busiest.metrics.cpu >= 90 && "text-hot")}>· {pct(busiest.metrics.cpu.toFixed(1))}</span>
+            <span className={cn("tnum shrink-0", busiest.metrics.cpu >= HOT && "text-hot")}>· {pct(busiest.metrics.cpu.toFixed(1))}</span>
           </span>
         )}
       </p>
@@ -270,10 +302,10 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
       </div>
       <Wake series={history} />
 
-      {/* Tighter on a phone, where the overview, the globe and the chips all
-          come before the first card. */}
-      <dl className="mt-6 grid grid-cols-2 gap-x-4 gap-y-4 sm:mt-8 sm:flex sm:flex-wrap sm:gap-y-6 lg:max-xl:grid lg:max-xl:grid-cols-2 lg:max-xl:gap-x-8 [&>*]:lg:max-xl:border-l-0 [&>*]:lg:max-xl:pl-0">
-        <Stat wide label="今日流量" foot={
+      {/* Tighter on a phone, where the overview and the chips all come before
+          the first card. */}
+      <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 sm:mt-8 sm:flex sm:flex-wrap sm:gap-y-6 lg:max-xl:grid lg:max-xl:grid-cols-2 lg:max-xl:gap-x-8 [&>*]:lg:max-xl:border-l-0 [&>*]:lg:max-xl:pl-0">
+        <Stat share="sm:flex-[1.5]" label="今日流量" foot={
           // Likewise: on the narrowest phones the two totals are 6px more than a half.
           <span className="whitespace-normal">
             <span className="whitespace-nowrap">累计 ↓{trafficBytes(add((n) => n.total_rx), trafficBase)}</span>{" "}
@@ -288,30 +320,16 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
         </Stat>
         <Stat
           label="最近到期"
+          share="sm:flex-[1.3]"
           foot={
             next ? (
               <span className={expiryTone(next.days)}>
-                {next.days < 0 ? `已过期 ${-next.days} 天` : next.days === 0 ? "今天到期" : `${next.days} 天后`}
+                {expiryText(next.days)}
               </span>
             ) : "都没有到期日"
           }
         >
-          {next && onOpen ? (
-            <button
-              type="button"
-              onPointerEnter={(e) => { onPrefetch?.(); onIntentEnter(e.pointerType, next.node.id, "resources") }}
-              onPointerLeave={() => cancelIntentPrefetch(next.node.id, "resources")}
-              onPointerDown={(e) => { onPrefetch?.(); onIntentDown(e.pointerType, e.button, next.node.id, "resources") }}
-              onFocus={() => { onPrefetch?.(); void prefetchDetailHistory(next.node.id, "resources") }}
-              onClick={() => onOpen(next.node.id)}
-              className="block max-w-full touch:relative touch:-my-3 touch:py-3 cursor-pointer truncate rounded-xs text-left underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
-              data-tip={`查看 ${next.node.name} 详情`}
-            >
-              {next.node.name}
-            </button>
-          ) : (
-            <span className="block truncate" data-tip={next?.node.name} data-tip-overflow="">{next ? next.node.name : "—"}</span>
-          )}
+          {next ? <NodeName node={next.node} {...link} block /> : "—"}
         </Stat>
         {cost && (
           <Stat label="月均支出" foot={spend.count ? spent.second : "还没有填写价格"}>
@@ -326,7 +344,7 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
       </dl>
 
       {cost && (spend.count > 0 || left.count > 0) && (
-        <p className="tnum mt-5 text-[11px] text-muted-foreground">
+        <p className="tnum mt-3 text-[11px] text-muted-foreground sm:mt-5">
           汇率 1 USD = ¥{(usd ?? 0).toFixed(4)} · {rates.live ? `${rates.date.slice(5)} 更新` : "参考值，未取到当日汇率"}
           {missing.length > 0 && ` · ${missing.join("、")} 无汇率，未计入`}
         </p>
@@ -344,7 +362,7 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
 // Memoised: every prop is stable while the list is only being searched or a
 // card hovered, so the overview and the globe redraw only when a push or a
 // filter changes what they show.
-export const Hero = memo(function Hero({ nodes, scope, region, onRegion, onOpen, onPrefetch, summary, globe, cost, rates, primary }: {
+export const Hero = memo(function Hero({ nodes, scope, region, onRegion, onOpen, onPrefetch, summary, globe, stacked, cost, rates, primary }: {
   nodes: Node[]
   scope: Node[]
   region: string | null
@@ -353,6 +371,8 @@ export const Hero = memo(function Hero({ nodes, scope, region, onRegion, onOpen,
   onPrefetch?: () => void
   summary: boolean
   globe: boolean
+  /** One column: the globe itself goes below the list, which it kept off a phone's first screen. */
+  stacked: boolean
   cost: boolean
   rates: Rates
   primary: "CNY" | "USD"
@@ -370,12 +390,12 @@ export const Hero = memo(function Hero({ nodes, scope, region, onRegion, onOpen,
         // exchange-rate line standing on the first gravestone. The same for
         // both on a phone, whose graveyard is a third the height and where
         // every pixel puts the first card further down.
-        "relative mx-auto grid w-full max-w-[1320px] items-center gap-x-10 gap-y-6 px-4 pt-4 pb-8 sm:gap-y-10 sm:px-6 sm:pb-12 lg:pt-6 lg:pb-14 xl:gap-x-16 [.tall-scene_&]:sm:pb-20 [.tall-scene_&]:lg:pb-36 [.tall-scene_&]:xl:pb-28",
+        "relative mx-auto grid w-full max-w-[1320px] items-center gap-x-10 gap-y-4 px-4 pt-4 pb-6 sm:gap-y-10 sm:px-6 sm:pb-12 lg:pt-6 lg:pb-14 xl:gap-x-16 [.tall-scene_&]:sm:pb-20 [.tall-scene_&]:lg:pb-36 [.tall-scene_&]:xl:pb-28",
         summary && showGlobe && "lg:grid-cols-[minmax(0,1fr)_auto]",
       )}
     >
       {summary && <Overview nodes={nodes} cost={cost} rates={rates} primary={primary} onOpen={onOpen} onPrefetch={onPrefetch} />}
-      {showGlobe && <Regions nodes={scope} selected={region} onPick={onRegion} />}
+      {showGlobe && <Regions nodes={scope} selected={region} onPick={onRegion} globe={!stacked} />}
     </section>
   )
 })

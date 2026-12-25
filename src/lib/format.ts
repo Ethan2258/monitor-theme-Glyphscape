@@ -107,6 +107,10 @@ export function uptime(seconds: number): string {
   return d > 0 ? `${d} 天 ${h} 小时` : h > 0 ? `${h} 小时 ${m} 分` : `${m} 分`
 }
 
+/** The same in one unit, whole days once there are any: what a badge has room for. */
+export const briefly = (seconds: number) =>
+  seconds >= 86400 ? `${Math.floor(seconds / 86400)} 天` : seconds >= 3600 ? `${Math.floor(seconds / 3600)} 小时` : uptime(seconds)
+
 /**
  * Whole days until a date, negative once it has passed: the calendar days
  * between today and it, here. Counted in hours, a night that loses or gains an
@@ -470,17 +474,18 @@ export function despike(values: (number | null)[], window = 7, sigmas = 3): (num
 }
 
 /**
- * A rolling mean over `window` points: the trend through a series that swings
+ * A rolling median over `window` points: the trend through a series that swings
  * from sample to sample, which a filter for single spikes leaves untouched. A
- * mean rather than a median: a route flapping between two levels has a median
- * that jumps from one to the other, drawn as a square wave.
+ * median rather than a mean: when a route changed, from 210 ms to 108, the mean
+ * sloped from one to the other for a quarter of an hour, through values the line
+ * never had. The median jumps when the line did.
  */
-export function rollingMean(values: (number | null)[], window: number): (number | null)[] {
+export function rollingMedian(values: (number | null)[], window: number): (number | null)[] {
   const half = window >> 1
   return values.map((v, i) => {
     if (v === null) return v
     const near = values.slice(Math.max(0, i - half), i + half + 1).filter((n) => n !== null)
-    return near.length ? near.reduce((a, b) => a + b, 0) / near.length : v
+    return median(near)
   })
 }
 
@@ -494,6 +499,9 @@ function median(values: number[]): number {
   const half = sorted.length >> 1
   return sorted.length % 2 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2
 }
+
+/** A renewal `days` away, in words. */
+export const expiryText = (days: number) => (days < 0 ? `已过期 ${-days} 天` : days === 0 ? "今天到期" : `${days} 天后到期`)
 
 /** The colour of a renewal `days` away: red once past, amber within a week of it, none before. */
 export const expiryTone = (days: number | null) => (days === null || days > 7 ? "" : days < 0 ? "text-hot" : "text-warn")
