@@ -62,7 +62,11 @@ assert.equal(quiet[1].hint, "内存 940 MB")
 // Of nothing known, nothing is claimed: not "0.0 %" of "0 B".
 const bare = readings(make({ cpu_cores: 0, mem_total: 0, disk_total: 0, metrics: { ...metrics, mem_total: 0, disk_total: 0 } as Node["metrics"] }))
 assert.deepEqual(bare.slice(0, 3).map((r) => [r.pct, r.figure, r.of]), [[0.3, "0.3\u00a0%", ""], [null, "—", ""], [null, "—", ""]])
-assert.deepEqual(bare.slice(0, 3).map((r) => r.hint), ["CPU\n负载 0.03 0.03 0.00", "内存", "硬盘"])
+assert.deepEqual(bare.slice(0, 3).map((r) => r.hint), ["CPU\n负载 0.03 0.03 0.00", "内存：没有上报总量", "硬盘：没有上报总量"])
+
+// A push that leaves the size out is counted against the one the hub keeps.
+const kept = make({ mem_total: 4 * GB, metrics: { ...metrics, mem_total: 0, mem_used: GB } as Node["metrics"] })
+assert.deepEqual([readings(kept)[1].pct, readings(kept)[1].of], [25, "4 GB"])
 
 // The hint counts in the plan's own base too.
 assert.equal(readings(make({ traffic_limit: 5e11, traffic_base: 1000, month_rx: 5.42e11 }))[3].hint, "本期流量 542.00 / 500.00 GB")
