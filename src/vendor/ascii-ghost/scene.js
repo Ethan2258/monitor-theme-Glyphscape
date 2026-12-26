@@ -318,8 +318,9 @@ export function mount(canvas, opts = {}) {
     if (opts.leftTree !== false) branch(t2, hill(t2) + 4, -Math.PI / 2 + 0.3, S * 0.13 * big, S * 0.022 * big, 4);
     if (!near) return; // [patch] no graves, no fence
     // a broken iron fence along part of the crest: leaning pickets and a sagging rail
-    const f0 = W * 0.34, f1 = W * 0.62, step = S * 0.022 * near;
-    g.lineWidth = Math.max(1.5, cw * 0.35);
+    const f0 = W * 0.34, f1 = W * 0.62, step = near < 1 ? Math.max(5, S * 0.022 * near) : S * 0.022;
+    // [patch] A small fence has thin pickets, and room between them: at their full width they ran together.
+    g.lineWidth = near < 1 ? clamp(S * 0.009 * near, 1, cw * 0.35) : Math.max(1.5, cw * 0.35);
     for (let x = f0, n = 0; x < f1; x += step, n++) {
       if (r() < 0.14) continue; // missing pickets
       const hy = hill(x), lean = (r() - 0.5) * 0.35, hgt = S * (0.05 + r() * 0.014) * near;
