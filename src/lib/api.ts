@@ -181,7 +181,18 @@ function trimSpeeds(now: number) {
   while (speedHistory.length && speedHistory[0].at < now - SPEED_KEPT) speedHistory.shift()
 }
 
+/** The entry of a list kept from an earlier page, until this one has its own. */
+let cachedEntry: (typeof speedHistory)[number] | null = null
+/** Figures to show at once, of the list an earlier page kept. No push: it says nothing of when, or of a node it lacks. */
+export function sampleCached(nodes: Node[]) {
+  if (speedHistory.length) return
+  sample(nodes)
+  cachedEntry = speedHistory[0]
+}
+
 export function sample(nodes: Node[], at = Date.now()) {
+  if (cachedEntry && speedHistory[0] === cachedEntry) speedHistory.shift()
+  cachedEntry = null
   // A clock set back leaves entries from its future: at the front of the line,
   // they kept everything after them from being trimmed.
   while (speedHistory.length && speedHistory[speedHistory.length - 1].at > at) speedHistory.pop()
@@ -535,7 +546,7 @@ export function useNodes() {
     const cached = readNodesSnapshot<Node>()
     if (!cached) return null
     const safe = safeNodes(cached)
-    if (speedHistory.length === 0) sample(safe)
+    sampleCached(safe)
     return safe
   })
   const [error, setError] = useState<string | null>(null)

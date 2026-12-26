@@ -15,7 +15,7 @@ type Sample = { at: number; rx: number; tx: number; silent?: boolean }
 type Point = [number, number]
 /** One side's line, the same filled to the water, and where it is now. */
 export type WakeSide = { line: string; area: string; now: Point }
-/** `from` is where across the box the lines begin, `to` where their first stretch ends; `gaps`, the stretches of it no line crosses, that one before them included; `live`, whether the newest reading is of now. */
+/** `from` is where across the box the lines begin, `to` where the last stretch of them ends; `gaps`, the stretches of it no line crosses, that one before them included; `live`, whether the newest reading is of now. */
 export type Wake = { up: WakeSide; down: WakeSide; from: number; to: number; live: boolean; gaps: [number, number][]; peak: { rx: number; tx: number } }
 
 /** The waterline's height in the box. */
@@ -136,7 +136,7 @@ export function wake(pushes: Sample[], span: number): Wake | null {
     }
   }
   const up = side("tx", -1), down = side("rx", 1)
-  return { up, down, from: Math.min(up.from, down.from), to: across(runs[0][runs[0].length - 1].at), live, gaps, peak }
+  return { up, down, from: Math.min(up.from, down.from), to: reached, live, gaps, peak }
 }
 
 /**
