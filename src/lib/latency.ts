@@ -1,37 +1,47 @@
 /**
- * How one block of a latency strip is drawn (CardPing.tsx), in two parts.
+ * How one block of a latency strip, and the figure beside it, is coloured
+ * (CardPing.tsx): against what the line itself does when it is clear. Green is
+ * about that, amber clearly slower, red far slower, or a timeout.
  *
- * The colour says how fast the line is outright: green under 100 ms, amber to
- * 250, red past it or for a timeout. A person reads those at a glance, and a
- * route that is slow all day should look slow.
+ * How fast the line is outright is what its figure says. The colours said that
+ * too once -- amber from 100 ms, red from 250 -- and to a hub far from its probes
+ * that was one colour all day: 19 of 27 real lines had a middle reading past
+ * 100 ms, and "which hours were slowest" (issue #2) was left to shades of amber.
  *
- * The depth says how this block compares with the line's own usual latency:
- * faint where it is the line's normal, deeper where it runs slower than that.
- * Colour alone left a line that sits at 105 ms amber end to end, with its slow
- * hours no different from the rest -- and "which hours were slowest" is what
- * the strip is for (issue #2). Slower counts only by a margin a person would
- * feel as well as by share: on a 1 ms line, 2 ms is twice the usual and still
- * nothing.
- *
- * A block far enough above the usual also moves up a colour, as a spike on a
- * fast line is worth seeing even while it stays under 100 ms.
+ * Slower counts by a margin a person would feel as well as by share: on a 4 ms
+ * line, 8 ms is twice the usual and still nothing.
  */
-export const MID_MS = 100
-export const SLOW_MS = 250
+export type Tone = "none" | "plain" | "ok" | "warn" | "hot" | "timeout"
+/** 0 the colour itself, 2 on the way to the next. */
+export type Depth = 0 | 2
 
-export type Tone = "none" | "ok" | "warn" | "hot" | "timeout"
-/** 0 the line's normal, 1 somewhat slower than it, 2 clearly slower. */
-export type Depth = 0 | 1 | 2
+/** Each step up: how many times the usual, and how many ms over it, both reached. */
+const STEPS: [share: number, over: number, tone: Tone, depth: Depth][] = [
+  [1.7, 60, "hot", 0],
+  [1.4, 30, "warn", 2],
+  [1.2, 15, "warn", 0],
+  [1.1, 5, "ok", 2],
+]
 
-export function blockTier(v: number | null | undefined, typical: number | null): { tone: Tone; depth: Depth } {
+/** `clear` is the line's `usual`; without one there is nothing to call the reading by. */
+export function blockTier(v: number | null | undefined, clear: number | null | undefined): { tone: Tone; depth: Depth } {
   if (v === undefined) return { tone: "none", depth: 0 }
   if (v === null) return { tone: "timeout", depth: 2 }
-  const over = typical ? v - typical : 0
-  const share = typical ? v / typical : 1
-  const depth: Depth = share >= 1.25 && over >= 12 ? 2 : share >= 1.1 && over >= 5 ? 1 : 0
-  if (v >= SLOW_MS) return { tone: "hot", depth }
-  if (v >= MID_MS) return share >= 1.5 && over >= 50 ? { tone: "hot", depth: 2 } : { tone: "warn", depth }
-  return share >= 1.8 && over >= 30 ? { tone: "warn", depth: 2 } : { tone: "ok", depth }
+  if (typeof clear !== "number") return { tone: "plain", depth: 0 }
+  const step = STEPS.find(([share, over]) => v >= clear * share && v - clear >= over)
+  return step ? { tone: step[2], depth: step[3] } : { tone: "ok", depth: 0 }
+}
+
+/**
+ * What a line does when it is clear: the edge of the fastest tenth of a day's
+ * answers. Not the middle one: a route that takes the long way round for most
+ * of the day -- 205 ms, and 106 in the small hours -- has the long way for its
+ * middle, and would never be seen to slow down. Nor the fastest of all, which
+ * one lucky answer sets.
+ */
+export function usual(answers: (number | null)[]): number | null {
+  const sorted = answers.filter((v) => v !== null).sort((a, b) => a - b)
+  return sorted.length ? sorted[Math.floor(sorted.length / 10)] : null
 }
 
 // The three carriers, under the names a hub's probes usually carry.

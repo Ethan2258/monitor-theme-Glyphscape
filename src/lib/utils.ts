@@ -11,3 +11,10 @@ import { clsx, type ClassValue } from "clsx"
 export function cn(...inputs: ClassValue[]) {
   return clsx(inputs)
 }
+
+/** To the list of nodes, focus with it: the next Tab goes on from there. */
+export function showList() {
+  const list = document.getElementById("nodes")
+  list?.focus({ preventScroll: true })
+  list?.scrollIntoView({ block: "start" })
+}

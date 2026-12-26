@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import type { OpenNode } from "@/components/CardPing"
 import { EmptyState } from "@/components/EmptyState"
@@ -11,31 +11,17 @@ import type { Node } from "@/lib/api"
 import { countryName } from "@/lib/countries"
 import type { Rates } from "@/lib/cost"
 import { NO_FILTERS, STATUSES, type FilterChoice, type Filters, type Status } from "@/lib/filter"
+import { across } from "@/lib/grid"
+import { useMedia } from "@/lib/media"
 import { cn } from "@/lib/utils"
 
 // The table is 68 rem wide; below 80 rem it was cut off at its right edge, so
-// there the table view falls back to cards. In rem, as Tailwind's `xl` is, at
-// which the toolbar offers the table: in px, a visitor with a larger default
-// font got the table without the button to leave it.
+// there the table view falls back to cards. Tailwind's `xl`, at which the
+// toolbar offers the table.
 const WIDE = matchMedia("(min-width: 80rem)")
 
 /** Focus to the list, for a control about to remove itself: with it, focus fell to the top of the document. */
 const focusList = () => document.getElementById("nodes")?.focus({ preventScroll: true })
-
-/**
- * Whether the window is wide enough for the table. Read in script rather than
- * left to CSS: hiding the view not in use with `hidden lg:block` kept both
- * mounted, and every push re-rendered thirty cards nobody could see.
- */
-function useWide() {
-  return useSyncExternalStore(
-    (notify) => {
-      WIDE.addEventListener("change", notify)
-      return () => WIDE.removeEventListener("change", notify)
-    },
-    () => WIDE.matches,
-  )
-}
 
 /**
  * The nodes, on the paper below the pond: a heading row -- the count, the group
@@ -78,7 +64,7 @@ export function NodeList({ nodes, authed, groups, ungrouped, group, shown, count
   ]
   // A hub that has never filled in a price would otherwise show 免费 on every card.
   const priced = price && nodes.some((n) => n.price > 0)
-  const wide = useWide()
+  const wide = useMedia(WIDE)
   const tools = toolbar && nodes.length > 1
   // Without the toolbar there is no button back to the cards.
   const table = tools && view === "table" && wide
@@ -231,7 +217,16 @@ export function NodeList({ nodes, authed, groups, ungrouped, group, shown, count
           />
         </div>
       ) : (
-        <div className="grid items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" onPointerEnter={onPrefetch} onFocus={onPrefetch}>
+        // By how many there are in all, so the cards keep their width while a search narrows them.
+        <div
+          className={cn(
+            "grid items-stretch gap-4 sm:grid-cols-2",
+            across(nodes.length, 3) === 2 ? "lg:grid-cols-2" : "lg:grid-cols-3",
+            across(nodes.length, 4) === 3 ? "xl:grid-cols-3" : "xl:grid-cols-4",
+          )}
+          onPointerEnter={onPrefetch}
+          onFocus={onPrefetch}
+        >
           {shown.map((n) => (
             <NodeCard key={n.id} node={n} authed={authed} price={priced} rates={rates} primary={primary} onOpen={onOpen} />
           ))}

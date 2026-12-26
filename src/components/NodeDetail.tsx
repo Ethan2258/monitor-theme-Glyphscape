@@ -1,14 +1,15 @@
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react"
 
 import { Skeleton } from "@/components/ui/skeleton"
-import { daysLeft, deployed } from "@/components/NodeCard"
+import { daysLeft, deployed, Meters } from "@/components/NodeCard"
 import { LatencyChart, type PingRow } from "@/components/detail/LatencyChart"
 import { ResourceCharts, ResourceSkeleton } from "@/components/detail/ResourceCharts"
 import {
   CHART_MARGIN, isDense, PALETTE, pct, Placeholder, RING, Swatch, axisWidth, binaryAxis, useNarrow,
 } from "@/components/detail/chart"
-import { history, Unwanted, type Node } from "@/lib/api"
-import { PingConfig, PingSummaryLines, probeLines, useNodePing } from "@/components/CardPing"
+import { history, hurry, Unwanted, type Node } from "@/lib/api"
+import { PingConfig, PingSummaryLines, useNodePing } from "@/components/CardPing"
+import { probeLines } from "@/lib/ping"
 import { convert, remaining, type Rates } from "@/lib/cost"
 import {
   acquireDetailHistory, cancelIntentPrefetch, EMPTY_HISTORY, estimateDetailPoints, onIntentDown, onIntentEnter,
@@ -16,7 +17,7 @@ import {
   type DetailHistory, type DetailPingPoint, type DetailPoint, type DetailTabKey, type LoadedDetail,
 } from "@/lib/detail-cache"
 import {
-  axisTop, bytes, cycle, despike, expiryTone, quarters, rollingMean, cpuName, FOREVER, money, osName, pair,
+  axisTop, bytes, cycle, despike, expiryTone, quarters, rollingMedian, cpuName, FOREVER, money, osName, pair,
   sinceSeen, snugRateAxis, trafficBytes, windows, withGaps,
 } from "@/lib/format"
 import { useHubOffset } from "@/lib/clock"
@@ -145,7 +146,7 @@ type NodeChartsProps = {
 
 /**
  * The charts subtree, taking only primitive node fields so 2-second WebSocket
- * pushes update the facts sheet above without reconciling or diffing five SVGs.
+ * pushes update the figures around them without reconciling or diffing five SVGs.
  */
 const NodeCharts = memo(function NodeCharts({
   nodeId, online, goneSeconds, memTotal, swapTotal, diskTotal, historyDays, tab, tabSwitched, onTab, areaRef,
@@ -244,8 +245,8 @@ const NodeCharts = memo(function NodeCharts({
     }
     const cached = hot ?? existing
     const same = cached?.node === nodeId && cached.hours === hours && cached.attempt === attempt
-    // A refused window waits for the reader's retry rather than being asked for
-    // again on a timer.
+    // A refused window waits for the reader's retry, or the line's return
+    // (below), rather than being asked for again on a timer.
     if (same && cached.failed) return
     // Refreshed every bucket, and at most once a minute, the hub's own rate:
     // fetched only on a change of range, a page left open showed the morning's
@@ -322,6 +323,8 @@ const NodeCharts = memo(function NodeCharts({
         { rank: "high", wanted: () => active },
       )
     }
+    // Someone is waiting on this one, a prefetch of it under way included.
+    if (!refresh) hurry()
     req
       .then((next) => settle(next))
       .catch((e: unknown) => {
@@ -331,6 +334,16 @@ const NodeCharts = memo(function NodeCharts({
       })
     return cleanup
   }, [nodeId, hours, tab, attempt, tick, areaRef])
+  // On either tab: the one not on show would still say it had failed when opened.
+  useEffect(() => {
+    const again = () => {
+      const { resources, latency } = cache.current
+      if (!resources?.failed && !latency?.failed) return
+      setAttempts((a) => ({ resources: a.resources + (resources?.failed ? 1 : 0), latency: a.latency + (latency?.failed ? 1 : 0) }))
+    }
+    addEventListener("online", again)
+    return () => removeEventListener("online", again)
+  }, [])
 
   // Where the latency chart puts its zoom's controls, in the row above.
   const [zoomSlot, setZoomSlot] = useState<HTMLElement | null>(null)
@@ -353,9 +366,10 @@ const NodeCharts = memo(function NodeCharts({
       // As far as the page runs on below the window, the floor can go when
       // the content shrinks: the page then shortens by no more than it can
       // without the browser clamping the scroll, so nothing jumps. At the top
-      // of the page that is all of it, which left 280 px of blank under the
-      // latency chart at 1440 x 900; scrolled to the foot, none of it.
-      const room = Math.max(0, document.documentElement.scrollHeight - innerHeight - scrollY)
+      // of the page there is no scroll to clamp and all of the floor goes: in
+      // a window taller than the page it was kept, 200 px of blank between the
+      // chart and the facts. Scrolled to the foot, none of it.
+      const room = scrollY > 0 ? Math.max(0, document.documentElement.scrollHeight - innerHeight - scrollY) : Infinity
       setFloor((f) => {
         const held = f.key === floorKey ? f.height : 0
         if (height >= held) return height === held ? f : { key: floorKey, height }
@@ -370,6 +384,8 @@ const NodeCharts = memo(function NodeCharts({
   // bottom of the window: the page then shortens only out of sight, which
   // moves nothing on screen, and a phone, where the resources are a column of
   // five panels, is not left with a screen of blank under the latency chart.
+  // At the very top all of it goes, as above: a window taller than the page
+  // otherwise kept its blank.
   useEffect(() => {
     let frame = 0
     const relax = () => {
@@ -377,7 +393,7 @@ const NodeCharts = memo(function NodeCharts({
       const outer = region.current
       const inner = content.current
       if (!outer || !inner) return
-      const reach = Math.ceil(innerHeight - outer.getBoundingClientRect().top)
+      const reach = scrollY > 0 ? Math.ceil(innerHeight - outer.getBoundingClientRect().top) : 0
       setFloor((f) => {
         if (f.key !== floorKey || f.height <= inner.offsetHeight) return f
         const height = Math.max(inner.offsetHeight, Math.min(f.height, reach))
@@ -578,10 +594,10 @@ const NodeCharts = memo(function NodeCharts({
     for (const s of pingSeries) {
       const windowSize = despikeWindow(s.points)
       const smoothed = despike(s.points.map((p) => p.latency), windowSize)
-      // The trend: a mean of the despiked samples over about a thirtieth of the
-      // window, so a series swinging 35-57 ms from one bucket to the next still
-      // reads as a level.
-      const trend = rollingMean(smoothed, Math.max(5, Math.round(s.points.length / 30)) | 1)
+      // The trend: the middle of the despiked samples over about a thirtieth of
+      // the window, so a series swinging 35-57 ms from one bucket to the next
+      // still reads as a level, and a route that changed as the step it was.
+      const trend = rollingMedian(smoothed, Math.max(5, Math.round(s.points.length / 30)) | 1)
       // The band spans the same outliers as the line, and with one probe on
       // screen it is what the axis is fitted to, so it is clipped alongside it
       // rather than left to pull the axis back open. The latency fills the
@@ -636,7 +652,7 @@ const NodeCharts = memo(function NodeCharts({
           the ranges smaller pills beneath -- drawn alike, the two rows read as
           one control wrapped onto a second line. */}
       <div ref={areaRef} id="node-charts" className="space-y-3 scroll-mt-4 border-t pt-3">
-        {/* The charts' panels are headed h3, under this; the facts above are h2. */}
+        {/* The charts' panels are headed h3, under this; the facts below are h2. */}
         <h2 className="sr-only">图表</h2>
         {/* A tablist as the pattern has it: one tab stop, the arrows, Home and
             End moving between the tabs and choosing as they go. */}
@@ -683,9 +699,10 @@ const NodeCharts = memo(function NodeCharts({
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          {/* Seven equal columns on a phone, so 1 年 does not drop to a row of
-              its own; spaced pills above it. */}
-          <div role="group" aria-label="时间范围" className="grid w-full grid-cols-7 gap-0.5 sm:flex sm:w-auto sm:flex-wrap sm:gap-1 touch:gap-y-2">
+          {/* Seven columns on a phone, so 1 年 does not drop to a row of its
+              own, each as wide as its words and an equal share of what is left:
+              seven equal ones left "6 小时" none at 320 px. Spaced pills above it. */}
+          <div role="group" aria-label="时间范围" className="grid w-full grid-cols-[repeat(7,auto)] gap-0.5 sm:flex sm:w-auto sm:flex-wrap sm:gap-1 touch:gap-y-2">
             {ranges.map((r) => (
               <button
                 key={r.hours}
@@ -922,7 +939,7 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
   const pingEntry = useNodePing(node.id, pingSettings.hours, pingSettings.show)
   const offset = useHubOffset()
   const pingLines = useMemo(
-    () => (pingSettings.show ? probeLines(pingEntry?.data, pingSettings.probes, pingSettings.hours, offset) : []),
+    () => (pingSettings.show ? probeLines(pingEntry, pingSettings.probes, pingSettings.hours, offset) : []),
     [pingSettings.show, pingEntry, pingSettings.probes, pingSettings.hours, offset],
   )
   const warmLatencyTab = useCallback(() => {
@@ -956,14 +973,38 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
 
   return (
     <div className="space-y-4">
+      {/* How it is doing, then how that has gone, then what it is: the page
+          opened on a kernel version and a CPU model, and on a phone the charts
+          were a screen and more below them. */}
+      {deployed(node) && (
+        <div className="space-y-3">
+          <Meters node={node} className="grid-cols-2 gap-x-6 gap-y-4 md:grid-cols-4 md:gap-x-10" />
+          <dl className="flex flex-wrap gap-x-10 max-md:[&>*]:w-full md:[&_dt]:w-auto">
+            <Fact label="今日流量" value={`↓ ${trafficBytes(node.day_rx, node.traffic_base)} · ↑ ${trafficBytes(node.day_tx, node.traffic_base)}`} />
+            <Fact label="延迟" value={pingNow} />
+          </dl>
+        </div>
+      )}
+
+      <NodeCharts
+        nodeId={node.id}
+        online={node.online}
+        goneSeconds={goneSeconds}
+        memTotal={node.mem_total}
+        swapTotal={node.swap_total}
+        diskTotal={node.disk_total}
+        historyDays={historyDays}
+        tab={tab}
+        tabSwitched={tabSwitchedFor === node.id}
+        onTab={setTab}
+        areaRef={area}
+      />
+
       {/* One flat grid of facts: one machine's spec sheet, where a box around
           a single topic would be just a box. Two across from md, one on a
           phone -- a kernel version or a CPU model needs about 270px to stay
-          whole. The cost sits under the traffic rather than in a third column:
-          two rows of its own beside the machine's eight left that column mostly
-          empty, and the two short lists stacked come out about as tall as the
-          machine's, one fact a row. */}
-      <div className="grid gap-x-10 gap-y-6 md:grid-cols-2">
+          whole. */}
+      <div className="grid gap-x-10 gap-y-6 border-t pt-5 md:grid-cols-2">
       <Facts title="机器">
         <Fact label="系统" value={parts(osName(node.os), node.kernel)} />
         <Fact
@@ -973,17 +1014,13 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
         {/* A machine never connected has told nothing of itself: said once, not as "0 核" and "0 B". */}
         <Fact label="配置" value={deployed(node) ? null : "首次上报后显示"} />
         <Fact label="架构" value={parts(node.arch, node.virt !== "none" ? node.virt : "")} />
-        <Fact label="负载" value={m ? m.load.map((n) => n.toFixed(2)).join(" · ") : null} />
-        {/* In use and in all, as on the card; what it has, once it has gone. */}
-        <Fact label="内存" value={deployed(node) ? (m ? pair(m.mem_used, m.mem_total) : bytes(node.mem_total)) : null} />
+        {/* In use and in all, as on the meters above; what it has, once it has gone. */}
         <Fact label="Swap" value={node.swap_total > 0 ? (m ? pair(m.swap_used, node.swap_total) : bytes(node.swap_total)) : null} />
-        <Fact label="硬盘" value={deployed(node) ? (m ? pair(m.disk_used, m.disk_total) : bytes(node.disk_total)) : null} />
         <Fact label="连接 / 进程" value={m ? parts(`TCP ${m.tcp}`, `UDP ${m.udp}`, `${m.procs} 进程`) : null} />
         <Fact label="主机名 / 地址" value={parts(node.hostname, node.ip)} />
       </Facts>
       <div className="min-w-0 space-y-6">
       <Facts title="流量">
-        <Fact label="今日流量" value={`↓ ${trafficBytes(node.day_rx, node.traffic_base)} · ↑ ${trafficBytes(node.day_tx, node.traffic_base)}`} />
         <Fact
           label="本期流量"
           value={[
@@ -1010,7 +1047,6 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
           }
         />
         <Fact label="累计流量" value={`↓ ${trafficBytes(node.total_rx, node.traffic_base)} · ↑ ${trafficBytes(node.total_tx, node.traffic_base)}`} />
-        <Fact label="延迟" value={pingNow} />
       </Facts>
       <Facts title={price ? "费用" : "到期"}>
         <Fact
@@ -1044,20 +1080,6 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
           <p className="break-words whitespace-pre-wrap">{node.remark}</p>
         </div>
       )}
-
-      <NodeCharts
-        nodeId={node.id}
-        online={node.online}
-        goneSeconds={goneSeconds}
-        memTotal={node.mem_total}
-        swapTotal={node.swap_total}
-        diskTotal={node.disk_total}
-        historyDays={historyDays}
-        tab={tab}
-        tabSwitched={tabSwitchedFor === node.id}
-        onTab={setTab}
-        areaRef={area}
-      />
     </div>
   )
 }

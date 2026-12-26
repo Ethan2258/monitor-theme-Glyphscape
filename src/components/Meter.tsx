@@ -1,12 +1,10 @@
 import { memo, type ReactNode } from "react"
 
+import { HOT } from "@/lib/filter"
 import { pct as formatPct } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
 type Props = { label: ReactNode; pct: number | null; foot: ReactNode; empty?: ReactNode; warn?: number }
-
-/** From here up a meter is drawn in the page's one colour: nearly full is the thing to notice. */
-const HOT = 90
 
 /**
  * One metric: name and percentage on top, bar in the middle, raw numbers
@@ -19,7 +17,7 @@ const HOT = 90
 export const Meter = memo(function Meter({ label, pct, foot, empty = "—", warn }: Props) {
   // null means the metric has no ceiling to fill, so the bar stays empty rather
   // than reporting 0%. What replaces the percentage depends on the reason:
-  // unknown for a node with no metrics, ∞ for a plan with no limit. The bar stops
+  // unknown for a node with no metrics, 不限 for a plan with no limit. The bar stops
   // at full while the figure does not, so a plan past its quota reads 209%.
   const filled = pct === null ? 0 : Math.min(100, Math.max(0, pct))
   const hot = pct !== null && pct >= HOT
@@ -45,7 +43,9 @@ export const Meter = memo(function Meter({ label, pct, foot, empty = "—", warn
           style={{ transform: `translateX(${filled - 100}%)` }}
         />
       </div>
-      <div className="tnum mt-1.5 truncate text-xs text-muted-foreground">{foot}</div>
+      {/* On the narrowest phones a size smaller: two amounts and their unit are
+          a few pixels more than half a card there, and lost the unit. */}
+      <div className="tnum mt-1.5 truncate text-xs text-muted-foreground max-[22rem]:text-[11px] max-[22rem]:tracking-tight">{foot}</div>
     </div>
   )
 })

@@ -281,7 +281,7 @@ export function mount(canvas, opts = {}) {
       const n2 = 2 + (r() < 0.35 ? 1 : 0);
       for (let i = 0; i < n2; i++) branch(x1, y1, ang + (r() - 0.5) * 1.3 - 0.08, len * (0.62 + r() * 0.15), wdt * 0.62, depth - 1);
     };
-    branch(tx, hill(tx) + 4, -Math.PI / 2 - 0.12, S * 0.22, S * 0.035, 5);
+    if (opts.rightTree?.() !== false) branch(tx, hill(tx) + 4, -Math.PI / 2 - 0.12, S * 0.22, S * 0.035, 5); // [patch]
     if (!embed) {
       const t2 = W * 0.06; // a smaller, bent tree on the other side
       if (opts.leftTree !== false) branch(t2, hill(t2) + 4, -Math.PI / 2 + 0.3, S * 0.13, S * 0.022, 4);

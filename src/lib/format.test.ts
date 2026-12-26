@@ -5,7 +5,7 @@
 // Nothing imports it, so the bundle never includes it.
 import {
   axisBytes, axisTop, bytes, cpuName, cycle, daysUntil, despike, mirrored, money, osName, pair, pct, percent, quarters,
-  rateAxis, sinceSeen, snugRateAxis, tickClock, timeTicks, trafficBytes, uptime, windows, withGaps,
+  rateAxis, sinceSeen, snugRateAxis, tickClock, timeTicks, trafficBytes, uptime, windows, withGaps, rollingMedian, expiryText
 } from "./format.ts"
 
 let failed = 0
@@ -257,6 +257,22 @@ for (const [rx, tx] of [[313, 769], [742, 366], [554, 397], [920, 1013], [1030, 
 // The slowest minute of an idle node wanders about 1 KB/s: as it leaves the
 // window, no other line moves.
 for (const high of [5.3e3, 8e6, 7e7]) eq(snugRateAxis(1030, high), snugRateAxis(1000, high), `峰值 ${high}：最慢一桶越过 1 KB/s，轴不变`)
+
+eq([-3, 0, 1, 7].map(expiryText), ["已过期 3 天", "今天到期", "1 天后到期", "7 天后到期"], "到期的说法")
+
+// The latency trend keeps a jump where it happened, at the levels the line had:
+// a mean over the same window drew a slope through values it never read.
+{
+  const jump = [...Array(40).fill(210), ...Array(40).fill(108)]
+  eq(rollingMedian(jump, 13), jump, "210 跳到 108，趋势线同一刻跳")
+  const spiky = Array.from({ length: 60 }, (_, i) => (i % 9 === 4 ? 180 : 100))
+  eq(rollingMedian(spiky, 13), Array(60).fill(100), "零星尖峰不带动趋势线")
+  const swing = Array.from({ length: 60 }, (_, i) => 35 + ((i * 7) % 22))
+  const trend = rollingMedian(swing, 13).slice(6, -6) as number[]
+  eq(Math.max(...trend) - Math.min(...trend) <= 6, true, "来回摆动的线，趋势线是平的")
+  eq(rollingMedian([100, null, 102, 104, null], 3), [100, null, 103, 103, null], "超时处留空，也不参与计算")
+  eq(rollingMedian([null, null], 5), [null, null], "全是超时")
+}
 
 if (failed) {
   console.error(`\n${failed} 项不通过`)

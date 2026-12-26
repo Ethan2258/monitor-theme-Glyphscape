@@ -91,9 +91,12 @@ export function groupsOf(nodes: Pick<Node, "group">[]): string[] {
 
 export class ApiError extends Error {
   status: number
-  constructor(status: number, message: string) {
+  /** Lost on the network at once, rather than refused or timed out: worth asking again. */
+  dropped: boolean
+  constructor(status: number, message: string, dropped = false) {
     super(message)
     this.status = status
+    this.dropped = dropped
   }
 }
 
@@ -147,7 +150,7 @@ export async function api<T>(path: string): Promise<T> {
       // here aborts a request.
       const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError")
       if (!timedOut || attempt === RETRIES) {
-        throw new ApiError(0, "网络连接失败，稍后再试")
+        throw new ApiError(0, "网络连接失败，稍后再试", !timedOut)
       }
     }
   }
@@ -226,7 +229,17 @@ export function lineFrom(line: { at: number; rx: number; tx: number }[], start: 
  * concurrent one with 503 rather than queueing it, and this page asks for
  * several at once -- the throughput fill, the cards' latency, a node page --
  * so they wait here instead, two at a time, and a 503 is tried again shortly,
- * three times at most.
+ * three times at most. One lost on the network is too, sooner and once more:
+ * left to its card's next round, on a line that dropped three in ten, nine cards
+ * took up to a minute to fill. A timeout is not, having had its tries (`api`).
+ *
+ * `DEAD` lost in a row with no answer between is no longer a bad line but none.
+ * Then the queue rests, on the same waits, what was lost back in it: it goes on as
+ * soon as one is through, and fails as a whole when the waits are up. Each
+ * query asking five times over greeted a hub coming back with six times as many,
+ * and each giving up at once left 30 cards empty for 15 seconds over half a
+ * second offline. It still goes two at a time: with one alone sent ahead, a query
+ * left hanging on a dead connection held up all the others.
  *
  * In three ranks, each first come first served: a node page's charts, which
  * someone is waiting on; then the cards' latency; then the throughput fill,
@@ -239,42 +252,93 @@ export function lineFrom(line: { at: number; rx: number; tx: number }[], start: 
  * bottom of 100 nodes, the strips in view waited 19 seconds behind the rest.
  */
 const HISTORY_AT_ONCE = 2
+const AGAIN = [300, 600, 1200, 2400]
+const DEAD = 8
+/** History queries lost on the network since the last one answered, */
+let lost = 0
+/** how often the queue has rested since then, and the rest it is taking. */
+let rests = 0
+let resting: ReturnType<typeof setTimeout> | undefined
+/** How often it has given up. */
+let givenUp = 0
 export type HistoryRank = "high" | "normal" | "low"
 const RANKS: Record<HistoryRank, number> = { high: 2, normal: 1, low: 0 }
-type HistoryJob = { run: () => void; rank: number }
+type HistoryJob = { run: () => void; fail: (e: ApiError) => void; rank: number }
 const historyQueue: HistoryJob[] = []
 let historyRunning = 0
 function historyPump() {
-  while (historyRunning < HISTORY_AT_ONCE && historyQueue.length) {
+  while (!resting && historyRunning < HISTORY_AT_ONCE && historyQueue.length) {
     historyRunning++
     historyQueue.shift()!.run()
   }
+  // All dropped as unwanted: the next to come has every try of its own.
+  if (!historyRunning && !historyQueue.length) rests = 0
 }
+/** Puts `job` in the queue behind those of its rank. */
+function enqueue(job: HistoryJob) {
+  const behind = historyQueue.findIndex((other) => other.rank < job.rank)
+  historyQueue.splice(behind < 0 ? historyQueue.length : behind, 0, job)
+}
+/** `job` was lost with the line gone: the queue rests before it asks again, or gives up. */
+function rest(job: HistoryJob, e: ApiError) {
+  enqueue(job)
+  // The other of two under way: the queue is resting already.
+  if (resting) return
+  const wait = AGAIN[rests++]
+  if (wait) {
+    resting = setTimeout(() => hurry(rests), wait)
+    return
+  }
+  rests = 0
+  givenUp++
+  for (const each of historyQueue.splice(0)) each.fail(e)
+}
+/**
+ * Ends the queue's rest, with all its tries ahead of it again: for a chart just
+ * opened, not to be told it failed on the last of others' tries.
+ */
+export function hurry(rested = 0) {
+  rests = rested
+  clearTimeout(resting)
+  resting = undefined
+  historyPump()
+}
+// The browser says the line is back before the rest is over.
+globalThis.addEventListener?.("online", () => hurry())
 /** A queued history query given up because its `wanted` said no when its turn came. */
 export class Unwanted extends Error {}
 export function history<T>(path: string, opts: { rank?: HistoryRank; wanted?: () => boolean } = {}, attempt = 0): Promise<T> {
   return new Promise<T>((resolve, reject) => {
+    const unwanted = () => !!opts.wanted && !opts.wanted()
     const run = () => {
-      if (opts.wanted && !opts.wanted()) {
+      if (unwanted()) {
         historyRunning--
         historyPump()
         return reject(new Unwanted(path))
       }
+      const before = givenUp
       api<T>(path)
-        .then(resolve, (e: unknown) => {
-          if (e instanceof ApiError && e.status === 503 && attempt < 3) {
-            setTimeout(() => history<T>(path, opts, attempt + 1).then(resolve, reject), 1500 * (attempt + 1))
-          } else reject(e)
+        .then((answer) => {
+          lost = rests = 0
+          resolve(answer)
+        }, (e: unknown) => {
+          if (!(e instanceof ApiError)) return reject(e)
+          if (e.dropped) lost++
+          // Refused, but the refusal came through.
+          else if (e.status) lost = rests = 0
+          // Not one still under way as the others gave up: it goes with them.
+          if (e.dropped && lost >= DEAD && before === givenUp) return rest(job, e)
+          const wait = e.dropped ? (lost < DEAD ? AGAIN[attempt] : 0) : e.status === 503 ? [1500, 3000, 4500][attempt] : 0
+          if (wait) setTimeout(() => history<T>(path, opts, attempt + 1).then(resolve, reject), wait)
+          else reject(e)
         })
         .finally(() => {
           historyRunning--
           historyPump()
         })
     }
-    const rank = RANKS[opts.rank ?? "normal"]
-    const behind = historyQueue.findIndex((job) => job.rank < rank)
-    if (behind < 0) historyQueue.push({ run, rank })
-    else historyQueue.splice(behind, 0, { run, rank })
+    const job: HistoryJob = { run, rank: RANKS[opts.rank ?? "normal"], fail: (e) => reject(unwanted() ? new Unwanted(path) : e) }
+    enqueue(job)
     historyPump()
   })
 }

@@ -20,6 +20,8 @@ export type Sky = {
 export function mount(canvas: HTMLCanvasElement, opts?: {
   theme?: "dark" | "light"
   leftTree?: boolean
+  /** [patch] Whether the large tree at the right stands, asked on each new size. */
+  rightTree?: () => boolean
   /** Most frames drawn a second; 0 or absent for every display frame. */
   fps?: number
   /** [patch] What to ask for the next frame instead of requestAnimationFrame, and what cancels it. */
