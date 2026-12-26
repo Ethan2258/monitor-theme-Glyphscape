@@ -8,7 +8,7 @@
 
 import { cancelFrame, requestBeat } from "@/lib/beat"
 import { chunk, persist } from "@/lib/chunk"
-import { graveSize } from "@/lib/graves"
+import { graveSize, steady } from "@/lib/graves"
 import { followLayout, SCENE_FPS, sceneDpr, setCardless } from "@/lib/pond"
 import type { Sky } from "@/vendor/ascii-ghost/scene.js"
 
@@ -48,19 +48,35 @@ function textEnd() {
   return Math.max(...ends, 0) - head.getBoundingClientRect().top
 }
 
+/**
+ * Whether the large tree stands clear of the overview's figures: beside the
+ * globe it does. Where they go all the way across, as with the globe turned off
+ * or, on a narrow window, under the list, its branches ran through their names.
+ * On a node's page, whose name is short of it, from 1024 px.
+ */
+function treeFits() {
+  const figures = document.querySelector("[aria-label=概览] > [data-sky-dim]")
+  const head = document.querySelector(".scene-band")
+  if (!figures || !head) return matchMedia("(min-width: 64rem)").matches
+  // Its trunk is at nine tenths of the width, and its branches reach left of that
+  // by up to 0.485 of the shorter side (3000 seeds).
+  const { width, height } = head.getBoundingClientRect()
+  return figures.getBoundingClientRect().right < width * 0.9 - Math.min(width, height) * 0.49
+}
+
+const hold = steady()
+/** The page as the graves see it: a node's name, or the overview with its globe or without. */
+const page = () => document.querySelector(".scene-band h1")?.textContent ?? (document.querySelector("[data-no-globe]") ? "-" : "")
+
 /** What the realm is started with, on the page and to warm it. */
 const options = () => ({
   theme: root.classList.contains("dark") ? "dark" : "light",
   leftTree: false,
-  // The large one stands beside the globe. Narrower, the globe is under the list
-  // and the figures go all the way across, as they do at any width with the globe
-  // turned off: its branches ran through their names, but where the window is so
-  // wide that it stands past the end of them.
-  rightTree: () => matchMedia(document.querySelector("[data-no-globe]") ? "(min-width: 137.5rem)" : "(min-width: 64rem)").matches,
+  rightTree: treeFits,
   // Beneath the text, wherever they fall: at the size upstream draws them a
   // cross ran into the amounts. And no more ground under a long notice, which
   // makes the head taller but not the space below the text.
-  graves: (horizon, side) => graveSize(horizon - textEnd(), side),
+  graves: (horizon, side) => hold(root.clientWidth, page(), graveSize(horizon - textEnd(), side)),
   maxGround: 60,
   fps: SCENE_FPS,
   requestFrame: requestBeat,
@@ -87,7 +103,7 @@ function warmRealm({ mount }: RealmModule) {
   // on, with their eyes and mouths, which are pictures of their own: some 40 ms
   // in the first switch without it. No frames after that, the first of which,
   // with reduced motion, runs four seconds of drifting.
-  const scene = mount(canvas, { ...options(), requestFrame: () => 0 })
+  const scene = mount(canvas, { ...options(), graves: undefined, requestFrame: () => 0 })
   scene.simulate(1 / 30, 1 / 30)
   // A canvas hands its drawing over at the end of the frame, so it stays for that.
   requestAnimationFrame(() =>

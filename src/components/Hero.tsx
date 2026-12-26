@@ -392,7 +392,7 @@ export const Hero = memo(function Hero({ nodes, scope, region, onRegion, onOpen,
     <section
       // A landmark, so the overview is found and skipped like the list below it.
       aria-label="概览"
-      // Read by the realm (lib/realm.ts), whose large tree stands beside the globe.
+      // Read by the realm, which sizes its graves for either (lib/realm.ts).
       data-no-globe={showGlobe ? undefined : ""}
       className={cn(
         // Deeper under the realm (`tall-scene`), for its graveyard, whose graves

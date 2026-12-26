@@ -136,9 +136,10 @@ export function mount(canvas, opts = {}) {
   // so route swaps reuse them in <1 ms instead of rebuilding graves and dithering each time.
   const sizeCaches = new Map();
   let kept = null; // the one of the size on show
-  let tall = true, near = 1; // whether the large tree stands at that size, and how large the graves do
+  let tall = true, near = 1; // [patch] whether the large tree stands at that size, and how large the graves do
+  // [patch] opts.maxGround
   const horizonAt = (w, h) => Math.max(h * (h > w ? 0.92 : 0.9), h - (opts.maxGround ?? Infinity));
-  // What the host answers for a size. Asked once for each layout: the cells and the outline show the same.
+  // [patch] What the host answers for a size. Asked once for each layout: the cells and the outline show the same.
   const ask = (w, h) => ({ tall: opts.rightTree?.() !== false, near: opts.graves?.(horizonAt(w, h), Math.min(w, h)) ?? 1 });
   const freeLayers = (of) => {
     for (const c of Object.values(of.caches)) c.bg.width = c.bg.height = 0;
@@ -182,7 +183,7 @@ export function mount(canvas, opts = {}) {
 
   // --------------------------------------------------------------- layout
 
-  function layout(w, h, ratio, answer = ask(w, h)) {
+  function layout(w, h, ratio, answer = ask(w, h)) { // [patch] answer
     W = w; H = h; dpr = ratio; S = Math.min(W, H);
     canvas.width = Math.max(1, Math.round(W * dpr));
     canvas.height = Math.max(1, Math.round(H * dpr));
@@ -190,7 +191,7 @@ export function mount(canvas, opts = {}) {
     ch = Math.round(cw * 1.35);
     cols = Math.ceil(W / cw);
     rows = Math.ceil(H / ch);
-    horizon = horizonAt(W, H); // [patch] opts.maxGround
+    horizon = horizonAt(W, H); // [patch]
     const n = cols * rows;
     dens = new Float32Array(n); trail = new Float32Array(n); hole = new Float32Array(n); face = new Float32Array(n); avoid = new Float32Array(n);
     opB = new Uint8Array(n); opK = new Uint32Array(n); opC = new Uint8Array(n); order = new Uint32Array(n);
@@ -288,7 +289,7 @@ export function mount(canvas, opts = {}) {
     g.lineTo(W, H); g.closePath(); g.fill();
     const u = S * (embed ? 0.12 : 0.075) * near; // [patch] near: opts.graves
     let x = W * 0.03;
-    while (x < W * 0.84) {
+    while (near && x < W * 0.84) {
       const kind = r(), hgt = u * (0.7 + r() * 0.9), wid = hgt * (0.5 + r() * 0.25), lean = (r() - 0.5) * 0.25;
       g.save(); g.translate(x, hill(x) + u * 0.15); g.rotate(lean);
       if (kind < 0.55) {
@@ -315,6 +316,7 @@ export function mount(canvas, opts = {}) {
     if (tall) /* [patch] opts.rightTree */ branch(tx, hill(tx) + 4, -Math.PI / 2 - 0.12, S * 0.22 * big, S * 0.035 * big, 5);
     const t2 = W * 0.06; // a smaller, bent tree on the other side
     if (opts.leftTree !== false) branch(t2, hill(t2) + 4, -Math.PI / 2 + 0.3, S * 0.13 * big, S * 0.022 * big, 4);
+    if (!near) return; // [patch] no graves, no fence
     // a broken iron fence along part of the crest: leaning pickets and a sagging rail
     const f0 = W * 0.34, f1 = W * 0.62, step = S * 0.022 * near;
     g.lineWidth = Math.max(1.5, cw * 0.35);

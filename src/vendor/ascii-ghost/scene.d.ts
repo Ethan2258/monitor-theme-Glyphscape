@@ -24,9 +24,9 @@ export function mount(canvas: HTMLCanvasElement, opts?: {
   leftTree?: boolean
   /** [patch] Whether the large tree at the right stands. Asked on every resize. */
   rightTree?: () => boolean
-  /** [patch] How large the graves and their fence stand, 1 as upstream draws them, given how far down the horizon is and the shorter side. Asked on every resize. */
+  /** [patch] How large the graves and their fence stand, 1 as upstream draws them and 0 for none, given how far down the horizon is and the shorter side. Asked on every resize. */
   graves?: (horizon: number, side: number) => number
-  /** [patch] The most the ground takes at the foot of the canvas, in px; a tenth of the height without it. */
+  /** [patch] The most the ground takes at the foot of the canvas, in px; without it a tenth of the height, or 8 % where that is over the width. */
   maxGround?: number
   /** Most frames drawn a second; 0 or absent for every display frame. */
   fps?: number
