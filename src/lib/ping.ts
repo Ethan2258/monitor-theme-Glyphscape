@@ -82,8 +82,9 @@ const DAYS_KEY = "inkpond:clear"
 /** `at`: when it was had, which a day later it is no longer to be gone by. `tried`: when it was last asked for. */
 type Day = { at: number; tried: number; usual: Usual | null }
 const days = new Map<number, Day>()
+const stoodIn = (day: Day) => !day.usual || day.tried !== day.at
 /** An hour for one that was had, a minute for one that was not. */
-const goodFor = (day: Day) => (day.usual && day.tried === day.at ? 60 : 1) * FRESH
+const goodFor = (day: Day) => (stoodIn(day) ? 1 : 60) * FRESH
 try {
   for (const [id, day] of JSON.parse(localStorage.getItem(DAYS_KEY) ?? "[]")) if (younger(day.at, DAY)) days.set(id, day)
 } catch {
@@ -184,22 +185,22 @@ function loadDay(id: number) {
 // What failed while the line was gone, at once rather than at each card's next
 // look. What no one wants by now drops out of the queue again.
 globalThis.addEventListener?.("online", () => {
+  for (const day of days.values()) if (stoodIn(day)) day.tried = 0
   for (const [key, entry] of cache) {
-    if (!entry.failed) continue
-    cache.set(key, { ...entry, at: 0 })
+    if (entry.failed) cache.set(key, { ...entry, at: 0 })
     const [id, hours] = key.split(":").map(Number)
     load(id, hours)
   }
 })
 
 /**
- * `usual`, of ten minutes or more, in buckets of `step` seconds: the fastest
- * tenth of fewer is one answer, and a lucky one would show the rest as slow.
- * And of three buckets, however long: a probe asking every five minutes has but
- * an answer or two in each.
+ * `usual`, of ten minutes or more, in buckets of `step` seconds, the first and
+ * the last of which may have only begun: the fastest tenth of fewer is one
+ * answer, and a lucky one would show the rest as slow. And of three buckets,
+ * however long: a probe asking every five minutes has but an answer or two in each.
  */
 const enough = (answers: (number | null)[], step: number) =>
-  answers.filter((v) => v !== null).length >= Math.max(3, 600 / step) ? usual(answers) : null
+  answers.filter((v) => v !== null).length >= Math.max(3, 600 / step + 2) ? usual(answers) : null
 
 export type ProbeLine = {
   id: number

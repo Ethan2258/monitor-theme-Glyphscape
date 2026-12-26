@@ -234,10 +234,12 @@ export function lineFrom(line: { at: number; rx: number; tx: number }[], start: 
  * took up to a minute to fill. A timeout is not, having had its tries (`api`).
  *
  * `DEAD` lost in a row with no answer between is no longer a bad line but none.
- * Then one query asks for all, on the same waits, and the rest hold on: they go
- * once it is through, and fail with it when its tries are up. Each asking for
- * itself greeted a hub coming back with six times the queries, and each giving
- * up at once left 30 cards empty for 15 seconds over half a second offline.
+ * Then the queue rests, on the same waits, what was lost back in it: it goes on as
+ * soon as one is through, and fails as a whole when the waits are up. Each
+ * query asking five times over greeted a hub coming back with six times as many,
+ * and each giving up at once left 30 cards empty for 15 seconds over half a
+ * second offline. It still goes two at a time: with one alone sent ahead, a query
+ * left hanging on a dead connection held up all the others.
  *
  * In three ranks, each first come first served: a node page's charts, which
  * someone is waiting on; then the cards' latency; then the throughput fill,
@@ -254,53 +256,55 @@ const AGAIN = [300, 600, 1200, 2400]
 const DEAD = 8
 /** History queries lost on the network since the last one answered, */
 let lost = 0
-/** how often one has asked for all since then, and the wait before it does again. */
-let scouted = 0
+/** how often the queue has rested since then, and the rest it is taking. */
+let rests = 0
 let resting: ReturnType<typeof setTimeout> | undefined
+/** How often it has given up. */
+let givenUp = 0
 export type HistoryRank = "high" | "normal" | "low"
 const RANKS: Record<HistoryRank, number> = { high: 2, normal: 1, low: 0 }
 type HistoryJob = { run: () => void; fail: (e: ApiError) => void; rank: number }
 const historyQueue: HistoryJob[] = []
 let historyRunning = 0
 function historyPump() {
-  while (!resting && historyRunning < (lost < DEAD ? HISTORY_AT_ONCE : 1) && historyQueue.length) {
+  while (!resting && historyRunning < HISTORY_AT_ONCE && historyQueue.length) {
     historyRunning++
     historyQueue.shift()!.run()
   }
+  // All dropped as unwanted: the next to come has every try of its own.
+  if (!historyRunning && !historyQueue.length) rests = 0
 }
-/** Puts `job` in the queue behind those of its rank, or ahead of them. */
-function enqueue(job: HistoryJob, ahead = false) {
-  const behind = historyQueue.findIndex((other) => other.rank < job.rank || (ahead && other.rank === job.rank))
+/** Puts `job` in the queue behind those of its rank. */
+function enqueue(job: HistoryJob) {
+  const behind = historyQueue.findIndex((other) => other.rank < job.rank)
   historyQueue.splice(behind < 0 ? historyQueue.length : behind, 0, job)
 }
-/** The next query asks at once, with all the tries there are. */
-function wake() {
-  scouted = 0
-  clearTimeout(resting)
-  resting = undefined
-}
-/** `job` was lost with the line gone: it waits with the others to ask again, or they all give up. */
-function scout(job: HistoryJob, e: ApiError) {
-  enqueue(job, true)
-  // The other of two under way when the line went: the wait is on.
+/** `job` was lost with the line gone: the queue rests before it asks again, or gives up. */
+function rest(job: HistoryJob, e: ApiError) {
+  enqueue(job)
+  // The other of two under way: the queue is resting already.
   if (resting) return
-  const wait = e.dropped ? AGAIN[scouted++] : 0
+  const wait = AGAIN[rests++]
   if (wait) {
-    resting = setTimeout(() => {
-      resting = undefined
-      historyPump()
-    }, wait)
+    resting = setTimeout(() => hurry(rests), wait)
     return
   }
-  scouted = 0
+  rests = 0
+  givenUp++
   for (const each of historyQueue.splice(0)) each.fail(e)
 }
-// The browser says the line is back before the wait is over.
-globalThis.addEventListener?.("online", () => {
-  lost = 0
-  wake()
+/**
+ * Ends the queue's rest, with all its tries ahead of it again: for a chart just
+ * opened, not to be told it failed on the last of others' tries.
+ */
+export function hurry(rested = 0) {
+  rests = rested
+  clearTimeout(resting)
+  resting = undefined
   historyPump()
-})
+}
+// The browser says the line is back before the rest is over.
+globalThis.addEventListener?.("online", () => hurry())
 /** A queued history query given up because its `wanted` said no when its turn came. */
 export class Unwanted extends Error {}
 export function history<T>(path: string, opts: { rank?: HistoryRank; wanted?: () => boolean } = {}, attempt = 0): Promise<T> {
@@ -312,17 +316,19 @@ export function history<T>(path: string, opts: { rank?: HistoryRank; wanted?: ()
         historyPump()
         return reject(new Unwanted(path))
       }
+      const before = givenUp
       api<T>(path)
         .then((answer) => {
-          lost = scouted = 0
+          lost = rests = 0
           resolve(answer)
         }, (e: unknown) => {
           if (!(e instanceof ApiError)) return reject(e)
           if (e.dropped) lost++
           // Refused, but the refusal came through.
-          else if (e.status) lost = scouted = 0
-          if (lost >= DEAD) return scout(job, e)
-          const wait = e.dropped ? AGAIN[attempt] : e.status === 503 ? [1500, 3000, 4500][attempt] : 0
+          else if (e.status) lost = rests = 0
+          // Not one still under way as the others gave up: it goes with them.
+          if (e.dropped && lost >= DEAD && before === givenUp) return rest(job, e)
+          const wait = e.dropped ? (lost < DEAD ? AGAIN[attempt] : 0) : e.status === 503 ? [1500, 3000, 4500][attempt] : 0
           if (wait) setTimeout(() => history<T>(path, opts, attempt + 1).then(resolve, reject), wait)
           else reject(e)
         })
@@ -333,8 +339,6 @@ export function history<T>(path: string, opts: { rank?: HistoryRank; wanted?: ()
     }
     const job: HistoryJob = { run, rank: RANKS[opts.rank ?? "normal"], fail: (e) => reject(unwanted() ? new Unwanted(path) : e) }
     enqueue(job)
-    // Someone has just opened a chart: not to be told it failed for the last of others' tries.
-    if (opts.rank === "high" && !attempt) wake()
     historyPump()
   })
 }

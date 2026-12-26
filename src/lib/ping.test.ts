@@ -185,6 +185,13 @@ const on = (p: Ping, id: number, hours = 1) => {
   assert.deepEqual(asked.slice(0, 2), ["12/1", "13/1"])
   assert.ok(asked.indexOf("15/1") < asked.indexOf("13/24"), asked.join())
   assert.equal(asked.length, 8)
+  // And a day never had before one that is only to be had anew.
+  ahead += 61 * 60_000
+  asked = []
+  const colours = [12, 26, 27].map((id) => on(p, id))
+  await settled()
+  assert.ok(asked.indexOf("26/24") < asked.indexOf("12/24"), asked.join())
+  colours.forEach((fn) => fn())
   console.log("刷新时先问色块")
 }
 
@@ -266,6 +273,17 @@ const on = (p: Ping, id: number, hours = 1) => {
   await settled()
   assert.deepEqual(asked, ["23/1", "23/24"])
   assert.equal(shown(p, 23).clear, 106)
+  // A day that failed by itself too: by the strip's own the line passed for clear.
+  broken = "day"
+  on(p, 25)
+  await settled()
+  assert.deepEqual([shown(p, 25).clear, shown(p, 25).clearOf], [205, 1])
+  broken = false
+  asked = []
+  hears.at(-1)!()
+  await settled()
+  assert.deepEqual(asked, ["25/24"], "读到了的不重问")
+  assert.equal(shown(p, 25).clear, 106)
   console.log("网络恢复后马上补问")
 }
 
@@ -302,7 +320,7 @@ const on = (p: Ping, id: number, hours = 1) => {
   assert.deepEqual([shown(p, 9).clear, shown(p, 9).clearOf], [205, 1])
   // A bucket of many answers counts for them: ten buckets of a day are four
   // hours, for which a new probe was grey.
-  for (const [hours, step, short] of [[1, 60, 9], [6, 360, 2], [24, 1440, 2]]) {
+  for (const [hours, step, short] of [[1, 60, 11], [6, 360, 3], [24, 1440, 2]]) {
     for (const [n, clear] of [[short, null], [short + 1, 205]] as const) {
       saved.clear()
       const next = await open()

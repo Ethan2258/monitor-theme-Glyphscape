@@ -7,7 +7,7 @@ import { ResourceCharts, ResourceSkeleton } from "@/components/detail/ResourceCh
 import {
   CHART_MARGIN, isDense, PALETTE, pct, Placeholder, RING, Swatch, axisWidth, binaryAxis, useNarrow,
 } from "@/components/detail/chart"
-import { history, Unwanted, type Node } from "@/lib/api"
+import { history, hurry, Unwanted, type Node } from "@/lib/api"
 import { PingConfig, PingSummaryLines, useNodePing } from "@/components/CardPing"
 import { probeLines } from "@/lib/ping"
 import { convert, remaining, type Rates } from "@/lib/cost"
@@ -323,6 +323,8 @@ const NodeCharts = memo(function NodeCharts({
         { rank: "high", wanted: () => active },
       )
     }
+    // Someone is waiting on this one, a prefetch of it under way included.
+    if (!refresh) hurry()
     req
       .then((next) => settle(next))
       .catch((e: unknown) => {
@@ -332,12 +334,16 @@ const NodeCharts = memo(function NodeCharts({
       })
     return cleanup
   }, [nodeId, hours, tab, attempt, tick, areaRef])
-  const retry = useCallback(() => setAttempts((a) => ({ ...a, [tab]: a[tab] + 1 })), [tab])
+  // On either tab: the one not on show would still say it had failed when opened.
   useEffect(() => {
-    if (!failed) return
-    addEventListener("online", retry)
-    return () => removeEventListener("online", retry)
-  }, [failed, retry])
+    const again = () => {
+      const { resources, latency } = cache.current
+      if (!resources?.failed && !latency?.failed) return
+      setAttempts((a) => ({ resources: a.resources + (resources?.failed ? 1 : 0), latency: a.latency + (latency?.failed ? 1 : 0) }))
+    }
+    addEventListener("online", again)
+    return () => removeEventListener("online", again)
+  }, [])
 
   // Where the latency chart puts its zoom's controls, in the row above.
   const [zoomSlot, setZoomSlot] = useState<HTMLElement | null>(null)
@@ -781,7 +787,7 @@ const NodeCharts = memo(function NodeCharts({
                       onClick={() => {
                         // The button goes with the message it is in.
                         document.getElementById(`node-tab-${tab}`)?.focus({ preventScroll: true })
-                        retry()
+                        setAttempts((a) => ({ ...a, [tab]: a[tab] + 1 }))
                       }}
                     >
                       重试
