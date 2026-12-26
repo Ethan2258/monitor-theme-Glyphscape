@@ -1,9 +1,9 @@
 import { countryName } from "@/lib/countries"
 import { cn } from "@/lib/utils"
 
-import CODES from "virtual:flag-codes"
+import CODES, { FOLDER } from "virtual:flag-codes"
 
-// Fetched on first use from `/flags/{code}.svg` (vite.config.ts, flags()), so a
+// Fetched on first use, one file a flag (vite.config.ts, flags()), so a
 // page carries only the flags its nodes are in rather than all 265. The
 // simplified set: flag-icons' detailed emblems total 1.95 MiB against 174 KiB
 // here, a difference invisible at 18 by 12 pixels.
@@ -18,7 +18,7 @@ const HAVE = new Set(CODES.split(" "))
 export function Flag({ code, className, named = false }: { code: string; className?: string; named?: boolean }) {
   const upper = code.toUpperCase()
   if (!HAVE.has(upper)) return null
-  const src = `/flags/${upper}.svg`
+  const src = `${FOLDER}/${upper}.svg`
   const name = named ? undefined : countryName(upper)
   return (
     <img

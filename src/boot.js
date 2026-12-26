@@ -9,7 +9,7 @@
     var saved = localStorage.getItem("theme");
     var mode = localStorage.getItem("inkpond:mode");
     dark = saved ? saved === "dark" : mode === "dark" || (mode !== "light" && system);
-  } catch (e) {
+  } catch {
     // Storage is switched off for the site: the system's answer stands.
   }
   if (dark) document.documentElement.classList.add("dark");
@@ -20,11 +20,11 @@
     try {
       var cfg = localStorage.getItem("inkpond:config");
       sitePondOff = !!cfg && JSON.parse(cfg).pond === false;
-    } catch (e) {}
+    } catch {}
     var pond = localStorage.getItem("inkpond:pond");
     var scene = localStorage.getItem("inkpond:scene") || localStorage.getItem("inkpond:scene-site");
     if (!sitePondOff && pond !== "off" && scene === "wraith") document.documentElement.classList.add("wraith");
-  } catch (e) {
+  } catch {
     // Storage is switched off for the site: the pond's palette stands.
   }
 })();
