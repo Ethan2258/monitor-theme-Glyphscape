@@ -335,14 +335,14 @@
    unfaded, a hairline across the page on a screen scaled to 125 %. */
 @media (pointer: fine) {
   .isolate:has(> :is(.realm:not([hidden]), .scene-still-realm))::before {
-    --reach: min(11rem, 20%);
-    --side: var(--background), color-mix(in srgb, var(--background) 90%, transparent) calc(var(--reach) * 0.14), color-mix(in srgb, var(--background) 50%, transparent) calc(var(--reach) * 0.45), color-mix(in srgb, var(--background) 10%, transparent) calc(var(--reach) * 0.77), transparent var(--reach);
+    --side: var(--background), color-mix(in srgb, var(--background) 90%, transparent) 14%, color-mix(in srgb, var(--background) 50%, transparent) 45%, color-mix(in srgb, var(--background) 10%, transparent) 77%, transparent;
     content: "";
     position: absolute;
     inset: 0;
     z-index: -1;
     pointer-events: none;
-    background: linear-gradient(to right, var(--side)), linear-gradient(to left, var(--side));
+    /* Two strips, with nothing between them for the graphics card to blend. */
+    background: linear-gradient(to right, var(--side)) left / min(11rem, 20%) 100% no-repeat, linear-gradient(to left, var(--side)) right / min(11rem, 20%) 100% no-repeat;
   }
 }
 .realm[hidden] { display: none; }
