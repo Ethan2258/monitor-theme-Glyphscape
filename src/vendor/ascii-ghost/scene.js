@@ -1311,25 +1311,33 @@ export function mount(canvas, opts = {}) {
    *  they are only as sharp as a cell is wide, and a small ghost's run into one another. */
   function drawHollows(targetCtx, pal) {
     if (!hollows.length) return;
-    const kept = pal === mixPal ? [] : softs[pal.key] ||= [];
+    const kept = softs[pal.key] ||= [], made = pal === mixPal ? [] : kept; // [patch] a blend's colours are new each frame, its dots painted over
     for (const f of hollows) {
       const i = Math.floor(f.x / cw), j = Math.floor(f.y / ch);
       if (i < 0 || j < 0 || i >= cols || j >= rows) continue;
       const k = j * cols + i, a = Math.min(1, face[k] * 1.6) * (1 - 0.8 * avoid[k]) * lerp(pal.hollow, 0.95, f.small) * f.o;
       if (a < 0.03) continue;
       const s = shade[k] >> 3; // the vignette in 32 steps
-      if (!kept[s]) {
-        const c = tint(pal.socket, pal, s / 31), soft = kept[s] = targetCtx.createRadialGradient(0, 0, 0.35, 0, 0, 1);
-        soft.addColorStop(0, rgba(c)); soft.addColorStop(0.6, rgba(c, 0.8)); soft.addColorStop(1, rgba(c, 0));
-      }
+      if (!made[s]) made[s] = kept[s] = softDot(kept[s], tint(pal.socket, pal, s / 31));
       const ca = Math.cos(f.a) * dpr, sa = Math.sin(f.a) * dpr;
       targetCtx.setTransform(ca * f.w, sa * f.w, -sa * f.h, ca * f.h, f.x * dpr, f.y * dpr);
-      targetCtx.globalAlpha = a; targetCtx.fillStyle = kept[s];
-      targetCtx.fillRect(-1, -1, 2, 2);
+      targetCtx.globalAlpha = a;
+      targetCtx.drawImage(kept[s], -1, -1, 2, 2);
     }
     targetCtx.globalAlpha = 1;
   }
-  const softs = {}; // the hollow's gradient per theme and step of the vignette, one unit in radius
+  const softs = {}; // the hollow per theme and step of the vignette
+  // [patch] Painted by the processor and laid down as a picture. As a gradient straight on the scene it had
+  // the graphics card compile a program of its own: 130 ms in the first frames of a first visit.
+  function softDot(dot, c) {
+    const R = 32;
+    if (!dot) { dot = document.createElement("canvas"); dot.width = dot.height = 2 * R; }
+    const x = dot.getContext("2d", { willReadFrequently: true }), soft = x.createRadialGradient(R, R, 0.35 * R, R, R, R);
+    soft.addColorStop(0, rgba(c)); soft.addColorStop(0.6, rgba(c, 0.8)); soft.addColorStop(1, rgba(c, 0));
+    x.clearRect(0, 0, 2 * R, 2 * R);
+    x.fillStyle = soft; x.fillRect(0, 0, 2 * R, 2 * R);
+    return dot;
+  }
 
   /** One frame. Layers go down in device pixels; from the characters on, in CSS pixels. */
   function paintTheme(targetCtx, pal, t) {
