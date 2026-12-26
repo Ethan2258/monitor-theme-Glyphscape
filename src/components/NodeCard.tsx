@@ -15,6 +15,7 @@ import { convert, remaining, type Rates } from "@/lib/cost"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter } from "@/lib/detail-cache"
 import { briefly, bytes, cycle, daysUntil, expiryText, expiryTone, FOREVER, loads, money, pair, percent, price as priced, rate, sinceSeen, trafficBytes, uptime } from "@/lib/format"
 import { readings } from "@/lib/ledger"
+import { room, type Room } from "@/lib/room"
 import { monthUsage } from "@/lib/traffic"
 import { trouble } from "@/lib/trouble"
 import { cn } from "@/lib/utils"
@@ -175,8 +176,13 @@ const Price = memo(function Price({ price, currency, billing_cycle, days, rates,
   return (
     // In full ink on a card gone quiet too: what it costs is as true as it was.
     <LedgerLine name="费用" className="mt-2 text-foreground">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="tnum min-w-0 truncate" data-tip={node.price > 0 && (billed || node.price >= 1000) ? `账单 ${money(node.price, code)} / ${cycle(node.billing_cycle)}` : undefined}>
+      <div className="flex items-baseline justify-between gap-1">
+        <span
+          className="tnum min-w-0 truncate"
+          data-tip={node.price > 0 ? `账单 ${money(node.price, code)} / ${cycle(node.billing_cycle)}` : undefined}
+          // Written out as it is billed, it says no more than the row does, but where that is cut short.
+          data-tip-overflow={!billed && (node.price < 1000 || Number.isInteger(node.price)) ? "" : undefined}
+        >
           {node.price > 0 ? (
             <>
               {billed ? pick(billed, true) : priced(node.price, code)}
@@ -192,7 +198,7 @@ const Price = memo(function Price({ price, currency, billing_cycle, days, rates,
             data-tip={`剩余 ${days} 天按当前价格折算${worth ? `：${money(worth.cny, "CNY")} ≈ ${money(worth.usd, "USD")}` : `：${money(left, code)}`}`}
           >
             <span className="text-muted-foreground">剩余 </span>
-            {worth ? pick(worth) : priced(left, code)}
+            {worth ? pick(worth, code !== primary) : priced(left, code)}
           </span>
         )}
       </div>
@@ -261,13 +267,15 @@ const CardHead = memo(function CardHead({ node, name, os, virt, arch, remark, da
   a.days === b.days && a.status.word === b.status.word && a.status.label === b.status.label && a.status.full === b.status.full && a.status.tone === b.status.tone)
 
 /** "Used / total", the total alone once it is silent, a dash where no size was ever reported. */
-const capacity = (used: number | undefined, total: number) =>
+const capacity = ({ used, total }: Room) =>
   !(total > 0) ? "—" : used === undefined ? bytes(total) : pair(used, total)
 
 /** What the machine uses now, of what it has, in full: at the head of its page. Its card says it in a row each (Ledger). */
 export function Meters({ node, className }: { node: Node; className: string }) {
   const m = node.metrics
   const used = monthUsage(node)
+  const mem = room(node, "mem")
+  const disk = room(node, "disk")
   return (
     <div className={cn("grid", className)}>
       {/* The core count belongs beside the word CPU: it is what the
@@ -279,13 +287,13 @@ export function Meters({ node, className }: { node: Node; className: string }) {
       />
       <Meter
         label="内存"
-        pct={m && m.mem_total > 0 ? percent(m.mem_used, m.mem_total) : null}
-        foot={capacity(m?.mem_used, m?.mem_total || node.mem_total)}
+        pct={mem.pct}
+        foot={capacity(mem)}
       />
       <Meter
         label="硬盘"
-        pct={m && m.disk_total > 0 ? percent(m.disk_used, m.disk_total) : null}
-        foot={capacity(m?.disk_used, m?.disk_total || node.disk_total)}
+        pct={disk.pct}
+        foot={capacity(disk)}
       />
       <Meter
         label="流量"

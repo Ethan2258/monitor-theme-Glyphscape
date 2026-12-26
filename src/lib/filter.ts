@@ -2,6 +2,7 @@ import type { Node } from "./api.ts"
 import { countryName } from "./countries.ts"
 import { convert, monthly, type Rates } from "./cost.ts"
 import { daysUntil, percent } from "./format.ts"
+import { room } from "./room.ts"
 import { monthUsage } from "./traffic.ts"
 
 /** The orders the list can be put in. `default` is the operator's own. */
@@ -27,8 +28,8 @@ export const isSortKey = (v: unknown): v is SortKey => SORTS.some(([key]) => key
 // every node that has. The largest first, except the date nearest first.
 const RANK: Record<Exclude<SortKey, "default" | "name" | "ping" | "price">, (n: Node) => number | null> = {
   cpu: (n) => n.metrics?.cpu ?? null,
-  mem: (n) => (n.metrics ? percent(n.metrics.mem_used, n.metrics.mem_total) : null),
-  disk: (n) => (n.metrics ? percent(n.metrics.disk_used, n.metrics.disk_total) : null),
+  mem: (n) => room(n, "mem").pct,
+  disk: (n) => room(n, "disk").pct,
   traffic: (n) => {
     const used = monthUsage(n)
     // Against the quota where there is one; a plan without one ranks by what it

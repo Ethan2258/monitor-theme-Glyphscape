@@ -172,12 +172,13 @@ export function money(amount: number, currency: string): string {
 }
 
 /**
- * A price for a card's row, the exact one in its hint: without cents from a
- * thousand up, where they push the billing cycle off the end; nor from a hundred
- * up in one converted at the day's rate, whose cents are not to be had anyway.
+ * A price for a card's row, the exact one in its hint. Without cents where there
+ * are none, and from a thousand up, where they push the billing cycle off the
+ * end; and from a hundred up in one converted at the day's rate, whose cents are
+ * not to be had anyway.
  */
 export function price(amount: number, currency: string, converted = false): string {
-  const whole = amount >= (converted ? 100 : 1000)
+  const whole = Number.isInteger(amount) || amount >= (converted ? 100 : 1000)
   return `${converted ? "≈" : ""}${money(whole ? Math.round(amount) : amount, currency).replace(whole ? /\.00$/ : "", "")}`
 }
 

@@ -8,6 +8,7 @@ import { convert, remaining, type Rates } from "@/lib/cost"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter } from "@/lib/detail-cache"
 import { HOT, TRAFFIC_WARN, type SortKey } from "@/lib/filter"
 import { bytes, cycle, expiryText, expiryTone, FOREVER, loads, money, percent, rate, share, sinceSeen, trafficBytes, uptime } from "@/lib/format"
+import { room } from "@/lib/room"
 import { monthUsage } from "@/lib/traffic"
 import { cn } from "@/lib/utils"
 
@@ -144,6 +145,8 @@ const Row = memo(function Row({ n, price, ping, rates, primary, onOpen }: {
 }) {
   const pick = (both: { cny: number; usd: number }) => (primary === "CNY" ? money(both.cny, "CNY") : money(both.usd, "USD"))
   const m = n.metrics
+  const mem = room(n, "mem")
+  const disk = room(n, "disk")
   const used = monthUsage(n)
   const usedLabel = trafficBytes(used, n.traffic_base)
   const days = daysLeft(n)
@@ -205,10 +208,10 @@ const Row = memo(function Row({ n, price, ping, rates, primary, onOpen }: {
         <Bar pct={m ? m.cpu : null} foot={m ? loads(m.load) : undefined} />
       </div>
       <div role="cell" className="min-w-0">
-        <Bar pct={m && m.mem_total > 0 ? percent(m.mem_used, m.mem_total) : null} foot={m ? bytes(m.mem_total) : undefined} />
+        <Bar pct={mem.pct} foot={bytes(mem.total)} />
       </div>
       <div role="cell" className="min-w-0">
-        <Bar pct={m && m.disk_total > 0 ? percent(m.disk_used, m.disk_total) : null} foot={m ? bytes(m.disk_total) : undefined} />
+        <Bar pct={disk.pct} foot={bytes(disk.total)} />
       </div>
       {/* The arrows a fifth of the way to the text colour: as the page's own
           rx/tx they were 3.6:1 on the light palette, under text's 4.5:1. */}

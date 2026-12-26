@@ -4,7 +4,7 @@ import { InIcon, OutIcon } from "@/components/icons"
 import { daysLeft, deployed } from "@/components/NodeCard"
 import { Regions } from "@/components/Regions"
 import { SPEED_WINDOW, throughput, type Node } from "@/lib/api"
-import { monthly, remaining, sum, type Rates } from "@/lib/cost"
+import { monthly, rateLine, remaining, sum, type Rates } from "@/lib/cost"
 import { cancelFrame, requestBeat } from "@/lib/beat"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter, prefetchDetailHistory } from "@/lib/detail-cache"
 import { expiryText, expiryTone, money, pct, rate, trafficBytes } from "@/lib/format"
@@ -139,12 +139,12 @@ const Wake = memo(function Wake({ series }: { series: { at: number; rx: number; 
 })
 
 /** One figure of the row beneath: a label, the figure, and a quieter line under it. */
-function Stat({ label, children, foot, share = "sm:flex-1" }: { label: string; children: React.ReactNode; foot?: React.ReactNode; share?: string }) {
+function Stat({ label, tip, children, foot, share = "sm:flex-1" }: { label: string; tip?: string; children: React.ReactNode; foot?: React.ReactNode; share?: string }) {
   return (
     // Two to a row on a phone; above it all in one row, a hairline between each.
     // `share`: more of the row for a figure that is two figures, or a name.
     <div className={cn("min-w-0 sm:min-w-[8rem] sm:border-l sm:pl-5 sm:first:border-l-0 sm:first:pl-0", share)}>
-      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dt className="text-xs text-muted-foreground" data-tip={tip}>{label}</dt>
       {/* The figures' own font sits a pixel off the text's and made its line that
           much taller: held to the line's height, so the lines beneath line up. */}
       <dd className="mt-1 text-lg/tight font-medium sm:mt-1.5 [&_.tnum]:leading-none">{children}</dd>
@@ -258,6 +258,9 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
   const spent = inOrder({ cny: spend.cny, usd: spend.usd, primary })
   const kept = inOrder({ cny: left.cny, usd: left.usd, primary })
   const missing = [...new Set([...spend.missing, ...left.missing])]
+  // Not at the day's rate, its name says so, whole at every width: a line of its
+  // own moved the list once the rate came in, and beneath it was cut short.
+  const at = (label: string, count: number) => (rates.live || !count ? { label } : { label: `${label}（参考）`, tip: rateLine(rates) })
 
   return (
     <div data-pond-avoid="" data-pond-dim="box" data-sky-dim="" className="min-w-0">
@@ -340,14 +343,12 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
           {next ? <span className={cn("tnum", expiryTone(next.days))}>{next.days > 0 ? `${next.days} 天后` : expiryText(next.days)}</span> : "—"}
         </Stat>
         {cost && (
-          // Not at the day's rate, it says so in the line it has: a line of its own
-          // moved the whole list once the rate came in.
-          <Stat label="月均支出" foot={spend.count ? `${spent.second}${rates.live ? "" : " · 参考汇率"}` : "还没有填写价格"}>
+          <Stat {...at("月均支出", spend.count)} foot={spend.count ? spent.second : "还没有填写价格"}>
             <span className="tnum">{spend.count ? spent.first : "—"}</span>
           </Stat>
         )}
         {cost && (
-          <Stat label="剩余价值" foot={left.count ? kept.second : "没有可折算的"}>
+          <Stat {...at("剩余价值", left.count)} foot={left.count ? kept.second : "没有可折算的"}>
             <span className="tnum">{left.count ? kept.first : "—"}</span>
           </Stat>
         )}
