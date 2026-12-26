@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import assert from "node:assert/strict"
-import { api, backfill, groupsOf, history, hurry, lineFrom, reuseNodes, safeNodes, sample, SPEED_KEPT, SPEED_WINDOW, speedHistory, throughput, Unwanted, widestGap, type Node } from "./api.ts"
+import { api, backfill, groupsOf, history, hurry, isFilling, lineFrom, onFill, reuseNodes, safeNodes, sample, SPEED_KEPT, SPEED_WINDOW, speedHistory, throughput, Unwanted, widestGap, type Node } from "./api.ts"
 import { learnClock } from "./clock.ts"
 
 const node = { id: 1, metrics: { uptime: 100, cpu: 1, load: [0.1, 0.2, 0.3],
@@ -167,6 +167,29 @@ console.log("throughput is kept per node")
   await Promise.all([first, second])
   assert.deepEqual(started.map((u) => u.split("?")[0]), ["/api/nodes/1/metrics", "/api/nodes/2/metrics"])
   console.log("a fill asked for during another runs after it")
+}
+
+// The overview says that the history is on its way, and draws it as it arrives:
+// it waited for the next push, up to two seconds after the last answer.
+{
+  speedHistory.length = 0
+  const now = Date.now()
+  const told: [boolean, number][] = []
+  const off = onFill(() => told.push([isFilling(), speedHistory.length]))
+  globalThis.fetch = (async () => ({ ok: true, status: 200, json: async () => ({ step: 60, metrics: [{ ts: Math.floor(now / 1000) - 330, net_rx: 1, net_tx: 1 }] }) })) as unknown as typeof fetch
+  await backfill([41], now - 600_000, now)
+  assert.deepEqual(told, [[true, 0], [false, 1]], "told as it starts, and once the line holds what came")
+  // One that fails ends too.
+  globalThis.fetch = (async () => ({ ok: false, status: 403, headers: new Headers(), text: async () => "" })) as unknown as typeof fetch
+  await backfill([42], now - 600_000, now)
+  assert.deepEqual(told.slice(2), [[true, 1], [false, 1]])
+  off()
+  await backfill([43], now - 600_000, now)
+  assert.equal(told.length, 4)
+  // More nodes than it asks for: nothing is on its way.
+  await backfill(Array.from({ length: 60 }, (_, i) => i + 100), now - 600_000, now)
+  assert.equal(isFilling(), false)
+  console.log("a fill says when it starts and ends")
 }
 
 // A clock set back leaves entries dated in the future at the front, where they
