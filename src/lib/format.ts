@@ -10,8 +10,7 @@ const trafficUnitBase = (base?: number) => base === 1000 ? 1000 : 1024
 
 /**
  * The unit `n` is written in, and the figure. Three significant digits by
- * default. Two decimals throughout would end the card's lines in an ellipsis on
- * a four-column grid; a pair sharing a unit recovers them through pair() below.
+ * default; a pair sharing a unit has two decimals, through pair() below.
  *
  * The unit is picked by the count, then moved up one where the rounded figure
  * reaches the next: 999,999,999 bytes counted in 1000s is "1.00 GB", not
@@ -52,9 +51,16 @@ export function trafficBytes(n: number, base?: number): string {
 }
 
 /**
+ * What something holds, said as short as it can be: a plan is sold as "500 GB",
+ * not "500.00 GB". For a card's narrow column; at most seven characters.
+ */
+export function size(n: number, base?: number): string {
+  return formatBytes(n, trafficUnitBase(base)).replace(/(\.\d*?)0+ /, (_, kept: string) => (kept === "." ? " " : `${kept} `))
+}
+
+/**
  * A "used / total" pair. Sharing a unit means writing it once, and those four
- * characters are what allow the two decimals: 111px against the 122px a card in
- * the four-column grid provides, where separate units require 132px. A pair
+ * characters are what allow the two decimals in half a phone's width. A pair
  * spanning two units formats each side separately.
  */
 export function pair(used: number, total: number, base?: number): string {
@@ -97,6 +103,9 @@ export function percent(used: number, total: number): number {
 export function pct(figure: string | number): string {
   return `${figure}\u00a0%`
 }
+
+/** How full, as every meter writes it: one decimal under ten, and no further than ">999 %", past which a card's column ends. */
+export const share = (p: number) => pct(p >= 999.5 ? ">999" : p.toFixed(p < 9.95 ? 1 : 0))
 
 /** The load averages, each at most four characters wide: with two decimals throughout, a busy machine's third was cut off. */
 export const loads = (averages: readonly number[]) =>
@@ -160,6 +169,17 @@ export function money(amount: number, currency: string): string {
     // unchecked when written through the API.
     return `${currency} ${amount.toFixed(2)}`.trim()
   }
+}
+
+/**
+ * A price for a card's row, the exact one in its hint. Without cents where there
+ * are none, and from a thousand up, where they push the billing cycle off the
+ * end; and from a hundred up in one converted at the day's rate, whose cents are
+ * not to be had anyway.
+ */
+export function price(amount: number, currency: string, converted = false): string {
+  const whole = Number.isInteger(amount) || amount >= (converted ? 100 : 1000)
+  return `${converted ? "≈" : ""}${money(whole ? Math.round(amount) : amount, currency).replace(whole ? /\.00$/ : "", "")}`
 }
 
 // Hub 1.3.0 and earlier store only these names; later hubs store any other

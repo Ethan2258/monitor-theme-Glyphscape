@@ -1,18 +1,21 @@
 import { memo, type ReactNode } from "react"
-import { BackIcon, InIcon, OutIcon, TagIcon } from "@/components/icons"
+import { BackIcon, InIcon, OutIcon } from "@/components/icons"
 
 import { Badge } from "@/components/ui/badge"
 import { Card } from "@/components/ui/card"
 import { Flag, hasFlag } from "@/components/Flag"
 import { CardPing, type OpenNode } from "@/components/CardPing"
 import { late } from "@/components/Late"
+import { LEDGER, LedgerLine, LedgerMeter } from "@/components/Ledger"
 import { Meter } from "@/components/Meter"
 import { hasStatus, TRAFFIC_WARN } from "@/lib/filter"
 import type { Node } from "@/lib/api"
 import { chunk } from "@/lib/chunk"
 import { convert, remaining, type Rates } from "@/lib/cost"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter } from "@/lib/detail-cache"
-import { briefly, bytes, cycle, daysUntil, expiryText, expiryTone, FOREVER, loads, money, pair, percent, rate, sinceSeen, trafficBytes, uptime } from "@/lib/format"
+import { briefly, bytes, cycle, daysUntil, expiryText, expiryTone, FOREVER, loads, money, pair, percent, price as priced, rate, sinceSeen, trafficBytes, uptime } from "@/lib/format"
+import { readings } from "@/lib/ledger"
+import { room, type Room } from "@/lib/room"
 import { monthUsage } from "@/lib/traffic"
 import { trouble } from "@/lib/trouble"
 import { cn } from "@/lib/utils"
@@ -91,13 +94,15 @@ function statusOf(node: Node): { word: string; label: string; full: string | und
   return { word, label, full, tone: node.online ? "online" : deployed(node) ? "offline" : "fresh" }
 }
 
-const StatusBadge = memo(function StatusBadge({ word, label, full, tone }: { word: string; label: string; full: string | undefined; tone: Tone }) {
+const StatusBadge = memo(function StatusBadge({ word, label, full, tone, bare = false }: { word: string; label: string; full: string | undefined; tone: Tone; bare?: boolean }) {
   return (
     // Muted once it stops reporting: the figures on the page are genuine, merely
     // no longer current.
     <Badge
       data-tip={full}
-      className={cn("tnum shrink-0 gap-1.5 font-normal", tone === "online" ? "text-foreground" : "text-muted-foreground")}
+      // On a card, without the outline: nine of them down a page looked like
+      // buttons, and nothing happens to one that is pressed.
+      className={cn("tnum shrink-0 gap-1.5 font-normal", bare && "border-transparent! px-0!", tone === "online" ? "text-foreground" : "text-muted-foreground")}
     >
       <span
         className={cn(
@@ -148,7 +153,7 @@ function Expiry({ days }: { days: number | null }) {
 }
 
 /**
- * What the node costs and what is left of it, the card's last line, counted
+ * What the node costs and what is left of it, the card's last row, counted
  * only in renminbi and dollars. A price billed in either stays as billed; one
  * billed in anything else is shown in the operator's counting currency, with
  * the original on hover. On the right, what the days until expiry are worth,
@@ -165,35 +170,39 @@ const Price = memo(function Price({ price, currency, billing_cycle, days, rates,
   const node = { price, currency, billing_cycle }
   const left = remaining(node, days)
   const code = currency.toUpperCase()
-  const pick = (both: { cny: number; usd: number }) => (primary === "CNY" ? money(both.cny, "CNY") : money(both.usd, "USD"))
+  const pick = (both: { cny: number; usd: number }, converted = false) => (primary === "CNY" ? priced(both.cny, "CNY", converted) : priced(both.usd, "USD", converted))
   const billed = node.price > 0 && code !== "CNY" && code !== "USD" ? convert(node.price, code, rates) : null
   const worth = left === null ? null : convert(left, code, rates)
   return (
-    <div className="mt-2.5 flex items-center justify-between gap-3 text-xs">
-      <span
-        className="tnum inline-flex min-w-0 items-center gap-1.5"
-        data-tip={billed ? `账单 ${money(node.price, code)}` : undefined}
-      >
-        <TagIcon className="size-3 shrink-0 text-muted-foreground" />
-        {node.price > 0 ? (
-          <span className="truncate">
-            {billed ? `≈${pick(billed)}` : money(node.price, code)}
-            <span className="text-muted-foreground"> / {cycle(node.billing_cycle)}</span>
-          </span>
-        ) : (
-          <span className="text-muted-foreground">免费</span>
-        )}
-      </span>
-      {left !== null && (
+    // In full ink on a card gone quiet too: what it costs is as true as it was.
+    <LedgerLine name="费用" className="mt-2 text-foreground">
+      <div className="flex items-baseline justify-between gap-1">
         <span
-          className="tnum inline-flex min-w-0 shrink-0 items-baseline gap-1.5"
-          data-tip={`剩余 ${days} 天按当前价格折算${worth ? `：${money(worth.cny, "CNY")} ≈ ${money(worth.usd, "USD")}` : ""}`}
+          className="tnum min-w-0 truncate"
+          data-tip={node.price > 0 ? `账单 ${money(node.price, code)} / ${cycle(node.billing_cycle)}` : undefined}
+          // Written out as it is billed, it says no more than the row does, but where that is cut short.
+          data-tip-overflow={!billed && (node.price < 1000 || Number.isInteger(node.price)) ? "" : undefined}
         >
-          <span className="text-muted-foreground">剩余</span>
-          <span className="font-medium">{worth ? pick(worth) : money(left, code)}</span>
+          {node.price > 0 ? (
+            <>
+              {billed ? pick(billed, true) : priced(node.price, code)}
+              <span className="text-muted-foreground"> / {cycle(node.billing_cycle)}</span>
+            </>
+          ) : (
+            <span className="text-muted-foreground">免费</span>
+          )}
         </span>
-      )}
-    </div>
+        {left !== null && (
+          <span
+            className="tnum shrink-0"
+            data-tip={`剩余 ${days} 天按当前价格折算${worth ? `：${money(worth.cny, "CNY")} ≈ ${money(worth.usd, "USD")}` : `：${money(left, code)}`}`}
+          >
+            <span className="text-muted-foreground">剩余 </span>
+            {worth ? pick(worth, code !== primary) : priced(left, code)}
+          </span>
+        )}
+      </div>
+    </LedgerLine>
   )
 })
 
@@ -248,7 +257,7 @@ const CardHead = memo(function CardHead({ node, name, os, virt, arch, remark, da
       </div>
       {/* State right, identity left, one line each. */}
       <div className="flex shrink-0 flex-col items-end gap-1">
-        <StatusBadge {...status} />
+        <StatusBadge {...status} bare />
         <Expiry days={days} />
       </div>
     </div>
@@ -257,28 +266,34 @@ const CardHead = memo(function CardHead({ node, name, os, virt, arch, remark, da
   a.node.country === b.node.country && a.name === b.name && a.os === b.os && a.virt === b.virt && a.arch === b.arch && a.remark === b.remark &&
   a.days === b.days && a.status.word === b.status.word && a.status.label === b.status.label && a.status.full === b.status.full && a.status.tone === b.status.tone)
 
-/** What the machine uses now, of what it has: on its card, and at the head of its page. */
+/** "Used / total", the total alone once it is silent, a dash where no size was ever reported. */
+const capacity = ({ used, total }: Room) =>
+  !(total > 0) ? "—" : used === undefined ? bytes(total) : pair(used, total)
+
+/** What the machine uses now, of what it has, in full: at the head of its page. Its card says it in a row each (Ledger). */
 export function Meters({ node, className }: { node: Node; className: string }) {
   const m = node.metrics
   const used = monthUsage(node)
+  const mem = room(node, "mem")
+  const disk = room(node, "disk")
   return (
     <div className={cn("grid", className)}>
       {/* The core count belongs beside the word CPU: it is what the
           percentage and the load averages are both measured against. */}
       <Meter
-        label={`CPU ${node.cpu_cores} 核`}
+        label={node.cpu_cores > 0 ? `CPU ${node.cpu_cores} 核` : "CPU"}
         pct={m ? m.cpu : null}
         foot={m ? `负载 ${loads(m.load)}` : "—"}
       />
       <Meter
         label="内存"
-        pct={m ? percent(m.mem_used, m.mem_total) : null}
-        foot={m ? pair(m.mem_used, m.mem_total) : bytes(node.mem_total)}
+        pct={mem.pct}
+        foot={capacity(mem)}
       />
       <Meter
         label="硬盘"
-        pct={m ? percent(m.disk_used, m.disk_total) : null}
-        foot={m ? pair(m.disk_used, m.disk_total) : bytes(node.disk_total)}
+        pct={disk.pct}
+        foot={capacity(disk)}
       />
       <Meter
         label="流量"
@@ -289,6 +304,18 @@ export function Meters({ node, className }: { node: Node; className: string }) {
         foot={node.traffic_limit > 0 ? pair(used, node.traffic_limit, node.traffic_base) : trafficBytes(used, node.traffic_base)}
       />
     </div>
+  )
+}
+
+/** In at the row's one end and out at its other, where the price and what is left of it stand too. */
+function InOut({ name, rx, tx, className }: { name: string; rx: string; tx: string; className?: string }) {
+  return (
+    <LedgerLine name={name} className={className}>
+      <div className="tnum flex justify-between gap-2 whitespace-nowrap">
+        <span className="inline-flex items-center gap-1"><InIcon className="size-3 text-muted-foreground" /><span className="sr-only">下行 </span>{rx}</span>
+        <span className="inline-flex items-center gap-1"><OutIcon className="size-3 text-muted-foreground" /><span className="sr-only">上行 </span>{tx}</span>
+      </div>
+    </LedgerLine>
   )
 }
 
@@ -336,7 +363,7 @@ export const NodeCard = memo(function NodeCard({ node, authed, price, rates, pri
       // content-visibility: a push re-renders every card whose figures moved,
       // and on a phone styling and laying out the thirty cards below the fold
       // took most of each push's frame. Off screen the browser now skips them,
-      // holding each at its last measured height (395px until it has one), so
+      // holding each at its last measured height (328px until it has one), so
       // the scrollbar does not jump as they come into view.
       //
       // The link's focus is drawn as a ring round the whole card rather than
@@ -344,7 +371,7 @@ export const NodeCard = memo(function NodeCard({ node, authed, price, rates, pri
       // own border.
       className={cn(
         "@container min-w-0 cursor-pointer flex-col p-4 transition-colors hover:border-ring has-[a:focus-visible]:border-ring has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-focus",
-        "[content-visibility:auto] [contain-intrinsic-block-size:auto_395px]",
+        "[content-visibility:auto] [contain-intrinsic-block-size:auto_328px]",
         // Gone quiet: a red edge and a faint red wash, so it is found at a glance
         // in a grid of live ones.
         !node.online && deployed(node) ? "border-hot/40 bg-[color-mix(in_srgb,var(--hot)_5%,var(--card))]" : "bg-card",
@@ -365,36 +392,16 @@ export const NodeCard = memo(function NodeCard({ node, authed, price, rates, pri
           cores, memory, disk size and traffic totals, and showing those with
           the live figures blank beats a stretched card with one line in it. */}
       {deployed(node) ? (
-        <div className="flex flex-1 flex-col">
-          {/* The last figures it reported, set in the quieter ink with their
-              bars faded. The badge already says it is offline, and the card's
-              red edge marks it; a label set over the figures would hide the
-              very ones still worth reading. Only the bars fade: fading the
-              text as well left it near 2:1 against the card, too faint to read. */}
-          <div className={cn("flex flex-1 flex-col", !node.online && "text-muted-foreground [&_.bg-muted]:opacity-40")}>
-          {/* Closer on the narrowest cards, four across a 1280 px window: the load line was cut off by 2 px. */}
-          <Meters node={node} className="mt-4 mb-4 grid-cols-2 gap-4 @max-[17rem]:gap-x-2.5" />
-
-          <div className="mt-auto grid grid-cols-2 gap-x-4 gap-y-2 border-t pt-4 text-xs">
-            <span className="tnum inline-flex items-center gap-1.5">
-              <InIcon className="size-3 text-muted-foreground" />
-              {m ? rate(m.net_rx) : "—"}
-            </span>
-            <span className="tnum inline-flex items-center gap-1.5">
-              <OutIcon className="size-3 text-muted-foreground" />
-              {m ? rate(m.net_tx) : "—"}
-            </span>
-            <span className="tnum inline-flex items-center gap-1.5 text-muted-foreground">
-              <InIcon className="size-3" />
-              累计 {trafficBytes(node.total_rx, node.traffic_base)}
-            </span>
-            <span className="tnum inline-flex items-center gap-1.5 text-muted-foreground">
-              <OutIcon className="size-3" />
-              累计 {trafficBytes(node.total_tx, node.traffic_base)}
-            </span>
-          </div>
+        // The last figures it reported, set in the quieter ink with their bars
+        // faded. The badge already says it is offline, and the card's red edge
+        // marks it; a label set over the figures would hide the very ones still
+        // worth reading. Only the bars fade: fading the text as well left it
+        // near 2:1 against the card, too faint to read.
+        <div className={cn(LEDGER, "mt-3.5", !node.online && "text-muted-foreground [&_.bg-muted]:opacity-40")}>
+          {readings(node).map((r) => <LedgerMeter key={r.label} {...r} />)}
+          <InOut name="网速" className="mt-2" rx={m ? rate(m.net_rx) : "—"} tx={m ? rate(m.net_tx) : "—"} />
+          <InOut name="累计" className="text-muted-foreground" rx={trafficBytes(node.total_rx, node.traffic_base)} tx={trafficBytes(node.total_tx, node.traffic_base)} />
           <CardPing id={node.id} onOpen={onOpen} />
-          </div>
           {price && (
             <Price
               price={node.price}

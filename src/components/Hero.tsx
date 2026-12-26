@@ -4,7 +4,7 @@ import { InIcon, OutIcon } from "@/components/icons"
 import { daysLeft, deployed } from "@/components/NodeCard"
 import { Regions } from "@/components/Regions"
 import { SPEED_WINDOW, throughput, type Node } from "@/lib/api"
-import { monthly, remaining, sum, type Rates } from "@/lib/cost"
+import { monthly, rateLine, remaining, sum, type Rates } from "@/lib/cost"
 import { cancelFrame, requestBeat } from "@/lib/beat"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter, prefetchDetailHistory } from "@/lib/detail-cache"
 import { expiryText, expiryTone, money, pct, rate, trafficBytes } from "@/lib/format"
@@ -58,11 +58,16 @@ function RollingFigure({ value, format, className }: { value: number; format: (n
 //
 // `data-roll`: the scenes behind the head of the page re-measure what lies over
 // them once the figure settles, not on each of its frames (lib/pond.ts).
+//
+// The point is drawn in: a monospace gives it a digit's width, which at this
+// size read "7 . 8".
 function Figure({ text, className }: { text: string; className?: string }) {
   const at = text.lastIndexOf(" ")
+  const figure = at < 0 ? text : text.slice(0, at)
+  const point = figure.indexOf(".")
   return (
     <span data-roll="" className={cn("tnum whitespace-nowrap", className)}>
-      {at < 0 ? text : text.slice(0, at)}
+      {point < 0 ? figure : <>{figure.slice(0, point)}<span className="-mx-[0.13em]">.</span>{figure.slice(point + 1)}</>}
       {at >= 0 && <span className="ml-1 text-[0.5em] font-normal text-muted-foreground">{text.slice(at + 1)}</span>}
     </span>
   )
@@ -134,16 +139,16 @@ const Wake = memo(function Wake({ series }: { series: { at: number; rx: number; 
 })
 
 /** One figure of the row beneath: a label, the figure, and a quieter line under it. */
-function Stat({ label, children, foot, share = "sm:flex-1" }: { label: string; children: React.ReactNode; foot?: React.ReactNode; share?: string }) {
+function Stat({ label, tip, children, foot, share = "sm:flex-1" }: { label: string; tip?: string; children: React.ReactNode; foot?: React.ReactNode; share?: string }) {
   return (
     // Two to a row on a phone; above it all in one row, a hairline between each.
     // `share`: more of the row for a figure that is two figures, or a name.
     <div className={cn("min-w-0 sm:min-w-[8rem] sm:border-l sm:pl-5 sm:first:border-l-0 sm:first:pl-0", share)}>
-      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dt className="text-xs text-muted-foreground" data-tip={tip}>{label}</dt>
       {/* The figures' own font sits a pixel off the text's and made its line that
           much taller: held to the line's height, so the lines beneath line up. */}
       <dd className="mt-1 text-lg/tight font-medium sm:mt-1.5 [&_.tnum]:leading-none">{children}</dd>
-      {foot && <dd className="tnum mt-1 truncate text-xs text-muted-foreground">{foot}</dd>}
+      {foot && <dd className={cn("tnum mt-1 text-xs text-muted-foreground", typeof foot === "string" && "truncate")}>{foot}</dd>}
     </div>
   )
 }
@@ -192,7 +197,7 @@ function NodeName({ node, onOpen, onPrefetch, block = false }: { node: Node; onO
       onClick={() => onOpen(id)}
       // In a row of several, only as far as half-way to the next: at more, the
       // foot of one machine's name opened the one under it.
-      className={cn(shape, block ? "touch:-my-3 touch:py-3" : "touch:-my-1.5 touch:py-1.5", "touch:relative cursor-pointer rounded-xs text-left underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus")}
+      className={cn(shape, block ? "touch:-my-3.5 touch:py-3.5" : "touch:-my-1.5 touch:py-1.5", "touch:relative cursor-pointer rounded-xs text-left underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus")}
       data-tip={`查看 ${name} 详情`}
     >
       {words}
@@ -252,8 +257,10 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
 
   const spent = inOrder({ cny: spend.cny, usd: spend.usd, primary })
   const kept = inOrder({ cny: left.cny, usd: left.usd, primary })
-  const usd = rates.cny.USD
   const missing = [...new Set([...spend.missing, ...left.missing])]
+  // Not at the day's rate, its name says so, whole at every width: a line of its
+  // own moved the list once the rate came in, and beneath it was cut short.
+  const at = (label: string, count: number) => (rates.live || !count ? { label } : { label: `${label}（参考）`, tip: rateLine(rates) })
 
   return (
     <div data-pond-avoid="" data-pond-dim="box" data-sky-dim="" className="min-w-0">
@@ -315,7 +322,7 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
       <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 sm:mt-8 sm:flex sm:flex-wrap sm:gap-y-6 lg:max-xl:grid lg:max-xl:grid-cols-2 lg:max-xl:gap-x-8 [&>*]:lg:max-xl:border-l-0 [&>*]:lg:max-xl:pl-0">
         <Stat share="sm:flex-[1.5]" label="今日流量" foot={
           // Likewise: on the narrowest phones the two totals are 6px more than a half.
-          <span className="whitespace-normal">
+          <span>
             <span className="whitespace-nowrap">累计 ↓{trafficBytes(add((n) => n.total_rx), trafficBase)}</span>{" "}
             <span className="whitespace-nowrap">↑{trafficBytes(add((n) => n.total_tx), trafficBase)}</span>
           </span>
@@ -329,33 +336,27 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
         <Stat
           label="最近到期"
           share="sm:flex-[1.3]"
-          foot={
-            next ? (
-              <span className={expiryTone(next.days)}>
-                {expiryText(next.days)}
-              </span>
-            ) : "都没有到期日"
-          }
+          // How soon, as the figure it is, with whose beneath: a name here set
+          // a word among three amounts.
+          foot={next ? <span className="relative -top-px block font-sans [word-spacing:normal]"><NodeName node={next.node} {...link} block /></span> : "都没有到期日"}
         >
-          {next ? <NodeName node={next.node} {...link} block /> : "—"}
+          {next ? <span className={cn("tnum", expiryTone(next.days))}>{next.days > 0 ? `${next.days} 天后` : expiryText(next.days)}</span> : "—"}
         </Stat>
         {cost && (
-          <Stat label="月均支出" foot={spend.count ? spent.second : "还没有填写价格"}>
+          <Stat {...at("月均支出", spend.count)} foot={spend.count ? spent.second : "还没有填写价格"}>
             <span className="tnum">{spend.count ? spent.first : "—"}</span>
           </Stat>
         )}
         {cost && (
-          <Stat label="剩余价值" foot={left.count ? kept.second : "没有可折算的"}>
+          <Stat {...at("剩余价值", left.count)} foot={left.count ? kept.second : "没有可折算的"}>
             <span className="tnum">{left.count ? kept.first : "—"}</span>
           </Stat>
         )}
       </dl>
 
-      {cost && (spend.count > 0 || left.count > 0) && (
-        <p className="tnum mt-3 text-[11px] text-muted-foreground sm:mt-5">
-          汇率 1 USD = ¥{(usd ?? 0).toFixed(4)} · {rates.live ? `${rates.date.slice(5)} 更新` : "参考值，未取到当日汇率"}
-          {missing.length > 0 && ` · ${missing.join("、")} 无汇率，未计入`}
-        </p>
+      {/* The rate they are counted at is at the foot of the page. */}
+      {cost && missing.length > 0 && (
+        <p className="tnum mt-3 text-[11px] text-muted-foreground sm:mt-5">{missing.join("、")} 无汇率，未计入</p>
       )}
     </div>
   )
@@ -394,10 +395,10 @@ export const Hero = memo(function Hero({ nodes, scope, region, onRegion, onOpen,
       className={cn(
         // Deeper under the realm (`tall-scene`), for its graveyard: the graves
         // stand up to an eighth of the head's height above its horizon, and at
-        // 1024, where the stats wrap onto a second row, 128px left the
-        // exchange-rate line standing on the first gravestone. The same for
-        // both on a phone, whose graveyard is a third the height and where
-        // every pixel puts the first card further down.
+        // 1024, where the stats wrap onto a second row, 112px left its last line
+        // standing on the gravestones. The same for both on a phone, whose
+        // graveyard is a third the height and where every pixel puts the first
+        // card further down.
         "relative mx-auto grid w-full max-w-[1320px] items-center gap-x-10 gap-y-4 px-4 pt-4 pb-6 sm:gap-y-10 sm:px-6 sm:pb-12 lg:pt-6 lg:pb-14 xl:gap-x-16 [.tall-scene_&]:sm:pb-20 [.tall-scene_&]:lg:pb-36 [.tall-scene_&]:xl:pb-28",
         summary && showGlobe && "lg:grid-cols-[minmax(0,1fr)_auto]",
       )}

@@ -49,6 +49,10 @@ export function remaining(node: Priced, days: number | null | undefined): number
  */
 export type Rates = { cny: Record<string, number>; date: string; live: boolean }
 
+/** The dollar's rate and how far to trust it, in a line. */
+export const rateLine = ({ cny, date, live }: Rates) =>
+  `汇率 1 USD = ¥${(cny.USD ?? 0).toFixed(4)} · ${live ? `${date.slice(5)} 更新` : "参考值，未取到当日汇率"}`
+
 /** An amount in both counting currencies. */
 export type Both = { cny: number; usd: number }
 

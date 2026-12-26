@@ -2,6 +2,7 @@ import type { Node } from "./api.ts"
 import { countryName } from "./countries.ts"
 import { convert, monthly, type Rates } from "./cost.ts"
 import { daysUntil, percent } from "./format.ts"
+import { room } from "./room.ts"
 import { monthUsage } from "./traffic.ts"
 
 /** The orders the list can be put in. `default` is the operator's own. */
@@ -27,8 +28,8 @@ export const isSortKey = (v: unknown): v is SortKey => SORTS.some(([key]) => key
 // every node that has. The largest first, except the date nearest first.
 const RANK: Record<Exclude<SortKey, "default" | "name" | "ping" | "price">, (n: Node) => number | null> = {
   cpu: (n) => n.metrics?.cpu ?? null,
-  mem: (n) => (n.metrics ? percent(n.metrics.mem_used, n.metrics.mem_total) : null),
-  disk: (n) => (n.metrics ? percent(n.metrics.disk_used, n.metrics.disk_total) : null),
+  mem: (n) => room(n, "mem").pct,
+  disk: (n) => room(n, "disk").pct,
   traffic: (n) => {
     const used = monthUsage(n)
     // Against the quota where there is one; a plan without one ranks by what it
@@ -132,7 +133,7 @@ export type Status = (typeof STATUSES)[number][0]
 
 /** Past this share of its quota, a plan's traffic is a warning. */
 export const TRAFFIC_WARN = 80
-/** From here up a meter is red, a plan's traffic among them (Meter.tsx). */
+/** From here up a meter is red, a plan's traffic among them (Meter.tsx, ledger.ts). */
 export const HOT = 90
 /** Within this many days of its expiry, or past it, a node is expiring. */
 const EXPIRY_WARN = 7

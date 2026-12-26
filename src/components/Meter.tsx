@@ -1,7 +1,7 @@
 import { memo, type ReactNode } from "react"
 
 import { HOT } from "@/lib/filter"
-import { pct as formatPct } from "@/lib/format"
+import { share } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
 type Props = { label: ReactNode; pct: number | null; foot: ReactNode; empty?: ReactNode; warn?: number }
@@ -11,7 +11,7 @@ type Props = { label: ReactNode; pct: number | null; foot: ReactNode; empty?: Re
  * underneath. Ink on paper while there is room, since the length of the bar
  * carries the message; red once there is not.
  *
- * Memoised on its plain props: of a card's four, only those whose figures
+ * Memoised on its plain props: of a page's four, only those whose figures
  * moved since the last push draw again.
  */
 export const Meter = memo(function Meter({ label, pct, foot, empty = "—", warn }: Props) {
@@ -29,7 +29,7 @@ export const Meter = memo(function Meter({ label, pct, foot, empty = "—", warn
       <div className="flex items-baseline justify-between gap-2">
         <span className="truncate text-xs text-muted-foreground">{label}</span>
         <span className={cn("tnum text-xs font-medium", hot && "text-hot", warned && "text-warn")}>
-          {pct === null ? empty : formatPct(pct < 10 ? pct.toFixed(1) : pct.toFixed(0))}
+          {pct === null ? empty : share(pct)}
         </span>
       </div>
       {/* Moved rather than resized: a transform eases on the compositor, where

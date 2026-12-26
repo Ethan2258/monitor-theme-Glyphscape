@@ -1,5 +1,5 @@
 // The price figures: run with `npm test`, as format.test.ts is.
-import { convert, cycleMonths, monthly, remaining, sum, type Rates } from "./cost.ts"
+import { convert, cycleMonths, monthly, rateLine, remaining, sum, type Rates } from "./cost.ts"
 import { keepRates, mergeRates, sameRates, withBuiltIn } from "./rates.ts"
 
 let failed = 0
@@ -75,6 +75,9 @@ const ecbOnly = keepRates(ecb, null)
 eq(withBuiltIn(ecbOnly).cny.TWD, 0.2033, "用的时候由内置表补上")
 eq(keepRates({ ...mirror, cny: { ...mirror.cny, TWD: 0.25 } }, ecbOnly).cny.TWD, 0.25, "晚一天的来源补上真实汇率，不被内置值挡住")
 eq(withBuiltIn(kept).cny.USD, 7.2, "实时汇率优先于内置表")
+
+eq(rateLine({ cny: { USD: 6.706 }, date: "2026-12-26", live: true }), "汇率 1 USD = ¥6.7060 · 12-26 更新", "当日汇率一行")
+eq(rateLine({ cny: { USD: 7.1 }, date: "", live: false }), "汇率 1 USD = ¥7.1000 · 参考值，未取到当日汇率", "没取到汇率要说明")
 
 if (failed) {
   console.error(`\n${failed} 项不通过`)

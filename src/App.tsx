@@ -15,6 +15,7 @@ import { Card } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { openAdmin, preloadAdmin, readMeSnapshot, recordMeSnapshot } from "@/lib/admin"
 import { api, useNodes } from "@/lib/api"
+import { rateLine } from "@/lib/cost"
 import { chunk } from "@/lib/chunk"
 import { cachedConfig, DEFAULTS, loadConfig, type Config } from "@/lib/config"
 import { chooseFilters, isSortKey, narrow, NO_FILTERS, searchNodes, type FilterChoice, type Filters } from "@/lib/filter"
@@ -637,6 +638,8 @@ export default function App() {
   if (!me.public_page && !me.authed) return null
 
   const primary = settings.primary_currency
+  const priced = settings.show_price && sorted.some((n) => n.price > 0)
+  const cost = priced && settings.show_cost
   const notice = settings.notice.trim()
 
   return (
@@ -720,7 +723,7 @@ export default function App() {
             summary={settings.show_summary}
             globe={settings.show_globe}
             stacked={stacked}
-            cost={settings.show_price && settings.show_cost && sorted.some((n) => n.price > 0)}
+            cost={cost}
             rates={rates}
             primary={primary}
           />
@@ -760,7 +763,7 @@ export default function App() {
         ) : !nodes || !config ? (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {[0, 1, 2, 3].map((i) => (
-              <Skeleton key={i} className="h-72" />
+              <Skeleton key={i} className="h-82" />
             ))}
           </div>
         ) : (
@@ -797,6 +800,8 @@ export default function App() {
 
       <footer ref={footRef} className="mx-auto w-full max-w-[1320px] px-4 pt-4 pb-10 text-center text-xs text-muted-foreground sm:px-6">
         {settings.footer.trim() && <p className="mb-1 break-words">{settings.footer.trim()}</p>}
+        {/* What the amounts of the overview and the list are counted at. */}
+        {open === null && priced && <p className="tnum mb-1">{rateLine(rates)}</p>}
         <p>
           <a className="rounded-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus" href="https://github.com/monitor-probe/monitor" target="_blank" rel="noreferrer">Monitor</a>
           <span className="mx-1.5 opacity-50">·</span>
