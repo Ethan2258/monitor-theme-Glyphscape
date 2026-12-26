@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import assert from "node:assert/strict"
-import { api, backfill, groupsOf, history, fillTurn, hurry, isFilling, lineFrom, noList, onFill, reuseNodes, safeNodes, sample, SPEED_KEPT, SPEED_WINDOW, speedHistory, throughput, Unwanted, widestGap, type Node } from "./api.ts"
+import { api, backfill, groupsOf, history, fillTurn, hurry, isFilling, lineFrom, noList, onFill, reuseNodes, safeNodes, sample, sampleCached, SPEED_KEPT, SPEED_WINDOW, speedHistory, throughput, Unwanted, widestGap, type Node } from "./api.ts"
 import { learnClock } from "./clock.ts"
 
 // Before the first list, history is expected; a hub that cannot be reached ends that.
@@ -190,6 +190,22 @@ console.log("throughput is kept per node")
   assert.deepEqual(throughput([52]).map((e) => e.silent), [true, false, true])
   assert.deepEqual(throughput([51, 52]).map((e) => e.silent), [false, false, false])
   console.log("no reading is not a reading of zero")
+}
+
+// The list kept from an earlier page stands in until the first live one, and
+// is no push: a machine offline in it had a hole in its line for ten minutes.
+{
+  speedHistory.length = 0
+  const t0 = Date.now()
+  sampleCached([live(61, 5), { ...live(62, 5), online: false }])
+  assert.deepEqual(throughput([61]).map((e) => e.rx), [5])
+  sample([live(61, 6), live(62, 6)], t0 + 10)
+  sample([live(61, 7), live(62, 7)], t0 + 2_010)
+  assert.deepEqual(throughput([62]).map((e) => [e.rx, e.silent]), [[6, false], [7, false]])
+  // Nor does it join what the page has already.
+  sampleCached([live(61, 1)])
+  assert.equal(speedHistory.length, 2)
+  console.log("a cached list is not a push")
 }
 
 // With no list to be had, nothing is on its way, until one comes after all.

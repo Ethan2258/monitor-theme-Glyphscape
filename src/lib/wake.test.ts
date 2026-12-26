@@ -300,8 +300,9 @@ for (const s of [0, 2, 4]) assert.ok(wake([{ at: T + s * 1_000, rx: 1e6, tx: 1e6
   // One reading with silence round it draws nothing, and sets no scale.
   const burst = wake([...[10, 9, 8].map(at), none(6), { ...at(4), rx: 9e8, tx: 9e8 }, none(3), none(0)], SPAN)
   assert.deepEqual(burst?.peak, { rx: 1e6, tx: 1e6 })
-  // Where the first stretch of line ends, for it to be faded in by its own length.
-  assert.equal(reboot?.to, 60)
+  // Where the last stretch of line ends, for a short one alone to be faded in by its own length.
+  assert.equal(reboot?.to, 100)
+  assert.equal(quiet.to, 60)
   assert.equal(wake([2, 1, 0].map(at), SPAN)?.to, 100)
   // Come online two minutes ago: nothing is known of the time before.
   assert.deepEqual(wake([...[10, 8, 6, 4].map(none), ...[2, 1, 0].map(at)], SPAN)?.gaps, [[0, 80]])
