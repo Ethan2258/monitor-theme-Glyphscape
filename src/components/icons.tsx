@@ -163,16 +163,6 @@ export const OutIcon = memo(function OutIcon(p: Props) {
   )
 })
 
-/** A price tag. */
-export const TagIcon = memo(function TagIcon(p: Props) {
-  return (
-    <Icon {...p}>
-      <path d="M4.5 5.9v5.2c0 .5.2.9.5 1.2l7.2 7.2a1.6 1.6 0 0 0 2.3 0l4.8-4.8a1.6 1.6 0 0 0 0-2.3L12.1 5a1.7 1.7 0 0 0-1.2-.5H5.9c-.8 0-1.4.6-1.4 1.4Z" />
-      <Dot x={8.6} y={8.6} r={1.2} />
-    </Icon>
-  )
-})
-
 /** A lens. */
 export const SearchIcon = memo(function SearchIcon(p: Props) {
   return (

@@ -11,7 +11,7 @@ type Props = { label: ReactNode; pct: number | null; foot: ReactNode; empty?: Re
  * underneath. Ink on paper while there is room, since the length of the bar
  * carries the message; red once there is not.
  *
- * Memoised on its plain props: of a card's four, only those whose figures
+ * Memoised on its plain props: of a page's four, only those whose figures
  * moved since the last push draw again.
  */
 export const Meter = memo(function Meter({ label, pct, foot, empty = "—", warn }: Props) {

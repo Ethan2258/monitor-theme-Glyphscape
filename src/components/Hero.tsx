@@ -51,18 +51,23 @@ function useRoll(target: number, ms = 550): number {
 }
 
 function RollingFigure({ value, format, className }: { value: number; format: (n: number) => string; className?: string }) {
-  return <Figure text={format(useRoll(value))} className={className} />
+  return <Figure text={format(useRoll(value))} className={className} snug />
 }
 
 // A figure and its unit, set apart: "24.2 KB/s" as 24.2 and KB/s.
 //
 // `data-roll`: the scenes behind the head of the page re-measure what lies over
 // them once the figure settles, not on each of its frames (lib/pond.ts).
-function Figure({ text, className }: { text: string; className?: string }) {
+//
+// `snug`: the point drawn in. A monospace gives it a digit's width, which at
+// this size read "7 . 8".
+function Figure({ text, className, snug = false }: { text: string; className?: string; snug?: boolean }) {
   const at = text.lastIndexOf(" ")
+  const figure = at < 0 ? text : text.slice(0, at)
+  const point = snug ? figure.indexOf(".") : -1
   return (
     <span data-roll="" className={cn("tnum whitespace-nowrap", className)}>
-      {at < 0 ? text : text.slice(0, at)}
+      {point < 0 ? figure : <>{figure.slice(0, point)}<span className="-mx-[0.13em]">.</span>{figure.slice(point + 1)}</>}
       {at >= 0 && <span className="ml-1 text-[0.5em] font-normal text-muted-foreground">{text.slice(at + 1)}</span>}
     </span>
   )
@@ -143,7 +148,7 @@ function Stat({ label, children, foot, share = "sm:flex-1" }: { label: string; c
       {/* The figures' own font sits a pixel off the text's and made its line that
           much taller: held to the line's height, so the lines beneath line up. */}
       <dd className="mt-1 text-lg/tight font-medium sm:mt-1.5 [&_.tnum]:leading-none">{children}</dd>
-      {foot && <dd className="tnum mt-1 truncate text-xs text-muted-foreground">{foot}</dd>}
+      {foot && <dd className={cn("tnum mt-1 text-xs text-muted-foreground", typeof foot === "string" && "truncate")}>{foot}</dd>}
     </div>
   )
 }
@@ -252,7 +257,6 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
 
   const spent = inOrder({ cny: spend.cny, usd: spend.usd, primary })
   const kept = inOrder({ cny: left.cny, usd: left.usd, primary })
-  const usd = rates.cny.USD
   const missing = [...new Set([...spend.missing, ...left.missing])]
 
   return (
@@ -315,7 +319,7 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
       <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 sm:mt-8 sm:flex sm:flex-wrap sm:gap-y-6 lg:max-xl:grid lg:max-xl:grid-cols-2 lg:max-xl:gap-x-8 [&>*]:lg:max-xl:border-l-0 [&>*]:lg:max-xl:pl-0">
         <Stat share="sm:flex-[1.5]" label="今日流量" foot={
           // Likewise: on the narrowest phones the two totals are 6px more than a half.
-          <span className="whitespace-normal">
+          <span>
             <span className="whitespace-nowrap">累计 ↓{trafficBytes(add((n) => n.total_rx), trafficBase)}</span>{" "}
             <span className="whitespace-nowrap">↑{trafficBytes(add((n) => n.total_tx), trafficBase)}</span>
           </span>
@@ -329,15 +333,11 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
         <Stat
           label="最近到期"
           share="sm:flex-[1.3]"
-          foot={
-            next ? (
-              <span className={expiryTone(next.days)}>
-                {expiryText(next.days)}
-              </span>
-            ) : "都没有到期日"
-          }
+          // How soon, as the figure it is, with whose beneath: a name here set
+          // a word among three amounts.
+          foot={next ? <span className="font-sans [word-spacing:normal]"><NodeName node={next.node} {...link} block /></span> : "都没有到期日"}
         >
-          {next ? <NodeName node={next.node} {...link} block /> : "—"}
+          {next ? <span className={cn("tnum", expiryTone(next.days))}>{next.days > 0 ? `${next.days} 天后` : expiryText(next.days)}</span> : "—"}
         </Stat>
         {cost && (
           <Stat label="月均支出" foot={spend.count ? spent.second : "还没有填写价格"}>
@@ -351,11 +351,9 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
         )}
       </dl>
 
-      {cost && (spend.count > 0 || left.count > 0) && (
-        <p className="tnum mt-3 text-[11px] text-muted-foreground sm:mt-5">
-          汇率 1 USD = ¥{(usd ?? 0).toFixed(4)} · {rates.live ? `${rates.date.slice(5)} 更新` : "参考值，未取到当日汇率"}
-          {missing.length > 0 && ` · ${missing.join("、")} 无汇率，未计入`}
-        </p>
+      {/* The rate they are counted at is at the foot of the page. */}
+      {cost && missing.length > 0 && (
+        <p className="tnum mt-3 text-[11px] text-muted-foreground sm:mt-5">{missing.join("、")} 无汇率，未计入</p>
       )}
     </div>
   )
