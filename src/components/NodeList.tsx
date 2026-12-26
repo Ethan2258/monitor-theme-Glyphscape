@@ -126,8 +126,8 @@ export function NodeList({ waiting, opening, nodes, authed, groups, ungrouped, g
         data-frame={waiting ? undefined : "bar"}
         style={{ minHeight: waiting?.size?.bar }}
         // What stands before the search box is not known yet, nor so, where the
-        // row wraps, on which line it will be.
-        className={cn("flex flex-wrap items-center gap-x-4 gap-y-3", waiting && "content-start max-xl:[&>:not(h2)]:invisible")}
+        // row wraps, on which line it will be: but on a phone, always the last.
+        className={cn("flex flex-wrap items-center gap-x-4 gap-y-3", waiting && "content-start max-sm:content-between sm:max-xl:[&>:not(h2)]:invisible")}
       >
         {/* As tall as its line, and that as a chip is before there are any: with
             the first machine in trouble the list moved down by the difference. */}
