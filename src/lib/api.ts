@@ -193,16 +193,17 @@ export function sample(nodes: Node[], at = Date.now()) {
   trimSpeeds(at)
 }
 
-/** The throughput line of the nodes `ids`: their sum in each entry kept, with its time. */
-export function throughput(ids: Iterable<number>): { at: number; rx: number; tx: number }[] {
+/** The throughput line of the nodes `ids`: their sum in each entry kept, with its time; `silent` where none of them had a reading. */
+export function throughput(ids: Iterable<number>): { at: number; rx: number; tx: number; silent: boolean }[] {
   const wanted = [...ids]
   return speedHistory.map(({ at, speeds }) => {
-    const total = { at, rx: 0, tx: 0 }
+    const total = { at, rx: 0, tx: 0, silent: true }
     for (const id of wanted) {
       const speed = speeds.get(id)
       if (speed) {
         total.rx += speed.rx
         total.tx += speed.tx
+        total.silent = false
       }
     }
     return total
@@ -400,7 +401,19 @@ export function onFill(fn: () => void): () => void {
   fillWatchers.add(fn)
   return () => void fillWatchers.delete(fn)
 }
-const tellFill = () => fillWatchers.forEach((fn) => fn())
+/** How often `onFill` has had something to tell: for one who comes to it late to see that it has missed something. */
+export const fillTurn = () => turns
+let turns = 0
+function tellFill() {
+  turns++
+  fillWatchers.forEach((fn) => fn())
+}
+/** The first list could not be had, nor then the history that comes after it. */
+export function noList() {
+  if (!expected) return
+  expected = false
+  tellFill()
+}
 let asked = { key: "", to: 0, settled: true }
 let again: [number[], number, number] | null = null
 
@@ -617,6 +630,7 @@ export function useNodes() {
           // A request lost on a dead pooled connection says nothing of an open
           // stream, whose own watchdog reports it going quiet.
           if (e instanceof ApiError && e.status === 0 && socket?.readyState === WebSocket.OPEN) return
+          noList()
           setError(e.message)
           if (e instanceof ApiError && e.status === 401) setClosed(true)
         })

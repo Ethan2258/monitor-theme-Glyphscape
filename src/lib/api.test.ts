@@ -184,12 +184,11 @@ console.log("throughput is kept per node")
 {
   speedHistory.length = 0
   const t0 = Date.now()
-  sample([{ ...node, id: 51 }], t0 - 4_000)
-  sample([{ ...node, id: 51 }, { ...node, id: 52 }], t0 - 2_000)
-  sample([{ ...node, id: 51 }, { ...node, id: 52, online: false }], t0)
-  assert.deepEqual(throughput([52]).map((e) => e.at), [t0 - 2_000])
-  assert.deepEqual(throughput([51, 52]).map((e) => e.at), [t0 - 4_000, t0 - 2_000, t0])
-  assert.deepEqual(throughput([53]), [])
+  sample([live(51, 1)], t0 - 4_000)
+  sample([live(51, 1), live(52, 1)], t0 - 2_000)
+  sample([live(51, 1), { ...live(52, 1), online: false }], t0)
+  assert.deepEqual(throughput([52]).map((e) => e.silent), [true, false, true])
+  assert.deepEqual(throughput([51, 52]).map((e) => e.silent), [false, false, false])
   console.log("no reading is not a reading of zero")
 }
 

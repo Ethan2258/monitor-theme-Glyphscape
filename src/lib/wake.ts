@@ -10,12 +10,13 @@
 
 import { lineFrom } from "./api.ts"
 
-type Sample = { at: number; rx: number; tx: number }
+/** `silent`: no reading, for a push that carried none of any node asked for. It says when now is, and nothing of the rate. */
+type Sample = { at: number; rx: number; tx: number; silent?: boolean }
 type Point = [number, number]
 /** One side's line, the same filled to the water, and where it is now. */
 export type WakeSide = { line: string; area: string; now: Point }
-/** `from` is where across the box the lines begin; `gaps`, the stretches of it no line crosses, that one before them included. */
-export type Wake = { up: WakeSide; down: WakeSide; from: number; gaps: [number, number][]; peak: { rx: number; tx: number } }
+/** `from` is where across the box the lines begin; `gaps`, the stretches of it no line crosses, that one before them included; `live`, whether the newest reading is of now. */
+export type Wake = { up: WakeSide; down: WakeSide; from: number; live: boolean; gaps: [number, number][]; peak: { rx: number; tx: number } }
 
 /** The waterline's height in the box. */
 export const WATER = 50
@@ -93,13 +94,14 @@ function curve(p: Point[]): string {
 }
 
 /** The last `span` ms of `history`, or null while it holds no line: that takes two readings with no gap between them. */
-export function wake(history: Sample[], span: number): Wake | null {
+export function wake(pushes: Sample[], span: number): Wake | null {
+  const history = pushes.filter((s) => !s.silent)
   if (!history.length) return null
   // On a time axis: the newest at the right edge, `span` back at the left. A
   // history shorter than that starts part-way across rather than stretching a
   // few seconds over the whole width.
   const newest = history[history.length - 1]
-  const end = newest.at, start = end - span
+  const end = pushes[pushes.length - 1].at, start = end - span
   // From one reading before the window on, for the point at its left edge.
   const from = history.findIndex((s) => s.at >= start)
   const runs = unbroken(history.slice(Math.max(0, from - 1))).filter((run) => run.length > 1 && run[run.length - 1].at > start)
@@ -132,7 +134,7 @@ export function wake(history: Sample[], span: number): Wake | null {
     }
   }
   const up = side("tx", -1), down = side("rx", 1)
-  return { up, down, from: Math.min(up.from, down.from), gaps, peak }
+  return { up, down, from: Math.min(up.from, down.from), live: newest.at === end, gaps, peak }
 }
 
 /**
@@ -140,4 +142,5 @@ export function wake(history: Sample[], span: number): Wake | null {
  * is less than a minute of line. Drawn at once, that was a sliver at the right
  * edge of still water, under "十分钟前" and a highest that was a few seconds'.
  */
-export const awaited = (drawn: Wake | null, filling: boolean) => filling && (!drawn || drawn.from > 90)
+export const awaited = (drawn: Wake | null, filling: boolean) =>
+  filling && (!drawn || drawn.gaps.reduce((sum, [from, to]) => sum + to - from, 0) > 90)

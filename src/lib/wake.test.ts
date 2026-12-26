@@ -285,13 +285,16 @@ for (const s of [0, 2, 4]) assert.ok(wake([{ at: T + s * 1_000, rx: 1e6, tx: 1e6
 // right edge, and no dot says where it is now.
 {
   const at = (minute: number) => ({ at: T - minute * 60_000, rx: 1e6, tx: 1e6 })
-  const quiet = wake([10, 9, 8, 7, 6, 5, 4].map(at), SPAN, T)
+  const none = (minute: number) => ({ at: T - minute * 60_000, rx: 0, tx: 0, silent: true })
+  const quiet = wake([...[10, 9, 8, 7, 6, 5, 4].map(at), ...[3, 2, 1, 0].map(none)], SPAN)
   assert.ok(quiet)
   assert.deepEqual(quiet.gaps, [[60, 100]])
   assert.equal(Math.max(...xs(quiet.up.line)), 60)
   assert.equal(quiet.live, false)
-  assert.equal(wake([2, 1, 0].map(at), SPAN, T)?.live, true)
-  assert.equal(wake([12, 11].map(at), SPAN, T), null)
+  assert.equal(wake([2, 1, 0].map(at), SPAN)?.live, true)
+  assert.equal(wake([...[12, 11].map(at), none(0)], SPAN), null)
+  // Come online two minutes ago: nothing is known of the time before.
+  assert.deepEqual(wake([...[10, 8, 6, 4].map(none), ...[2, 1, 0].map(at)], SPAN)?.gaps, [[0, 80]])
 }
 assert.equal(wake([], SPAN), null)
 assert.equal(wake(line([1e6], [1e6]), SPAN), null)
