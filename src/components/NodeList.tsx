@@ -11,7 +11,6 @@ import type { Node } from "@/lib/api"
 import { countryName } from "@/lib/countries"
 import type { Rates } from "@/lib/cost"
 import { NO_FILTERS, STATUSES, type FilterChoice, type Filters, type Status } from "@/lib/filter"
-import { across } from "@/lib/grid"
 import { useMedia } from "@/lib/media"
 import { cn } from "@/lib/utils"
 
@@ -217,16 +216,9 @@ export function NodeList({ nodes, authed, groups, ungrouped, group, shown, count
           />
         </div>
       ) : (
-        // By how many there are in all, so the cards keep their width while a search narrows them.
-        <div
-          className={cn(
-            "grid items-stretch gap-4 sm:grid-cols-2",
-            across(nodes.length, 3) === 2 ? "lg:grid-cols-2" : "lg:grid-cols-3",
-            across(nodes.length, 4) === 3 ? "xl:grid-cols-3" : "xl:grid-cols-4",
-          )}
-          onPointerEnter={onPrefetch}
-          onFocus={onPrefetch}
-        >
+        // As many across as fit, whatever is left over: a column fewer, to spare the last row a card on its
+        // own, made every card a third wider and the list no shorter.
+        <div className="grid items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" onPointerEnter={onPrefetch} onFocus={onPrefetch}>
           {shown.map((n) => (
             <NodeCard key={n.id} node={n} authed={authed} price={priced} rates={rates} primary={primary} onOpen={onOpen} />
           ))}

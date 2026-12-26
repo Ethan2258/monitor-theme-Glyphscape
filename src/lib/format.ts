@@ -98,6 +98,10 @@ export function pct(figure: string | number): string {
   return `${figure}\u00a0%`
 }
 
+/** The load averages, each at most four characters wide: with two decimals throughout, a busy machine's third was cut off. */
+export const loads = (averages: readonly number[]) =>
+  averages.map((n) => n.toFixed(n < 9.995 ? 2 : n < 99.95 ? 1 : 0)).join(" ")
+
 export function uptime(seconds: number): string {
   if (!seconds) return "—"
   if (seconds < 60) return "不到 1 分"
