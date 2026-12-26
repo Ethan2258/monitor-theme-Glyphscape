@@ -66,7 +66,7 @@ function warmRealm({ mount }: RealmModule) {
   canvas.style.cssText = "position:absolute;top:0;left:0;width:100%;height:160px;opacity:0;pointer-events:none;z-index:-1"
   document.body.append(canvas)
   // Painted as it is mounted, with no wraith to be seen yet, and once more a step
-  // on, with their eyes and mouths, which are drawn in a way of their own: 130 ms
+  // on, with their eyes and mouths, which are pictures of their own: some 40 ms
   // in the first switch without it. No frames after that, the first of which,
   // with reduced motion, runs four seconds of drifting.
   const scene = mount(canvas, { ...options(), requestFrame: () => 0 })
