@@ -1,5 +1,5 @@
 import type { Node } from "./api.ts"
-import { HOT, hasStatus } from "./filter.ts"
+import { HOT, hasStatus, sortNodes } from "./filter.ts"
 import { briefly, daysUntil, expiryText, pct, percent, sinceSeen } from "./format.ts"
 import { monthUsage } from "./traffic.ts"
 
@@ -35,3 +35,10 @@ export function troubled(nodes: Node[]): { node: Node; found: Trouble[] }[] {
     .filter((t) => t.found.length)
     .sort((a, b) => rank(b.node, b.found) - rank(a.node, a.found))
 }
+
+/**
+ * `troubled` for the head of the page: alike ones in the operator's order, whatever
+ * the list is sorted by. By CPU, the names changed places every two seconds, under
+ * the pointer.
+ */
+export const headlines = (nodes: Node[]) => troubled(sortNodes(nodes, "default"))

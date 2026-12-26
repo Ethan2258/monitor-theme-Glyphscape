@@ -131,7 +131,7 @@ function lossTone(loss: number): string {
 
 /** A line in words: its latest reading, what it is when clear, which the reading's colour is against, and its loss. */
 const inWords = (l: ProbeLine, between: string) =>
-  [`${l.name} ${ms(l.latest)}`, l.clear !== null && `顺畅时 ${ms(l.clear)}`, l.loss >= 1 && `丢包 ${l.loss.toFixed(1)} %`].filter(Boolean).join(between)
+  [`${l.name} ${ms(l.latest)}`, l.clear != null && `顺畅时 ${ms(l.clear)}`, l.loss >= 1 && `丢包 ${l.loss.toFixed(1)} %`].filter(Boolean).join(between)
 /** The strip in words, for a screen reader: what the colours show at a glance. */
 const spoken = (lines: ProbeLine[]) => lines.map((l) => inWords(l, "，")).join("；")
 /** And for a hint, a line to each. */
@@ -154,7 +154,7 @@ const PING_ROW =
 /** A probe's row: name, strip, latest, loss. */
 function ProbeRow({ line, hours }: { line: ProbeLine; hours: number }) {
   const step = (hours * 3600) / SLOTS
-  const summary = `最近 ${hours} 小时${line.loss > 0 ? ` · 丢包 ${line.loss.toFixed(1)} %` : ""}${line.clear !== null ? `\n顺畅时 ${ms(line.clear)}（近 ${line.clearOf} 小时最快的一成）` : ""}\n绿：和顺畅时差不多 · 黄：明显变慢 · 红：慢很多或超时`
+  const summary = `最近 ${hours} 小时${line.loss > 0 ? ` · 丢包 ${line.loss.toFixed(1)} %` : ""}${line.clear != null ? `\n顺畅时 ${ms(line.clear)}（近 ${line.clearOf} 小时最快的一成）` : line.clear === null ? "\n灰：数据还少，暂不比较快慢" : ""}\n绿：和顺畅时差不多 · 黄：明显变慢 · 红：慢很多或超时`
   return (
     <div className={`${PING_ROW} text-xs`}>
       <span className="truncate text-muted-foreground transition-colors group-hover/ping:text-foreground" data-tip={`${line.name} · ${summary}`}>{line.name}</span>
@@ -359,7 +359,7 @@ export function PingSummaryLines({ lines, onClick, onIntent }: { lines: ProbeLin
       <span className="whitespace-nowrap">
         <span className={latencyTone(l)}>{ms(l.latest)}</span>
         {/* What the colour is against: a red 110 ms beside a plain 300 needs the reason. */}
-        <span className="sr-only">{l.clear !== null && `，顺畅时 ${ms(l.clear)}`}{i < lines.length - 1 && "；"}</span>
+        <span className="sr-only">{l.clear != null && `，顺畅时 ${ms(l.clear)}`}{i < lines.length - 1 && "；"}</span>
       </span>
     </span>
   ))

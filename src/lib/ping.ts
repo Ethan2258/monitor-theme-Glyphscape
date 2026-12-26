@@ -12,7 +12,7 @@ import { pickProbes, recent, usual } from "./latency.ts"
  */
 
 type PingPoint = { task_id: number; ts: number; latency: number | null; loss?: number }
-export type PingData = { ping?: PingPoint[]; probes?: Record<string, string>; loss?: Record<string, number> }
+export type PingData = { ping?: PingPoint[]; probes?: Record<string, string>; loss?: Record<string, number>; step?: number }
 /** By probe; null for one with too few answers to say. */
 type Usual = Record<string, number | null>
 /** `usual`: undefined until the day is in, null where it could not be had, or the window is a day itself. */
@@ -79,7 +79,11 @@ export const watch = watching.hold
  * for its chart behind them.
  */
 const DAYS_KEY = "inkpond:clear"
-const days = new Map<number, { at: number; usual: Usual | null }>()
+/** `at`: when it was had, which a day later it is no longer to be gone by. `tried`: when it was last asked for. */
+type Day = { at: number; tried: number; usual: Usual | null }
+const days = new Map<number, Day>()
+/** An hour for one that was had, a minute for one that was not. */
+const goodFor = (day: Day) => (day.usual && day.tried === day.at ? 60 : 1) * FRESH
 try {
   for (const [id, day] of JSON.parse(localStorage.getItem(DAYS_KEY) ?? "[]")) if (younger(day.at, DAY)) days.set(id, day)
 } catch {
@@ -114,8 +118,13 @@ export function load(id: number, hours: number) {
   // A strip of a whole day has its usual in it.
   const whole = hours >= 24
   const have = cache.get(key)
-  if (have?.data?.ping?.length && !whole) loadDay(id)
-  if (inflight.has(key) || (have && younger(have.at, FRESH))) return
+  if (inflight.has(key)) return
+  // After the strip rather than with it, a refreshed one included: the strips in
+  // view come first, and take their colours a moment later.
+  const thenDay = (data: PingData | null | undefined) => {
+    if (data?.ping?.length && !whole) loadDay(id)
+  }
+  if (have && younger(have.at, FRESH)) return thenDay(have.data)
   inflight.add(key)
   // Of the day as it now is, which may have come in while this was asked for.
   const settle = (entry: PingEntry) => put(key, { ...entry, usual: whole ? null : days.get(id)?.usual })
@@ -123,9 +132,7 @@ export function load(id: number, hours: number) {
     .then((data) => {
       settle({ data, at: Date.now(), failed: false })
       answered()
-      // After the strip rather than with it: the strips in view come first, and
-      // take their colours a moment later.
-      if (data.ping?.length && !whole) loadDay(id)
+      thenDay(data)
     })
     .catch((e: unknown) => {
       if (e instanceof Unwanted) return
@@ -140,10 +147,12 @@ export function load(id: number, hours: number) {
 function loadDay(id: number) {
   const key = `${id}`
   const have = days.get(id)
-  if (!watching.has(id) || inflight.has(key) || (have && younger(have.at, (have.usual ? 60 : 1) * FRESH))) return
+  if (!watching.has(id) || inflight.has(key) || (have && younger(have.tried, goodFor(have)))) return
   inflight.add(key)
   const done = (found: Usual | null) => {
-    const day = { at: Date.now(), usual: found ?? have?.usual ?? null }
+    const now = Date.now()
+    // One that could not be had leaves the last standing, at its own age.
+    const day = found || !have || !younger(have.at, DAY) ? { at: now, tried: now, usual: found } : { ...have, tried: now }
     days.set(id, day)
     try {
       localStorage.setItem(DAYS_KEY, JSON.stringify([...days]))
@@ -161,10 +170,10 @@ function loadDay(id: number) {
     rank: have?.usual ? "low" : "normal",
     wanted: () => watching.has(id),
   })
-    .then(({ ping = [] }) => {
+    .then(({ ping = [], step = 24 * 60 }) => {
       const by: Record<string, (number | null)[]> = {}
       for (const p of ping) (by[p.task_id] ??= []).push(p.latency)
-      done(Object.fromEntries(Object.entries(by).map(([task, answers]) => [task, enough(answers)])))
+      done(Object.fromEntries(Object.entries(by).map(([task, answers]) => [task, enough(answers, step)])))
     })
     .catch((e: unknown) => {
       if (!(e instanceof Unwanted)) done(null)
@@ -172,8 +181,25 @@ function loadDay(id: number) {
     .finally(() => inflight.delete(key))
 }
 
-/** `usual`, of ten answers or more: the fastest tenth of fewer is one answer, and a lucky one would show the rest as slow. */
-const enough = (answers: (number | null)[]) => (answers.filter((v) => v !== null).length >= 10 ? usual(answers) : null)
+// What failed while the line was gone, at once rather than at each card's next
+// look. What no one wants by now drops out of the queue again.
+globalThis.addEventListener?.("online", () => {
+  for (const [key, entry] of cache) {
+    if (!entry.failed) continue
+    cache.set(key, { ...entry, at: 0 })
+    const [id, hours] = key.split(":").map(Number)
+    load(id, hours)
+  }
+})
+
+/**
+ * `usual`, of ten minutes or more, in buckets of `step` seconds: the fastest
+ * tenth of fewer is one answer, and a lucky one would show the rest as slow.
+ * And of three buckets, however long: a probe asking every five minutes has but
+ * an answer or two in each.
+ */
+const enough = (answers: (number | null)[], step: number) =>
+  answers.filter((v) => v !== null).length >= Math.max(3, 600 / step) ? usual(answers) : null
 
 export type ProbeLine = {
   id: number
@@ -185,8 +211,8 @@ export type ProbeLine = {
   slots: (number | null | undefined)[]
   /** Window start timestamp in unix seconds, for per-slot tooltips. */
   start: number
-  /** Its round trip when clear (`usual`); null while there is too little to say. */
-  clear: number | null
+  /** Its round trip when clear (`usual`); null while there is too little to say, undefined while that is being asked. */
+  clear: number | null | undefined
   /** The hours `clear` is of: the last day, or the strip's own window where the day has none. */
   clearOf: number
 }
@@ -202,7 +228,7 @@ const median = (xs: number[]) => {
  * samples carry the hub's stamps, so its now: the browser's and `offset` ms.
  */
 export function probeLines(entry: PingEntry | undefined, wanted: string, hours: number, offset: number): ProbeLine[] {
-  const { probes, ping, loss } = entry?.data ?? {}
+  const { probes, ping, loss, step = hours * 60 } = entry?.data ?? {}
   if (!entry || !probes || !ping) return []
   const end = (Date.now() + offset) / 1000
   const span = hours * 3600
@@ -224,8 +250,8 @@ export function probeLines(entry: PingEntry | undefined, wanted: string, hours: 
     const last = recent(rows[rows.length - 1], end, span / SLOTS)
     // By the window's own where the day has none -- it could not be had, or the
     // probe is new -- but not before that is known: the colours would change.
-    const day = entry.usual?.[id] ?? null
-    const own = day === null && entry.usual !== undefined
+    const day = entry.usual?.[id]
+    const own = day == null && entry.usual !== undefined
     return {
       id,
       name,
@@ -233,7 +259,7 @@ export function probeLines(entry: PingEntry | undefined, wanted: string, hours: 
       loss: loss?.[id] ?? 0,
       slots,
       start,
-      clear: own ? enough(rows.map((r) => r.latency)) : day,
+      clear: own ? enough(rows.map((r) => r.latency), step) : day,
       clearOf: own ? hours : 24,
     }
   })

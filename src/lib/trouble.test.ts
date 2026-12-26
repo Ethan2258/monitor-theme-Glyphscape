@@ -2,7 +2,7 @@
 import assert from "node:assert/strict"
 import type { Node } from "./api.ts"
 import { hasStatus } from "./filter.ts"
-import { trouble, troubled } from "./trouble.ts"
+import { headlines, trouble, troubled } from "./trouble.ts"
 
 const GB = 1e9
 const make = (id: number, patch: Partial<Node> = {}): Node => ({
@@ -43,6 +43,12 @@ const down = make(3, { online: false, last_seen_ago: 600 })
 const lapsed = make(4, { expires_in: -1 })
 const near = make(5, { expires_in: 5 })
 assert.deepEqual(troubled([make(1), soon, halo, down, lapsed, near]).map((t) => t.node.id), [3, 15, 4, 2, 5])
+
+// On the page, in the operator's order however the nodes came: by CPU, the names changed places every two seconds.
+{
+  const [a, b, c] = [make(8, { sort: 3, expires_in: 1 }), make(9, { sort: 1, expires_in: 2 }), make(10, { sort: 2, online: false, last_seen_ago: 600 })]
+  for (const nodes of [[a, b, c], [c, b, a], [b, a, c]]) assert.deepEqual(headlines(nodes).map((t) => t.node.id), [10, 9, 8])
+}
 
 // Exactly the machines the list's own chips count, or the two would disagree.
 for (const n of [make(1), halo, soon, down, lapsed, near, off(null, { cpu_cores: 0, mem_total: 0 }), make(6, { traffic_limit: 100, month_rx: 85 })])

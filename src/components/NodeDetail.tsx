@@ -245,8 +245,8 @@ const NodeCharts = memo(function NodeCharts({
     }
     const cached = hot ?? existing
     const same = cached?.node === nodeId && cached.hours === hours && cached.attempt === attempt
-    // A refused window waits for the reader's retry rather than being asked for
-    // again on a timer.
+    // A refused window waits for the reader's retry, or the line's return
+    // (below), rather than being asked for again on a timer.
     if (same && cached.failed) return
     // Refreshed every bucket, and at most once a minute, the hub's own rate:
     // fetched only on a change of range, a page left open showed the morning's
@@ -332,6 +332,12 @@ const NodeCharts = memo(function NodeCharts({
       })
     return cleanup
   }, [nodeId, hours, tab, attempt, tick, areaRef])
+  const retry = useCallback(() => setAttempts((a) => ({ ...a, [tab]: a[tab] + 1 })), [tab])
+  useEffect(() => {
+    if (!failed) return
+    addEventListener("online", retry)
+    return () => removeEventListener("online", retry)
+  }, [failed, retry])
 
   // Where the latency chart puts its zoom's controls, in the row above.
   const [zoomSlot, setZoomSlot] = useState<HTMLElement | null>(null)
@@ -372,6 +378,8 @@ const NodeCharts = memo(function NodeCharts({
   // bottom of the window: the page then shortens only out of sight, which
   // moves nothing on screen, and a phone, where the resources are a column of
   // five panels, is not left with a screen of blank under the latency chart.
+  // At the very top all of it goes, as above: a window taller than the page
+  // otherwise kept its blank.
   useEffect(() => {
     let frame = 0
     const relax = () => {
@@ -379,7 +387,7 @@ const NodeCharts = memo(function NodeCharts({
       const outer = region.current
       const inner = content.current
       if (!outer || !inner) return
-      const reach = Math.ceil(innerHeight - outer.getBoundingClientRect().top)
+      const reach = scrollY > 0 ? Math.ceil(innerHeight - outer.getBoundingClientRect().top) : 0
       setFloor((f) => {
         if (f.key !== floorKey || f.height <= inner.offsetHeight) return f
         const height = Math.max(inner.offsetHeight, Math.min(f.height, reach))
@@ -773,7 +781,7 @@ const NodeCharts = memo(function NodeCharts({
                       onClick={() => {
                         // The button goes with the message it is in.
                         document.getElementById(`node-tab-${tab}`)?.focus({ preventScroll: true })
-                        setAttempts((a) => ({ ...a, [tab]: a[tab] + 1 }))
+                        retry()
                       }}
                     >
                       重试

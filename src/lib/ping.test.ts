@@ -9,6 +9,9 @@ let ahead = 0
 const clock = Date.now
 Date.now = () => clock() + ahead
 const now = () => Date.now()
+/** What listens for the browser's `online` event: the queue, then each store opened. */
+const hears: (() => void)[] = []
+Object.assign(globalThis, { addEventListener: (type: string, fn: () => void) => void (type === "online" && hears.push(fn)) })
 /** A store of its own, as a page freshly opened has. */
 let opened = 0
 const open = async (): Promise<Ping> => await import("./ping.ts" + `?${opened++}`)
@@ -18,15 +21,21 @@ const probes = { 1: "北京电信", 2: "北京联通" }
 const answers = (n: number, ms: number, task_id = 1) =>
   Array.from({ length: n }, (_, i) => ({ task_id, ts: Math.floor(now() / 1000) - (n - 1 - i) * 60, latency: ms }))
 let asked: string[] = []
-let strip = () => ({ ping: answers(60, 205), probes, loss: {} })
-let day = () => ({ ping: answers(61, 106), probes: {}, loss: {} })
+type Answer = { ping: { task_id: number; ts: number; latency: number | null }[]; probes: Record<string, string>; loss: Record<string, number>; step?: number }
+let strip = (): Answer => ({ ping: answers(60, 205), probes, loss: {} })
+let day = (): Answer => ({ ping: answers(61, 106), probes: {}, loss: {}, step: 1440 })
+/** Holds back what is asked for of a whole day, or of less. */
 let gate: Promise<void> | null = null
-let broken = false
+let stripGate: Promise<void> | null = null
+let broken: false | "strip" | "day" | "both" = false
 globalThis.fetch = (async (url: string) => {
   asked.push(url.replace(/^\/api\/nodes\//, "").replace(/\/metrics\?series=ping&hours=(\d+).*/, "/$1"))
   const whole = url.includes("hours=24")
-  if (whole && gate) await gate
-  if (broken) return { ok: false, status: 502, headers: new Headers(), text: async () => "" }
+  const held = whole ? gate : stripGate
+  // Read as it is asked, whatever changes while it waits.
+  const fails = broken === "both" || broken === (whole ? "day" : "strip")
+  if (held) await held
+  if (fails) return { ok: false, status: 502, headers: new Headers(), text: async () => "" }
   return { ok: true, status: 200, json: async () => (whole ? day() : strip()) }
 }) as unknown as typeof fetch
 const settled = () => new Promise((r) => setTimeout(r, 15))
@@ -69,7 +78,7 @@ const on = (p: Ping, id: number, hours = 1) => {
   await settled()
   seen()
   assert.ok(asked.includes("4/1") && !asked.includes("4/24"), asked.join())
-  assert.equal(shown(p, 4).clear, null, "还不知道顺畅时是多少")
+  assert.equal(shown(p, 4).clear, undefined, "还不知道顺畅时是多少")
   on(p, 4)
   await settled()
   assert.ok(asked.includes("4/24"), "回到屏幕上就补问")
@@ -88,7 +97,7 @@ const on = (p: Ping, id: number, hours = 1) => {
   await settled()
   on(p, 5, 6)
   await settled()
-  assert.equal(shown(p, 5, 6).clear, null)
+  assert.equal(shown(p, 5, 6).clear, undefined)
   release()
   gate = null
   await settled()
@@ -119,7 +128,7 @@ const on = (p: Ping, id: number, hours = 1) => {
   on(p, 7)
   await settled()
   ahead += 61_000
-  broken = true
+  broken = "both"
   p.load(7, 1)
   await settled()
   const entry = p.entryOf("7:1")!
@@ -132,6 +141,132 @@ const on = (p: Ping, id: number, hours = 1) => {
   await settled()
   assert.equal(p.entryOf("7:1")!.failed, false)
   console.log("刷新失败保留原来的颜色，下一轮重试")
+}
+
+// Nor does it take back a day that came in while it was on its way.
+{
+  saved.clear()
+  const p = await open()
+  let day1 = () => {}, strip2 = () => {}
+  gate = new Promise((r) => (day1 = r))
+  on(p, 11)
+  await settled()
+  assert.equal(shown(p, 11).clear, undefined, "一天的数据还没到")
+  ahead += 61_000
+  stripGate = new Promise((r) => (strip2 = r))
+  broken = "strip"
+  p.load(11, 1)
+  await settled()
+  gate = stripGate = null
+  day1()
+  await settled()
+  assert.equal(shown(p, 11).clear, 106)
+  strip2()
+  await settled()
+  broken = false
+  assert.equal(p.entryOf("11:1")!.failed, true)
+  assert.equal(shown(p, 11).clear, 106)
+  console.log("刷新期间到的一天，刷新失败也留着")
+}
+
+// The strips come before the days, also when both are due.
+{
+  saved.clear()
+  const p = await open()
+  const ids = [12, 13, 14, 15]
+  broken = "day"
+  ids.forEach((id) => on(p, id))
+  await settled()
+  broken = false
+  ahead += 61_000
+  asked = []
+  ids.forEach((id) => p.load(id, 1))
+  await settled()
+  assert.deepEqual(asked.slice(0, 2), ["12/1", "13/1"])
+  assert.ok(asked.indexOf("15/1") < asked.indexOf("13/24"), asked.join())
+  assert.equal(asked.length, 8)
+  console.log("刷新时先问色块")
+}
+
+// Scrolled past before its turn, a query is dropped, and that is no failure.
+{
+  saved.clear()
+  asked = []
+  const p = await open()
+  let release = () => {}
+  stripGate = new Promise((r) => (release = r))
+  const busy = [on(p, 16), on(p, 17)]
+  on(p, 18)()
+  release()
+  stripGate = null
+  await settled()
+  assert.ok(!asked.includes("18/1"), asked.join())
+  assert.equal(p.entryOf("18:1"), undefined, "没问过，不算失败")
+  busy.forEach((fn) => fn())
+  // The same for its day, queued when it was still there.
+  gate = new Promise((r) => (release = r))
+  on(p, 19)
+  on(p, 20)
+  const off = on(p, 21)
+  await settled()
+  assert.deepEqual(asked.slice(-3), ["21/1", "19/24", "20/24"])
+  off()
+  gate = null
+  release()
+  await settled()
+  assert.ok(!asked.includes("21/24"), asked.join())
+  console.log("划走的不问，也不算失败")
+}
+
+// A day that cannot be had is asked for again in a minute, not in an hour, and
+// what it stood in for does not pass for new: failing for good, it never aged.
+{
+  saved.clear()
+  const p = await open()
+  on(p, 22)
+  await settled()
+  const [[, first]] = JSON.parse(saved.get("inkpond:clear")!)
+  ahead += 61 * 60_000
+  broken = "day"
+  asked = []
+  p.load(22, 1)
+  await settled()
+  assert.deepEqual(asked, ["22/1", "22/24"])
+  assert.equal(shown(p, 22).clear, 106, "先用着原来的")
+  assert.equal(JSON.parse(saved.get("inkpond:clear")!)[0][1].at, first.at, "没有当成新的存")
+  ahead += 30_000
+  p.load(22, 1)
+  await settled()
+  assert.equal(asked.length, 2, "半分钟里不再问")
+  ahead += 31_000
+  p.load(22, 1)
+  await settled()
+  assert.deepEqual(asked.slice(2), ["22/1", "22/24"])
+  // A day on, it is no longer to be gone by.
+  ahead += 24 * 60 * 60_000
+  p.load(22, 1)
+  await settled()
+  assert.deepEqual([shown(p, 22).clear, shown(p, 22).clearOf], [205, 1])
+  broken = false
+  console.log("一天的查询失败，旧值照常过期")
+}
+
+// The line back, what failed on the cards in view is asked for at once.
+{
+  saved.clear()
+  const p = await open()
+  broken = "both"
+  on(p, 23)
+  on(p, 24)()
+  await settled()
+  assert.equal(p.entryOf("23:1")!.failed, true)
+  broken = false
+  asked = []
+  hears.at(-1)!()
+  await settled()
+  assert.deepEqual(asked, ["23/1", "23/24"])
+  assert.equal(shown(p, 23).clear, 106)
+  console.log("网络恢复后马上补问")
 }
 
 // What the browser kept: nothing from a clock that ran ahead, nothing a day
@@ -153,18 +288,31 @@ const on = (p: Ping, id: number, hours = 1) => {
 // Too few answers to say: the fastest of five is one lucky answer.
 {
   saved.clear()
-  strip = () => ({ ping: [...answers(4, 205).map((a) => ({ ...a, ts: a.ts - 60 })), ...answers(1, 90)], probes, loss: {} })
-  day = () => ({ ping: answers(5, 90), probes: {}, loss: {} })
+  strip = () => ({ ping: [...answers(4, 205).map((a) => ({ ...a, ts: a.ts - 60 })), ...answers(1, 90)], probes, loss: {}, step: 60 })
+  day = () => ({ ping: answers(2, 90), probes: {}, loss: {}, step: 1440 })
   const p = await open()
   on(p, 9)
   await settled()
   assert.equal(shown(p, 9).clear, null)
   // A probe the day hardly knows, once the strip's own window can say.
-  strip = () => ({ ping: answers(12, 205), probes, loss: {} })
+  strip = () => ({ ping: answers(12, 205), probes, loss: {}, step: 60 })
   ahead += 61_000
   p.load(9, 1)
   await settled()
   assert.deepEqual([shown(p, 9).clear, shown(p, 9).clearOf], [205, 1])
+  // A bucket of many answers counts for them: ten buckets of a day are four
+  // hours, for which a new probe was grey.
+  for (const [hours, step, short] of [[1, 60, 9], [6, 360, 2], [24, 1440, 2]]) {
+    for (const [n, clear] of [[short, null], [short + 1, 205]] as const) {
+      saved.clear()
+      const next = await open()
+      strip = () => ({ ping: answers(n, 205), probes, loss: {}, step })
+      if (hours === 24) day = strip
+      on(next, 9, hours)
+      await settled()
+      assert.equal(next.probeLines(next.entryOf(next.keyOf(9, hours)), "电信", hours, 0)[0].clear, clear, `${hours} 小时 ${n} 段`)
+    }
+  }
   console.log("样本太少时先不下结论")
 }
 

@@ -301,28 +301,102 @@ console.log("a failed fill is tried again")
 }
 console.log("a history query dropped on the network is asked again at once")
 
-// A hub that is down is not a bad line: once nothing gets through, each query
-// is lost once and left to its next round, and the first answer ends that.
+// A line gone altogether is not a bad one: the queries wait for one to get
+// through rather than each asking five times over, and fail together when none does.
 {
   let calls = 0
   let down = true
+  let status = 200
+  let running = 0
+  let most = 0
   globalThis.fetch = (async () => {
     calls++
+    most = Math.max(most, ++running)
+    await new Promise((r) => setTimeout(r, 1))
+    running--
     if (down) throw new TypeError("Failed to fetch")
-    return { ok: true, status: 200, json: async () => ({}) }
+    return { ok: status === 200, status, headers: new Headers(), json: async () => ({}), text: async () => "" }
   }) as unknown as typeof fetch
-  const round = () => Promise.allSettled(Array.from({ length: 50 }, (_, i) => history(`/down${i}`)))
-  await round()
-  assert.ok(calls <= 60, `连不上时一轮 50 个查询发了 ${calls} 次`)
-  calls = 0
-  await round()
-  assert.equal(calls, 50, "之后每轮各问一次")
-  down = false
-  await history("/back")
-  calls = 0
+  const backAfter = (ms: number) => {
+    down = true
+    setTimeout(() => (down = false), ms)
+  }
+  const timer = globalThis.setTimeout
+  const quick = () => (globalThis.setTimeout = ((fn: () => void, ms = 0) => timer(fn, ms / 20)) as typeof setTimeout)
+  const round = (n: number) => Promise.allSettled(Array.from({ length: n }, (_, i) => history(`/round${i}`)))
+  const answered = (all: PromiseSettledResult<unknown>[]) => all.filter((r) => r.status === "fulfilled").length
+
+  // Half a second without a line, as a phone changing networks has: 30 cards
+  // stayed empty for 15 seconds, and a chart opened meanwhile said it had failed.
+  for (const [ms, within] of [[500, 2000], [1500, 3500]]) {
+    backAfter(ms)
+    const t0 = Date.now()
+    const cards = round(30)
+    await new Promise((r) => setTimeout(r, 50))
+    await history("/chart", { rank: "high" })
+    assert.equal(answered(await cards), 30)
+    assert.ok(Date.now() - t0 < within, `断 ${ms} ms，${Date.now() - t0} ms 才读完`)
+  }
+
+  // Down for good, one asks for all of them, a few seconds long.
   down = true
-  setTimeout(() => (down = false), 100)
+  calls = 0
+  const t0 = Date.now()
+  let left = false
+  const card = history("/left", { wanted: () => !left }).catch((e: unknown) => e)
+  const all = round(50)
+  setTimeout(() => (left = true), 1000)
+  assert.equal(answered(await all), 0)
+  assert.ok(calls <= 20, `连不上时一轮 50 个查询发了 ${calls} 次`)
+  assert.ok(Date.now() - t0 < 6000, `断网 ${Date.now() - t0} ms 才报错`)
+  assert.ok((await card) instanceof Unwanted, "等的时候划走的，不算读取失败")
+  // As does the next round. From here on a second takes 50 ms.
+  quick()
+  calls = 0
+  assert.equal(answered(await round(50)), 0)
+  assert.equal(calls, 5, "之后每轮只有一个去问")
+  // A chart opened near the end of the others' tries has all of its own.
+  const others = round(50)
+  await new Promise((r) => setTimeout(r, 4000))
+  calls = 0
+  await assert.rejects(history("/chart", { rank: "high" }))
+  await others
+  assert.ok(calls >= 5, `只替它问了 ${calls} 次`)
+  // One through lets the rest go, each as patient as before.
+  down = true
+  await round(50)
+  down = false
+  assert.equal(answered(await round(50)), 50)
+  most = 0
+  await round(4)
+  assert.equal(most, 2, "通过一次就照常两个一起问")
+  calls = 0
+  backAfter(100)
   await history("/again")
   assert.equal(calls, 2, "通过一次就恢复快速重试")
+  // An answer that is a refusal came through as well.
+  down = true
+  await round(50)
+  down = false
+  status = 404
+  await assert.rejects(history("/refused"), { status: 404 })
+  most = 0
+  await round(4)
+  assert.equal(most, 2, "拒绝也算通了")
+  status = 200
+
+  // A line that hangs instead has had its seven tries: no one else takes theirs.
+  down = true
+  await round(50)
+  calls = 0
+  globalThis.fetch = (async () => {
+    calls++
+    throw new DOMException("signal timed out", "TimeoutError")
+  }) as unknown as typeof fetch
+  assert.equal(answered(await round(50)), 0)
+  assert.equal(calls, 7)
+  globalThis.fetch = (async () => ({ ok: true, status: 200, json: async () => ({}) })) as unknown as typeof fetch
+  await history("/back")
+  globalThis.setTimeout = timer
 }
-console.log("a hub that is down is not asked five times over")
+console.log("with the line gone, one query asks for all")

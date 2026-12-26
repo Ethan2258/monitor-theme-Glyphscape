@@ -8,8 +8,8 @@ import { monthly, remaining, sum, type Rates } from "@/lib/cost"
 import { cancelFrame, requestBeat } from "@/lib/beat"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter, prefetchDetailHistory } from "@/lib/detail-cache"
 import { expiryText, expiryTone, money, pct, rate, trafficBytes } from "@/lib/format"
-import { HOT, sortNodes } from "@/lib/filter"
-import { troubled } from "@/lib/trouble"
+import { HOT } from "@/lib/filter"
+import { headlines } from "@/lib/trouble"
 import { cn, showList } from "@/lib/utils"
 import { wake, WATER } from "@/lib/wake"
 
@@ -228,9 +228,7 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
   const now = history.at(-1) ?? { rx: 0, tx: 0 }
   // What is wrong, and with which machine, before anything else: a node over its
   // quota and a week from expiry stood under a line that read "CPU 最高 5.5 %".
-  // Alike ones in the operator's order, whatever the list is sorted by: by CPU,
-  // the names changed places every two seconds, under the pointer.
-  const wrong = troubled(sortNodes(nodes, "default"))
+  const wrong = headlines(nodes)
   const busiest = wrong.length ? null : online.reduce<Node | null>(
     (top, n) => (n.metrics && (!top || n.metrics.cpu > top.metrics!.cpu) ? n : top),
     null,
