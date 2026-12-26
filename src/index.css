@@ -293,12 +293,13 @@
 
 /* The pond: the water at the head of the page, behind the header and the
    overview and nowhere else. Its lower edge fades into the page, so the fish
-   swim off into the paper rather than against a line. */
+   swim off into the paper rather than against a line. One below what is laid
+   over a scene, further down. */
 .pond,
 .scene-still-pond {
   position: absolute;
   inset: 0;
-  z-index: -1;
+  z-index: -2;
   width: 100%;
   height: 100%;
   pointer-events: none;
@@ -318,7 +319,7 @@
 .scene-still-realm {
   position: absolute;
   inset: 0;
-  z-index: -1;
+  z-index: -2;
   width: 100%;
   height: 100%;
   pointer-events: none;
@@ -326,17 +327,22 @@
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 160px, #000 calc(100% - 90px), transparent);
   mask-image: linear-gradient(to bottom, transparent, #000 160px, #000 calc(100% - 90px), transparent);
 }
-/* Beside a scrollbar, whose strip is the page's plain colour, the right edge
-   fades as well: the darkened sky and the ground ended there on a line. */
+/* Beside a scrollbar, whose strip is the page's plain colour, the darkened sky
+   and the ground ended on a line. They fade out there, and at the other side
+   alike: at one alone it read as a pale stripe down the page. In an ease rather
+   than a straight ramp, whose start shows as an edge of its own. Laid over the
+   scene in the page's colour: as a second mask it left the last row half
+   unfaded, a hairline across the page on a screen scaled to 125 %. */
 @media (pointer: fine) {
-  .realm,
-  .scene-still-realm {
-    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 160px, #000 calc(100% - 90px), transparent),
-      linear-gradient(to left, transparent, rgb(0 0 0 / 45%) 2rem, #000 6rem);
-    mask-image: linear-gradient(to bottom, transparent, #000 160px, #000 calc(100% - 90px), transparent),
-      linear-gradient(to left, transparent, rgb(0 0 0 / 45%) 2rem, #000 6rem);
-    -webkit-mask-composite: source-in;
-    mask-composite: intersect;
+  .isolate:has(> :is(.realm:not([hidden]), .scene-still-realm))::before {
+    --side: var(--background), color-mix(in srgb, var(--background) 90%, transparent) 14%, color-mix(in srgb, var(--background) 50%, transparent) 45%, color-mix(in srgb, var(--background) 10%, transparent) 77%, transparent;
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    /* Two strips, with nothing between them for the graphics card to blend. */
+    background: linear-gradient(to right, var(--side)) left / min(11rem, 20%) 100% no-repeat, linear-gradient(to left, var(--side)) right / min(11rem, 20%) 100% no-repeat;
   }
 }
 .realm[hidden] { display: none; }
@@ -351,7 +357,7 @@
 /* The light realm darkens toward its sides under a heavy vignette, which is
    where the overview's text runs: lift it there, a veil of the page colour
    laid over the scene and fading out toward the middle. */
-.isolate:has(> .realm:not([hidden]))::after {
+.isolate:has(> :is(.realm:not([hidden]), .scene-still-realm))::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -363,14 +369,15 @@
   transition: opacity 560ms cubic-bezier(0.37, 0, 0.63, 1);
 }
 /* Not in the dark, where the vignette is the night itself. */
-.dark .isolate:has(> .realm:not([hidden]))::after {
+.dark .isolate:has(> :is(.realm:not([hidden]), .scene-still-realm))::after {
   opacity: 0;
 }
 /* In forced-colours mode its glyphs turn into unreadable blocks, and it is decoration. */
 @media (forced-colors: active) {
   .realm,
   .scene-still-realm,
-  .isolate:has(> .realm)::after { display: none; }
+  .isolate:has(> :is(.realm, .scene-still-realm))::before,
+  .isolate:has(> :is(.realm, .scene-still-realm))::after { display: none; }
 }
 
 /* Forced colours drop every shadow and background, and with them the page's

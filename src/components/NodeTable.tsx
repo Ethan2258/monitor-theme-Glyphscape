@@ -4,6 +4,7 @@ import { PingCell, type OpenNode } from "@/components/CardPing"
 import { About, Country, daysLeft, deployed, NodeLink } from "@/components/NodeCard"
 import { Card } from "@/components/ui/card"
 import type { Node } from "@/lib/api"
+import { slide } from "@/lib/bar"
 import { convert, remaining, type Rates } from "@/lib/cost"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter } from "@/lib/detail-cache"
 import { HOT, TRAFFIC_WARN, type SortKey } from "@/lib/filter"
@@ -24,7 +25,6 @@ const COLUMNS_NO_PING = "grid grid-cols-[minmax(12rem,2.4fr)_minmax(5.5rem,1fr)_
 /** A percentage over a thin bar: red past 90 %, amber past `warn`, eased on the compositor like Meter.tsx. */
 const Bar = memo(function Bar({ pct, foot, warn }: { pct: number | null; foot?: string; warn?: number }) {
   if (pct === null) return <span className="tnum text-xs text-muted-foreground">—</span>
-  const filled = Math.min(100, Math.max(0, pct))
   const hot = pct >= HOT
   const warned = !hot && warn !== undefined && pct >= warn
   return (
@@ -38,7 +38,7 @@ const Bar = memo(function Bar({ pct, foot, warn }: { pct: number | null; foot?: 
             "h-full w-full rounded-full transition-transform duration-500 motion-reduce:transition-none",
             hot ? "bg-hot" : warned ? "bg-warn" : "bg-foreground/80",
           )}
-          style={{ transform: `translateX(${filled - 100}%)` }}
+          style={{ transform: slide(pct, 4) }}
         />
       </div>
       {foot && <div className="tnum mt-1 truncate text-[11px] text-muted-foreground">{foot}</div>}

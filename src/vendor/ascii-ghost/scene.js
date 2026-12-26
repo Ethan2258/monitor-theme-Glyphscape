@@ -136,7 +136,11 @@ export function mount(canvas, opts = {}) {
   // so route swaps reuse them in <1 ms instead of rebuilding graves and dithering each time.
   const sizeCaches = new Map();
   let kept = null; // the one of the size on show
-  let tall = true; // whether the large tree stands at that size
+  let tall = true, near = 1; // [patch] whether the large tree stands at that size, and how large the graves do
+  // [patch] opts.maxGround
+  const horizonAt = (w, h) => Math.max(h * (h > w ? 0.92 : 0.9), h - (opts.maxGround ?? Infinity));
+  // [patch] What the host answers for a size. Asked once for each layout: the cells and the outline show the same.
+  const ask = (w, h) => ({ tall: opts.rightTree?.() !== false, near: opts.graves?.(horizonAt(w, h), Math.min(w, h)) ?? 1 });
   const freeLayers = (of) => {
     for (const c of Object.values(of.caches)) c.bg.width = c.bg.height = 0;
     if (of.outline) of.outline.width = of.outline.height = 0;
@@ -179,7 +183,7 @@ export function mount(canvas, opts = {}) {
 
   // --------------------------------------------------------------- layout
 
-  function layout(w, h, ratio) {
+  function layout(w, h, ratio, answer = ask(w, h)) { // [patch] answer
     W = w; H = h; dpr = ratio; S = Math.min(W, H);
     canvas.width = Math.max(1, Math.round(W * dpr));
     canvas.height = Math.max(1, Math.round(H * dpr));
@@ -187,7 +191,7 @@ export function mount(canvas, opts = {}) {
     ch = Math.round(cw * 1.35);
     cols = Math.ceil(W / cw);
     rows = Math.ceil(H / ch);
-    horizon = H * (H > W ? 0.92 : 0.9);
+    horizon = horizonAt(W, H); // [patch]
     const n = cols * rows;
     dens = new Float32Array(n); trail = new Float32Array(n); hole = new Float32Array(n); face = new Float32Array(n); avoid = new Float32Array(n);
     opB = new Uint8Array(n); opK = new Uint32Array(n); opC = new Uint8Array(n); order = new Uint32Array(n);
@@ -217,10 +221,10 @@ export function mount(canvas, opts = {}) {
     });
     tileCols = Math.ceil(cols / TILE_X); tileRows = Math.ceil(rows / TILE_Y); tiles = new Uint8Array(tileCols * tileRows);
     layerFor = null;
-    const sizeKey = `${W}x${H}@${dpr}`; // [patch]
+    const sizeKey = `${W}x${H}@${dpr}/${answer.tall}/${answer.near}`; // [patch]
     kept = sizeCaches.get(sizeKey);
     if (!kept) {
-      tall = opts.rightTree?.() !== false; // asked once a size: the cells and the outline show the same trees
+      ({ tall, near } = answer);
       buildGround();
       const groundTile = new Uint8Array(tiles.length);
       for (let k = 0; k < n; k++) if (ground[k] > 0) groundTile[(((k / cols) | 0) / TILE_Y | 0) * tileCols + (((k % cols) / TILE_X) | 0)] = 1;
@@ -229,10 +233,10 @@ export function mount(canvas, opts = {}) {
         freeLayers(sizeCaches.get(oldest));
         sizeCaches.delete(oldest);
       }
-      kept = { tall, ground, hillRow, groundTile, outline: null, caches: {} };
+      kept = { tall, near, ground, hillRow, groundTile, outline: null, caches: {} };
     }
     sizeCaches.delete(sizeKey); sizeCaches.set(sizeKey, kept); // the one last shown goes last
-    ({ tall, ground, hillRow, groundTile, outline, caches } = kept);
+    ({ tall, near, ground, hillRow, groundTile, outline, caches } = kept);
     prewarm();
 
     if (rec) ghosts = recordCast();
@@ -283,9 +287,9 @@ export function mount(canvas, opts = {}) {
     g.beginPath(); g.moveTo(0, H);
     for (let x = 0; x < W + 6; x += 6) g.lineTo(x, hill(x));
     g.lineTo(W, H); g.closePath(); g.fill();
-    const u = S * (embed ? 0.12 : 0.075);
+    const u = S * (embed ? 0.12 : 0.075) * near; // [patch] near: opts.graves
     let x = W * 0.03;
-    while (x < W * 0.84) {
+    while (near && x < W * 0.84) {
       const kind = r(), hgt = u * (0.7 + r() * 0.9), wid = hgt * (0.5 + r() * 0.25), lean = (r() - 0.5) * 0.25;
       g.save(); g.translate(x, hill(x) + u * 0.15); g.rotate(lean);
       if (kind < 0.55) {
@@ -312,16 +316,17 @@ export function mount(canvas, opts = {}) {
     if (tall) /* [patch] opts.rightTree */ branch(tx, hill(tx) + 4, -Math.PI / 2 - 0.12, S * 0.22 * big, S * 0.035 * big, 5);
     const t2 = W * 0.06; // a smaller, bent tree on the other side
     if (opts.leftTree !== false) branch(t2, hill(t2) + 4, -Math.PI / 2 + 0.3, S * 0.13 * big, S * 0.022 * big, 4);
+    if (!near) return; // [patch] no graves, no fence
     // a broken iron fence along part of the crest: leaning pickets and a sagging rail
-    const f0 = W * 0.34, f1 = W * 0.62, step = S * 0.022;
+    const f0 = W * 0.34, f1 = W * 0.62, step = S * 0.022 * near;
     g.lineWidth = Math.max(1.5, cw * 0.35);
     for (let x = f0, n = 0; x < f1; x += step, n++) {
       if (r() < 0.14) continue; // missing pickets
-      const hy = hill(x), lean = (r() - 0.5) * 0.35, hgt = S * (0.05 + r() * 0.014);
+      const hy = hill(x), lean = (r() - 0.5) * 0.35, hgt = S * (0.05 + r() * 0.014) * near;
       g.beginPath(); g.moveTo(x, hy + 3); g.lineTo(x + Math.sin(lean) * hgt, hy - Math.cos(lean) * hgt); g.stroke();
     }
     g.beginPath();
-    for (let x = f0; x <= f1; x += step) { const y = hill(x) - S * 0.034 + Math.sin(x / W * 40) * S * 0.004; x === f0 ? g.moveTo(x, y) : g.lineTo(x, y); }
+    for (let x = f0; x <= f1; x += step) { const y = hill(x) - S * 0.034 * near + Math.sin(x / W * 40) * S * 0.004 * near; x === f0 ? g.moveTo(x, y) : g.lineTo(x, y); }
     g.stroke();
   }
 
@@ -1577,11 +1582,13 @@ export function mount(canvas, opts = {}) {
     const box = canvas.getBoundingClientRect();
     inView = box.bottom > 0 && box.top < innerHeight && box.width > 0 && box.height > 0;
     if (inView) wake();
-    if (dead || w < 1 || h < 1 || `${w}x${h}@${r}` === sized) return;
-    sized = `${w}x${h}@${r}`;
+    if (dead || w < 1 || h < 1) return;
+    const answer = ask(w, h), size = `${w}x${h}@${r}/${answer.tall}/${answer.near}`; // [patch] another answer is another size
+    if (size === sized) return;
+    sized = size;
     const sameWidth = w === lastWidth;
     lastWidth = w;
-    layout(w, h, r);
+    layout(w, h, r, answer);
     // [patch] A still scene runs on unseen for a few seconds where a new width may have left its wraiths outside.
     if (reducedMotion.matches && time && !sameWidth) { for (let i = 0; i < 40; i++) advance(0.05, false); flash = 0; } // and never stops in a flash of lightning
     // [patch] The first time too: a scene switch mounts it and captures it in the same frame.

@@ -40,16 +40,21 @@ export function SceneStage({ hostRef, scene, feed, fish }: {
         still.height = live.height
         still.getContext("2d")?.drawImage(live, 0, 0)
         still.className = live.classList.contains("realm") ? "scene-still-realm" : "scene-still-pond"
-        // Hold the outgoing canvas at its exact pixel height so toggling `.tall-scene`
-        // never squishes or stretches the fading snapshot.
-        still.style.height = `${live.clientHeight}px`
-        stillHost.append(still)
-        const anim = still.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE, easing: EASE, fill: "forwards" })
+        // In a head of its own, which index.css lays the same over as the page's:
+        // the realm's sides fade out with it rather than ending on a line.
+        const head = document.createElement("div")
+        head.className = "absolute inset-x-0 top-0 isolate"
+        // As tall as it was drawn: by now `.tall-scene` has changed, and the live
+        // canvas with it, which squashed the graves up into the text.
+        head.style.height = `${(live.height * live.clientWidth) / live.width}px`
+        head.append(still)
+        stillHost.append(head)
+        const anim = head.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE, easing: EASE, fill: "forwards" })
         let cleaned = false
         const cleanup = () => {
           if (cleaned) return
           cleaned = true
-          still.remove()
+          head.remove()
         }
         anim.finished.then(cleanup, cleanup)
         setTimeout(cleanup, FADE + 100)
@@ -70,7 +75,8 @@ export function SceneStage({ hostRef, scene, feed, fish }: {
   return (
     <>
       {rendered === "wraith" ? <Realm /> : rendered === "pond" ? <Pond feed={feed} fish={fish} /> : null}
-      <div ref={stillHostRef} className="pointer-events-none absolute inset-0 -z-1 overflow-hidden" aria-hidden />
+      {/* Its foot faded: the one going may be taller than the head is now. */}
+      <div ref={stillHostRef} className="pointer-events-none absolute inset-0 -z-2 overflow-hidden [mask-image:linear-gradient(to_bottom,#000_calc(100%-90px),transparent)]" aria-hidden />
     </>
   )
 }
