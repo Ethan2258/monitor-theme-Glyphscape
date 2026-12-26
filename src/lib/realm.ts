@@ -41,6 +41,9 @@ const CARD_KNOWN = 2500
 const options = () => ({
   theme: root.classList.contains("dark") ? "dark" : "light",
   leftTree: false,
+  // The large one stands beside the globe. Narrower, the globe is under the list
+  // and the figures go all the way across: its branches ran through their names.
+  rightTree: () => matchMedia("(min-width: 64rem)").matches,
   fps: SCENE_FPS,
   requestFrame: requestBeat,
   cancelFrame,
