@@ -356,6 +356,7 @@ const BACKFILL_MAX = 48
  * the history, or one that keeps it from anonymous visitors, simply adds none.
  */
 export async function backfill(ids: number[], from: number, to: number) {
+  expected = false
   if (!ids.length || ids.length > BACKFILL_MAX || to - from < 60_000) return
   // Only where a minute is missing, which a tab hidden for a few seconds
   // leaves none of: each return to the page asked for every node's history,
@@ -375,18 +376,31 @@ export async function backfill(ids: number[], from: number, to: number) {
   const since = asked.key === key && (asked.settled || to - asked.to < 60_000) ? Math.min(to, Math.max(from, asked.to)) : from
   if (widestGap(since, to) <= 60_000) return
   filling = true
+  tellFill()
   let settled = false
   try {
     settled = await fill(ids, from, to)
   } finally {
     filling = false
     asked = { key, to, settled }
+    tellFill()
     const next = again
     again = null
     if (next) await backfill(...next)
   }
 }
 let filling = false
+/** Until the first list has come, whose arrival starts the first fill. */
+let expected = true
+/** Whether the line's history is on its way. */
+export const isFilling = () => filling || expected
+const fillWatchers = new Set<() => void>()
+/** Calls `fn` as a fill starts and as it ends, with what it brought on the line: drawn then, not on the next push. */
+export function onFill(fn: () => void): () => void {
+  fillWatchers.add(fn)
+  return () => void fillWatchers.delete(fn)
+}
+const tellFill = () => fillWatchers.forEach((fn) => fn())
 let asked = { key: "", to: 0, settled: true }
 let again: [number[], number, number] | null = null
 

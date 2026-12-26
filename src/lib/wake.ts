@@ -14,8 +14,8 @@ type Sample = { at: number; rx: number; tx: number }
 type Point = [number, number]
 /** One side's line, the same filled to the water, and where it is now. */
 export type WakeSide = { line: string; area: string; now: Point }
-/** `from` is where across the box the lines begin. */
-export type Wake = { up: WakeSide; down: WakeSide; from: number; peak: { rx: number; tx: number } }
+/** `from` is where across the box the lines begin; `gaps`, the stretches of it no line crosses, that one before them included. */
+export type Wake = { up: WakeSide; down: WakeSide; from: number; gaps: [number, number][]; peak: { rx: number; tx: number } }
 
 /** The waterline's height in the box. */
 export const WATER = 50
@@ -109,10 +109,19 @@ export function wake(history: Sample[], span: number): Wake | null {
   const seen = [...runs.flat().filter((s) => s.at >= start), newest]
   const peak = { rx: Math.max(...seen.map((s) => s.rx)), tx: Math.max(...seen.map((s) => s.tx)) }
   const top = Math.max(peak.rx, peak.tx, 1)
+  const across = (at: number) => round2(100 - ((end - at) / span) * 100)
+  const gaps: Wake["gaps"] = []
+  let reached = 0
+  for (const run of runs) {
+    // Less than a hundredth of the width is a line that starts a few seconds in.
+    if (across(run[0].at) - reached >= 1) gaps.push([reached, across(run[0].at)])
+    reached = across(run[run.length - 1].at)
+  }
+  if (100 - reached >= 1) gaps.push([reached, 100])
   const side = (key: "rx" | "tx", away: 1 | -1): WakeSide & { from: number } => {
     // Held to its highest in view: the point at the left edge, worked out between
     // two, can be most of a burst just before it.
-    const point = (s: Sample): Point => [round2(100 - ((end - s.at) / span) * 100), round2(WATER + away * (Math.min(s[key], peak[key]) / top) * REACH)]
+    const point = (s: Sample): Point => [across(s.at), round2(WATER + away * (Math.min(s[key], peak[key]) / top) * REACH)]
     const lines = runs.map((run) => lineFrom(outline(run, (s) => s[key], top), start).map(point))
     const drawn = lines.map(curve)
     return {
@@ -123,5 +132,12 @@ export function wake(history: Sample[], span: number): Wake | null {
     }
   }
   const up = side("tx", -1), down = side("rx", 1)
-  return { up, down, from: Math.min(up.from, down.from), peak }
+  return { up, down, from: Math.min(up.from, down.from), gaps, peak }
 }
+
+/**
+ * Whether to wait with `drawn`: the history is on its way (`filling`), and there
+ * is less than a minute of line. Drawn at once, that was a sliver at the right
+ * edge of still water, under "十分钟前" and a highest that was a few seconds'.
+ */
+export const awaited = (drawn: Wake | null, filling: boolean) => filling && (!drawn || drawn.from > 90)
