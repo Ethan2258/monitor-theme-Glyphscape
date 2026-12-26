@@ -7,9 +7,12 @@ import { useEffect } from "react"
  * one instead -- the globe's marker label in look (a small popover-coloured
  * box), above the element and flipped below it near the top of the window.
  *
+ * A thing with a hint for each stretch of it, as a latency strip has, writes the
+ * one under the pointer there itself, and into `data-tip-at` how far along it is.
+ *
  * One box for the whole page, moved and refilled by hand on each hint, so a
  * hover redraws nothing in React. Shown after a short pause, or at once while
- * moving from one hinted thing to the next, as along a latency strip; hidden
+ * moving from one hinted thing to the next; hidden
  * on leaving, pressing, scrolling or a key. The pointer can move onto the hint
  * and it stays, for a reader who magnifies the screen and has to take the
  * pointer to the text to read it. A mouse or pen only: a touch has no
@@ -45,7 +48,7 @@ export function TipLayer() {
       const w = box.offsetWidth
       const h = box.offsetHeight
       const below = r.top - GAP - h < EDGE
-      const x = Math.min(Math.max(r.left + r.width / 2 - w / 2, EDGE), innerWidth - w - EDGE)
+      const x = Math.min(Math.max(r.left + r.width * Number(el.dataset.tipAt ?? 0.5) - w / 2, EDGE), innerWidth - w - EDGE)
       const y = below ? r.bottom + GAP : r.top - GAP - h
       box.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`
     }

@@ -17,7 +17,7 @@ const ROW = "grid grid-cols-[3rem_minmax(0,1fr)_2.25rem_3rem] items-center gap-x
 const NAME = "truncate text-muted-foreground"
 
 /** A row of words or figures beside its name, over the other three columns. */
-export function LedgerLine({ name, className, children }: { name: string; className?: string; children: ReactNode }) {
+export function LedgerLine({ name, className, children }: { name: ReactNode; className?: string; children: ReactNode }) {
   return (
     <div className={cn(ROW, className)}>
       <span className={NAME}>{name}</span>

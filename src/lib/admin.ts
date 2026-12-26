@@ -32,10 +32,15 @@ const PUBLIC_FIELDS = [
 ] as const satisfies readonly (keyof Node)[]
 const CONFIG_KEYS = ["inkpond:config", "inkpond:mode", "inkpond:scene-site"] as const
 
+/** Whether any visitor may see a node. */
+const isOpen = (node: Node) => node.public !== false
+
 let preloaded = false
 let shell: AdminShell | null = null
 let meSnapshot: unknown = null
 let nodesSnapshot: { nodes: unknown[]; admin?: boolean } | null = null
+/** What else is kept beside the list (`keepWithList`), by its key. */
+const besides = new Map<string, (open: (id: number) => boolean) => unknown>()
 let unmountHome: (() => void) | null = null
 let transitioning = false
 
@@ -73,9 +78,17 @@ function clearThemeCache() {
   }
 }
 
-function clearSnapshots(nodesOnly = false) {
+/** The list, and whatever is kept beside it. */
+function removeList() {
+  for (const key of [NODES_KEY, ...besides.keys()]) removeSession(key)
+}
+
+/** Whether the status page is known to be closed, when nothing of it is kept. */
+const isClosed = () => (meSnapshot as { public_page?: boolean } | null)?.public_page === false
+
+export function clearSnapshots(nodesOnly = false) {
   nodesSnapshot = null
-  removeSession(NODES_KEY)
+  removeList()
   if (!nodesOnly) {
     meSnapshot = null
     removeSession(ME_KEY)
@@ -88,7 +101,7 @@ export function recordMeSnapshot(me: unknown) {
   if ((me as { public_page?: boolean } | null)?.public_page) return writeSession(ME_KEY, me)
   // A closed page keeps nothing, the list included if it came first.
   removeSession(ME_KEY)
-  removeSession(NODES_KEY)
+  removeList()
 }
 
 /** Returns the in-memory or session-cached `/api/me` response, if any. */
@@ -105,8 +118,8 @@ export function readMeSnapshot<T>(): T | null {
  */
 export function recordNodesSnapshot(nodes: unknown[], admin?: boolean) {
   nodesSnapshot = { nodes, admin }
-  if ((meSnapshot as { public_page?: boolean } | null)?.public_page === false) return
-  writeSession(NODES_KEY, (nodes as Node[]).filter((n) => n.public !== false).map((n) => Object.fromEntries(PUBLIC_FIELDS.map((key) => [key, n[key]]))))
+  if (isClosed()) return
+  writeSession(NODES_KEY, (nodes as Node[]).filter(isOpen).map((n) => Object.fromEntries(PUBLIC_FIELDS.map((key) => [key, n[key]]))))
 }
 
 /** Returns the in-memory or session-cached node list, if any. */
@@ -115,6 +128,29 @@ export function readNodesSnapshot<T>(): T[] | null {
   const cached = readSession<unknown>(NODES_KEY)
   return Array.isArray(cached) ? (cached as T[]) : null
 }
+
+/**
+ * Has what `pack` returns kept beside the list, for a page opened again in the
+ * same tab to start from. Of the nodes `open` says any visitor may see, as the
+ * list is, and gone when the list is; null for nothing worth keeping.
+ */
+export function keepWithList(key: string, pack: (open: (id: number) => boolean) => unknown) {
+  besides.set(key, pack)
+}
+
+/** Keeps it, as the page is left. */
+export function recordKept() {
+  if (!nodesSnapshot || isClosed()) return
+  const open = new Set((nodesSnapshot.nodes as Node[]).filter(isOpen).map((n) => n.id))
+  for (const [key, pack] of besides) {
+    const kept = pack((id) => open.has(id))
+    if (kept === null) removeSession(key)
+    else writeSession(key, kept)
+  }
+}
+
+/** What an earlier page of this tab kept under `key`. Whoever reads it checks its shape: another version may have written it. */
+export const readKept = (key: string) => readSession<unknown>(key)
 
 /** Registers the root unmount callback from `src/main.tsx`. */
 export function registerHomeUnmount(fn: () => void) {

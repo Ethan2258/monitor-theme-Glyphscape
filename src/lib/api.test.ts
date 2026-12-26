@@ -247,8 +247,12 @@ console.log("throughput is kept per node")
   }
   speedHistory.length = 0
   assert.equal(packLine(() => true), null)
+  // Past 48 nodes the hub is not asked for the minutes before, and what is kept is all there is.
   sample(Array.from({ length: 60 }, (_, i) => live(i + 100, 1)))
-  assert.equal(packLine(() => true), null, "节点太多就不留，和不补历史是同一条线")
+  assert.equal(packLine(() => true)!.of.length, 60)
+  speedHistory.length = 0
+  sample(Array.from({ length: 201 }, (_, i) => live(i + 100, 1)))
+  assert.equal(packLine(() => true), null, "再多就不留：离开页面时要写一兆")
   assert.equal(packLine((id) => id < 110)!.of.length, 10)
   console.log("a reload keeps the line")
 }

@@ -26,6 +26,7 @@ import {
   tilted,
   wrapLon,
 } from "@/lib/globe"
+import { arrive } from "@/lib/arrive"
 import { registerGlobeSync } from "@/lib/palette"
 import { cn } from "@/lib/utils"
 
@@ -207,12 +208,14 @@ export type Country = { code: string; count: number; online: number }
  * country's nodes: hover names it, click filters the list to it, and the globe
  * turns to face whichever country is selected.
  */
-export function Globe({ countries, selected, onPick }: {
+export function Globe({ countries, selected, onPick, late = false }: {
   /** The countries with nodes; each this theme has a place for gets a marker. */
   countries: Country[]
   /** The country the list is narrowed to, if any. */
   selected: string | null
   onPick: (code: string | null) => void
+  /** Whether its place stood empty first (Late.tsx). */
+  late?: boolean
 }) {
   // A country with no place in the table still has its chip; it only lacks a
   // marker. The table is here, in the globe's own file, rather than in the
@@ -226,6 +229,9 @@ export function Globe({ countries, selected, onPick }: {
     [countries],
   )
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  useLayoutEffect(() => {
+    if (late) arrive(canvasRef.current)
+  }, [late])
   // What the pointer is on, for the label beside it; `width` is the globe's own.
   const [tip, setTip] = useState<{ code: string; x: number; y: number; width: number } | null>(null)
 

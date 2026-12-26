@@ -4,7 +4,7 @@ import { BackIcon, InIcon, OutIcon } from "@/components/icons"
 import { Badge } from "@/components/ui/badge"
 import { Card } from "@/components/ui/card"
 import { Flag, hasFlag } from "@/components/Flag"
-import { CardPing, type OpenNode } from "@/components/CardPing"
+import { CardPing, PingFrame, type OpenNode } from "@/components/CardPing"
 import { late } from "@/components/Late"
 import { LEDGER, LedgerLine, LedgerMeter } from "@/components/Ledger"
 import { Meter } from "@/components/Meter"
@@ -355,6 +355,7 @@ export const NodeCard = memo(function NodeCard({ node, authed, price, rates, pri
       onClick={() => onOpen(node.id)}
       // Where the page returns focus on coming back from this node's page.
       data-node={node.id}
+      data-frame="card"
       // min-w-0: a grid item sizes to its content unless told otherwise, and the
       // OS line below does not wrap, so on a phone the card would grow past its
       // column and scroll the page sideways. The truncate inside only takes effect
@@ -363,15 +364,16 @@ export const NodeCard = memo(function NodeCard({ node, authed, price, rates, pri
       // content-visibility: a push re-renders every card whose figures moved,
       // and on a phone styling and laying out the thirty cards below the fold
       // took most of each push's frame. Off screen the browser now skips them,
-      // holding each at its last measured height (328px until it has one), so
-      // the scrollbar does not jump as they come into view.
+      // holding each at its last measured height, so the scrollbar does not jump
+      // as they come into view; until it has one at 294px and its padding, which
+      // is what one with three probes and a price comes to.
       //
       // The link's focus is drawn as a ring round the whole card rather than
       // the 1px outline every element gets, which was lost against the card's
       // own border.
       className={cn(
         "@container min-w-0 cursor-pointer flex-col p-4 transition-colors hover:border-ring has-[a:focus-visible]:border-ring has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-focus",
-        "[content-visibility:auto] [contain-intrinsic-block-size:auto_328px]",
+        "[content-visibility:auto] [contain-intrinsic-block-size:auto_294px]",
         // Gone quiet: a red edge and a faint red wash, so it is found at a glance
         // in a grid of live ones.
         !node.online && deployed(node) ? "border-hot/40 bg-[color-mix(in_srgb,var(--hot)_5%,var(--card))]" : "bg-card",
@@ -424,6 +426,57 @@ export const NodeCard = memo(function NodeCard({ node, authed, price, rates, pri
   )
 })
 
+/** A card until there is a node to put on it, as tall as the last ones were: each of its rows, as blanks. */
+export function CardFrame({ height, strips, price }: { height?: number; strips: number; price: boolean }) {
+  const inOut = <div className="flex h-4 items-center justify-between"><span className="blank h-2.5 w-14" /><span className="blank h-2.5 w-14" /></div>
+  const name = <span className="blank block h-2.5 w-6" />
+  return (
+    <Card className="min-w-0 flex-col overflow-hidden bg-card p-4 [content-visibility:auto]" style={{ height: height || "20.5rem" }}>
+      <div className="wait">
+        <div className="flex h-5.5 items-center justify-between gap-3">
+          <span className="blank h-3.5 w-32" />
+          <span className="blank h-2.5 w-10" />
+        </div>
+        <div className="mt-1 flex h-4 items-center"><span className="blank h-2.5 w-20" /></div>
+        <div className={cn(LEDGER, "mt-3.5")}>
+          {[0, 1, 2, 3].map((i) => <LedgerLine key={i} name={name}><div className="flex h-4 items-center gap-2"><span className="blank h-1 flex-1" /><span className="blank ml-3 h-2.5 w-20" /></div></LedgerLine>)}
+          <LedgerLine name={name} className="mt-2">{inOut}</LedgerLine>
+          <LedgerLine name={name}>{inOut}</LedgerLine>
+          {strips > 0 && <div className="mt-2"><PingFrame rows={strips} /></div>}
+          {price && <LedgerLine name={name} className="mt-2">{inOut}</LedgerLine>}
+        </div>
+      </div>
+    </Card>
+  )
+}
+
+const HEAD = "relative mx-auto w-full max-w-[1320px] px-4 pt-2 pb-8 sm:px-6 sm:pb-10 lg:pt-4 lg:pb-12 [.tall-scene_&]:pb-15 [.tall-scene_&]:sm:pb-16 [.tall-scene_&]:lg:pb-20"
+const NAME = "min-w-0 text-2xl font-medium tracking-tight break-words sm:text-4xl"
+
+/** The way back to the list, over a node's name. */
+function Back({ onBack }: { onBack: () => void }) {
+  return (
+    <button type="button" onClick={onBack} className="tap -mx-1.5 mb-3 inline-flex min-h-10 items-center gap-1.5 rounded-md px-1.5 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus sm:mb-5 sm:min-h-6 touch:min-h-10">
+      <BackIcon className="size-4" /> 全部节点
+    </button>
+  )
+}
+
+/** The head of a node's page until it is known which. */
+export function NodeHeadFrame({ onBack }: { onBack: () => void }) {
+  return (
+    <section data-pond-avoid="" data-pond-dim="box" data-sky-dim="" className={HEAD}>
+      <Back onBack={onBack} />
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2" aria-hidden>
+        <div className={NAME}><span className="wait blank my-[0.24lh] block h-[0.52lh] w-56 max-w-full" /></div>
+        {/* Its badges, on a phone the last of them on a line of its own, as most are. */}
+        <span className="wait blank h-5.5 w-20 rounded-full!" />
+        <span className="wait blank h-5.5 w-22 rounded-full!" />
+      </div>
+    </section>
+  )
+}
+
 /**
  * A node's name and state, large, at the head of its page: on the water above
  * the sheet of facts and charts, as the overview is above the list. With the
@@ -432,10 +485,8 @@ export const NodeCard = memo(function NodeCard({ node, authed, price, rates, pri
 export function NodeHead({ node, onBack }: { node: Node; onBack: () => void }) {
   return (
     // Deeper under the realm, whose graves otherwise stand behind the badges.
-    <section data-pond-avoid="" data-pond-dim="box" data-sky-dim="" className="relative mx-auto w-full max-w-[1320px] px-4 pt-2 pb-8 sm:px-6 sm:pb-10 lg:pt-4 lg:pb-12 [.tall-scene_&]:pb-15 [.tall-scene_&]:sm:pb-16 [.tall-scene_&]:lg:pb-20">
-      <button type="button" onClick={onBack} className="tap -mx-1.5 mb-3 inline-flex min-h-10 items-center gap-1.5 rounded-md px-1.5 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus sm:mb-5 sm:min-h-6 touch:min-h-10">
-        <BackIcon className="size-4" /> 全部节点
-      </button>
+    <section data-pond-avoid="" data-pond-dim="box" data-sky-dim="" className={HEAD}>
+      <Back onBack={onBack} />
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {/* Top-aligned, the flag set on the first line's middle: centred, it
             would hang between the lines of a name that wraps on a phone. */}
@@ -446,7 +497,7 @@ export function NodeHead({ node, onBack }: { node: Node; onBack: () => void }) {
               <Country node={node} className="h-5 w-7.5 rounded-[3px] sm:h-6 sm:w-9" />
             </span>
           )}
-          <h1 className="min-w-0 text-2xl font-medium tracking-tight break-words sm:text-4xl">{node.name}</h1>
+          <h1 className={NAME}>{node.name}</h1>
         </div>
         <Status node={node} />
         {/* What the head of the list said of it, where the press on it lands;

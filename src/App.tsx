@@ -4,22 +4,25 @@ import { EmptyState } from "@/components/EmptyState"
 import { BackIcon, DoorIcon, RippleIcon, SearchIcon } from "@/components/icons"
 import { SceneMenu, ThemeMenu, type SceneChoice, type ThemeChoice } from "@/components/ThemeMenu"
 
+import { DetailFrame } from "@/components/DetailFrame"
 import { Hero } from "@/components/Hero"
 import { late } from "@/components/Late"
-import { NodeHead } from "@/components/NodeCard"
+import { NodeHead, NodeHeadFrame } from "@/components/NodeCard"
 import { NodeList } from "@/components/NodeList"
-import { Regions } from "@/components/Regions"
+import { Regions, RegionsFrame } from "@/components/Regions"
 import { SceneStage } from "@/components/SceneStage"
 import { TipLayer } from "@/components/Tip"
 import { Card } from "@/components/ui/card"
-import { Skeleton } from "@/components/ui/skeleton"
-import { openAdmin, preloadAdmin, readMeSnapshot, recordMeSnapshot } from "@/lib/admin"
+import { keepWithList, openAdmin, preloadAdmin, readKept, readMeSnapshot, recordMeSnapshot } from "@/lib/admin"
 import { api, useNodes } from "@/lib/api"
 import { rateLine } from "@/lib/cost"
 import { chunk } from "@/lib/chunk"
 import { cachedConfig, DEFAULTS, loadConfig, type Config } from "@/lib/config"
+import { prefetchDetailHistory } from "@/lib/detail-cache"
 import { chooseFilters, isSortKey, narrow, NO_FILTERS, searchNodes, type FilterChoice, type Filters } from "@/lib/filter"
+import { readFrame, sizeFor, useFrame } from "@/lib/frame"
 import { applyPalette, applyScene, canCrossFade, transitionPalette, transitionScene } from "@/lib/palette"
+import { withFill } from "@/lib/ping"
 import { loadPondEngine, preloadPond, syncPond } from "@/lib/pond"
 import { loadRealmEngine, preloadRealm, syncRealm } from "@/lib/realm"
 import { hush } from "@/lib/still"
@@ -27,6 +30,7 @@ import { useRates } from "@/lib/rates"
 import { PingConfig, usePingRanks } from "@/components/CardPing"
 import { useMedia } from "@/lib/media"
 import { cn, showList } from "@/lib/utils"
+import KOI_ICON from "../public/favicon.svg?inline"
 
 // ascii-ghost's own favicon.svg (cba6be9), with every # escaped for the URL.
 const WRAITH_ICON =
@@ -59,16 +63,14 @@ type Me = { authed: boolean; github: boolean; site_name: string; public_page: bo
 
 // Split out because the list page draws no chart: the node page and its charts
 // are fetched immediately after the list paints.
-// One request, shared by the idle prefetch, a hover and the page itself. Once it
-// has arrived the component is used directly: `lazy` alone would suspend on its
-// first render anyway, and React then holds the fallback up for a few hundred
-// milliseconds even though the code is already here.
+// One request, shared by the idle prefetch, a hover and the page itself.
 const detailFile = chunk(() => import("@/components/NodeDetail").then((m) => m.NodeDetail))
 const prefetchDetail = () => {
   // The page asks again itself.
   detailFile.load().catch(() => {})
 }
-const Detail = late(detailFile, <Skeleton className="h-[34rem]" />, (retry) => (
+const detailPlace = <DetailFrame />
+const Detail = late(detailFile, detailPlace, (retry) => (
   <EmptyState
     alert
     title="节点页加载失败"
@@ -119,6 +121,20 @@ function store(key: string, value: string) {
 // unknown path, so no server-side route is required.
 type DetailTab = "resources" | "latency"
 
+function routeOf(): { id: number | null; tab: DetailTab } {
+  const match = location.pathname.match(/^\/node\/(\d+)/)
+  const id = match ? Number(match[1]) : null
+  return { id, tab: id !== null && new URLSearchParams(location.search).get("tab") === "latency" ? "latency" : "resources" }
+}
+
+// Opened at a node's page: what it is drawn with and what its charts show, now
+// rather than once the list has said that there is such a node.
+const opened = routeOf()
+if (opened.id !== null) {
+  prefetchDetail()
+  prefetchDetailHistory(opened.id, opened.tab)
+}
+
 /**
  * Scrolls a node page down to its charts, for a visit meant for them -- from a
  * card's latency strip, or a link with `?tab=latency` -- where they would start
@@ -157,14 +173,21 @@ function entryKey() {
   return k
 }
 
+// Where the list was when the tab was reloaded, or left for another site and
+// come back to. The browser finds its way there by itself only if the page is
+// tall enough soon enough, which a page drawn by a script hardly ever is.
+const LEFT_KEY = "inkpond:left"
+keepWithList(LEFT_KEY, () => {
+  const k = (history.state as EntryState)?.k
+  return k && scrollY > 0 && routeOf().id === null ? { k, top: scrollY } : null
+})
+const resumed = (() => {
+  const left = readKept(LEFT_KEY) as { k?: string; top?: number } | null
+  return opened.id === null && left?.k && left.k === (history.state as EntryState)?.k ? Number(left.top) || 0 : 0
+})()
+
 function useNodeRoute() {
-  const read = (navigated = false): { id: number | null; tab: DetailTab; navigated: boolean } => {
-    const match = location.pathname.match(/^\/node\/(\d+)/)
-    const id = match ? Number(match[1]) : null
-    const tab: DetailTab = id !== null && new URLSearchParams(location.search).get("tab") === "latency" ? "latency" : "resources"
-    return { id, tab, navigated }
-  }
-  const [route, setRoute] = useState(() => read(false))
+  const [route, setRoute] = useState(() => ({ ...routeOf(), navigated: false }))
   const current = useRef(route)
   // Where the list was scrolled to when a node was opened, so that coming back
   // returns there.
@@ -187,7 +210,7 @@ function useNodeRoute() {
     entry.current = entryKey()
     const sync = () => {
       const from = current.current.id
-      const next = read(true)
+      const next = { ...routeOf(), navigated: true }
       current.current = next
       // Still the list's scroll: the browser restores the next entry's only
       // once this handler has run.
@@ -377,7 +400,7 @@ const DARK_MEDIA = matchMedia("(prefers-color-scheme: dark)")
  * on one origin, so it holds to the same rule.
  *
  * `mode` is null until the hub's settings arrive. Until then the mode this
- * browser saw last time stands in for it, which is also what public/boot.js
+ * browser saw last time stands in for it, which is also what src/boot.js
  * paints the first frame with.
  */
 function useTheme(mode: Config["color_mode"] | null) {
@@ -442,11 +465,14 @@ export default function App() {
   const [meError, setMeError] = useState("")
   const [config, setConfig] = useState<Config | null>(cachedConfig)
   const settings = config ?? DEFAULTS
+  const [frame] = useState(readFrame)
   // The latency block's settings, for the cards and the node page (CardPing.tsx).
   const ping = useMemo(
-    () => ({ show: settings.show_ping, probes: settings.ping_probes, hours: Number(settings.ping_hours) || 1 }),
-    [settings.show_ping, settings.ping_probes, settings.ping_hours],
+    () => ({ show: settings.show_ping, probes: settings.ping_probes, hours: Number(settings.ping_hours) || 1, rows: frame.strips }),
+    [settings.show_ping, settings.ping_probes, settings.ping_hours, frame],
   )
+  // Before the list below is asked for, whose arrival starts the first of them.
+  useEffect(() => withFill(ping.show && ping.hours === 1), [ping])
   // The scene behind the head of the page: the koi pond or the ghost realm, each
   // in its own palette. The visitor's own choice, else the operator's default
   // (as this browser saw it last, until the settings arrive). Put away, the
@@ -474,7 +500,10 @@ export default function App() {
     if (transitionScene(nextWraith, prepare, () => flushSync(commit))) return
     commit()
   }
-  const activeScene: SceneChoice = config?.pond === false || !shown ? "off" : scene
+  // None on a first visit until the settings are in: not the wrong one first.
+  const known = !!(config || pickedScene || siteScene)
+  const [blind] = useState(!known)
+  const activeScene: SceneChoice = config?.pond === false || !shown || !known ? "off" : scene
   const [open, detailTab, navigated, go, setDetailTab] = useNodeRoute()
   // Fallback when View Transitions are unavailable: slide list and footer smoothly
   // when `.tall-scene` changes header height. Scoped to `[activeScene, open]` so
@@ -484,7 +513,7 @@ export default function App() {
   const listTop = useRef<{ scene: SceneChoice; open: number | null; top: number } | null>(null)
   useLayoutEffect(() => {
     const list = listRef.current
-    if (!list) return
+    if (!list || !known) return
     const top = list.getBoundingClientRect().top + scrollY
     const was = listTop.current
     listTop.current = { scene: activeScene, open, top }
@@ -495,14 +524,15 @@ export default function App() {
     for (const el of [list, footRef.current]) {
       el?.animate([{ transform: from }, { transform: "none" }], { duration: 560, easing: "cubic-bezier(0.37, 0, 0.63, 1)" })
     }
-  }, [activeScene, open])
-  // The first time at once (public/boot.js has painted it already); after that,
-  // blended, as a change of light and dark is.
+  }, [known, activeScene, open])
+  // The first time at once (src/boot.js has painted it already, as far as it
+  // was known); after that, blended, as a change of light and dark is.
   const sceneSeen = useRef(false)
   useEffect(() => {
+    if (!known) return
     applyScene(activeScene === "wraith", sceneSeen.current)
     sceneSeen.current = true
-  }, [activeScene])
+  }, [known, activeScene])
   const iconHref = HAS_SITE_ICON
     ? INITIAL_ICON
     : activeScene === "wraith"
@@ -510,11 +540,15 @@ export default function App() {
       : activeScene === "off"
         ? DEFAULT_ICON
         : INITIAL_ICON
-  useEffect(() => syncFavicon(iconHref), [iconHref])
+  useEffect(() => {
+    if (known) syncFavicon(iconHref)
+  }, [known, iconHref])
   const rates = useRates(config ? config.live_rates : null)
   const { nodes: listed, fresh, error, closed } = useNodes()
-  // An empty snapshot says only that no node is public.
-  const nodes = fresh || listed?.length ? listed : null
+  // An empty snapshot says only that no node is public. And none until the hub
+  // has said who is reading and how the page is set up as well: the page is then
+  // drawn at once, not a chip or two of it among the blanks.
+  const nodes = me && config && (fresh || listed?.length) ? listed : null
   // What the list is narrowed to, held here so it survives a visit to a node's
   // page. The order is the visitor's preference and outlives the tab.
   const [filters, setFilters] = useState<Filters>(() => {
@@ -624,23 +658,50 @@ export default function App() {
     }
   }, [nodes, view.group, view.region, filters])
 
-  useEffect(() => syncTitle(selected?.name, me?.site_name), [selected?.name, me?.site_name])
+  // Until there are any, the page as it was last time, without its figures (lib/frame.ts).
+  const blank = nodes === null
+  const waiting = useMemo(
+    () => (blank ? { frame, size: sizeFor(frame, activeScene, layout), failed: !!error } : null),
+    [blank, frame, activeScene, layout, error],
+  )
+  const siteName = me ? me.site_name || "Monitor" : frame.name
+  const priced = settings.show_price && (waiting ? frame.priced : sorted.some((n) => n.price > 0))
+  useFrame(
+    me?.public_page === false ? false : waiting || open !== null || scoped.shown.length < sorted.length ? null : {
+      name: siteName,
+      cards: sorted.length,
+      regions: new Set(sorted.flatMap((n) => (n.country ? [n.country.toUpperCase()] : []))).size,
+      priced,
+      scene: activeScene,
+      view: layout,
+    },
+  )
 
-  if (!me || !config) return (
-    <div className="relative isolate min-h-svh">
-      <div className="relative grid min-h-svh place-items-center p-6 text-sm text-muted-foreground">
-        {meError ? <EmptyState alert title="状态页加载失败" action={{ label: "重试", onClick: loadMe }}>{meError}</EmptyState> : <span data-pond-avoid="" data-sky-avoid="">加载中…</span>}
-      </div>
+  // At once, with all the cards there: they are of the list this tab last had.
+  useLayoutEffect(() => {
+    if (resumed) scrollTo(0, resumed)
+  }, [])
+
+  useEffect(() => syncTitle(selected?.name, siteName), [selected?.name, siteName])
+
+  if (!me && meError) return (
+    <div className="grid min-h-svh place-items-center p-6">
+      <EmptyState alert title="状态页加载失败" action={{ label: "重试", onClick: loadMe }}>{meError}</EmptyState>
     </div>
   )
 
   // The status page is closed and nobody is signed in: redirect to the panel.
-  if (!me.public_page && !me.authed) return null
+  if (me && !me.public_page && !me.authed) return null
 
+  // Whether to show where the nodes are. In one column the globe goes below the
+  // list, which it kept off a phone's first screen, and its chips over it, clear
+  // of the graves, half of which they covered at the foot of the scene.
+  const placed = settings.show_globe && (waiting ? frame.regions > 0 : view.inGroup.some((n) => n.country))
   const primary = settings.primary_currency
-  const priced = settings.show_price && sorted.some((n) => n.price > 0)
   const cost = priced && settings.show_cost
   const notice = settings.notice.trim()
+  // Whether there is such a node as the address names is not known yet.
+  const seeking = !!waiting || (!selected && !fresh)
 
   return (
     <PingConfig value={ping}>
@@ -667,7 +728,7 @@ export default function App() {
           lets this one element keep its transition during a palette blend.
           Above the list, which the header's menus can reach down over. */}
       <div ref={headRef} className={cn("scene-band relative isolate z-10", activeScene === "wraith" && "tall-scene")}>
-        <SceneStage hostRef={headRef} scene={activeScene} feed={config.pond_feed} fish={config.pond_fish} />
+        {known && <SceneStage hostRef={headRef} late={blind} scene={activeScene} feed={settings.pond_feed} fish={settings.pond_fish} />}
         <header className="relative z-20 mx-auto flex w-full max-w-[1320px] items-center gap-1 px-4 py-4 sm:px-6">
           {/* The site name is the way back to the list. The icon follows the
               scene unless the operator has uploaded a site icon in the panel. */}
@@ -678,8 +739,9 @@ export default function App() {
             className="tap mr-auto -mx-1.5 flex min-w-0 items-center gap-2.5 rounded-md px-1.5 py-1 font-semibold transition-opacity outline-none hover:opacity-70 focus-visible:ring-2 focus-visible:ring-focus"
             onClick={() => go(null)}
           >
-            <img src={iconHref} alt="" className="size-5 shrink-0" />
-            <span className="truncate text-[15px]">{me.site_name || "Monitor"}</span>
+            {/* The koi from the page itself: from its address, which the hub has asked after on every visit, it came last of all. */}
+            <img src={known ? (iconHref === INITIAL_ICON && !HAS_SITE_ICON ? KOI_ICON : iconHref) : undefined} alt="" className="size-5 shrink-0" />
+            <span className="truncate text-[15px]">{siteName}</span>
           </button>
           <div data-pond-avoid="" data-pond-dim="box" data-sky-dim="" className="flex shrink-0 items-center gap-1">
             <a
@@ -687,13 +749,20 @@ export default function App() {
               onClick={openAdmin}
               onPointerEnter={preloadAdmin}
               onFocus={preloadAdmin}
-              className="tap inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-sm whitespace-nowrap sm:h-8 text-muted-foreground transition-colors outline-none hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus"
+              className={cn(
+                "tap inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-sm whitespace-nowrap sm:h-8 text-muted-foreground transition-colors outline-none hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus",
+                !me && "invisible",
+              )}
             >
               <DoorIcon className="size-4" />
-              {me.authed ? "后台" : "登录"}
+              {me?.authed ? "后台" : "登录"}
             </a>
             <span className="mx-1 h-4 w-px bg-border" aria-hidden />
-            {config?.pond && <SceneMenu choice={shown ? scene : "off"} scene={scene} onPick={pickScene} />}
+            {settings.pond && (
+              <span className={cn("contents", !known && "invisible")}>
+                <SceneMenu choice={shown ? scene : "off"} scene={scene} onPick={pickScene} />
+              </span>
+            )}
             <ThemeSwitch mode={config?.color_mode ?? null} />
           </div>
         </header>
@@ -709,11 +778,10 @@ export default function App() {
         )}
 
         {open !== null ? (
-          selected ? <NodeHead node={selected} onBack={() => go(null)} /> : <div className="h-28" />
-        ) : !nodes || !config ? (
-          <div className="h-[22rem]" />
+          seeking ? <NodeHeadFrame onBack={() => go(null)} /> : selected ? <NodeHead node={selected} onBack={() => go(null)} /> : <div className="h-28" />
         ) : (
           <Hero
+            waiting={waiting}
             nodes={overview}
             scope={view.inGroup}
             region={view.region}
@@ -721,8 +789,7 @@ export default function App() {
             onOpen={go}
             onPrefetch={prefetchDetail}
             summary={settings.show_summary}
-            globe={settings.show_globe}
-            stacked={stacked}
+            globe={placed && !stacked}
             cost={cost}
             rates={rates}
             primary={primary}
@@ -734,18 +801,19 @@ export default function App() {
       <main ref={listRef} id="nodes" tabIndex={-1} className="mx-auto w-full max-w-[1320px] flex-1 scroll-mt-4 px-4 pb-10 outline-none sm:px-6">
         {/* The list page's title, for a screen reader's outline; a node page
             has the node's name (NodeHead). */}
-        {open === null && <h1 className="sr-only">{me.site_name || "Monitor"} · 节点列表</h1>}
+        {open === null && <h1 className="sr-only">{siteName || "Monitor"} · 节点列表</h1>}
+        <p role="status" className="sr-only">{waiting && !error ? "正在加载…" : ""}</p>
         <div key={open === null ? "list" : "detail"} className={cn("space-y-5", navigated && "route-main-enter")}>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 
         {open !== null ? (
-          !nodes || (!selected && !fresh) ? (
-            <Skeleton className="h-96" />
+          seeking ? (
+            <Card className="flex-col bg-card p-4 sm:p-6">{detailPlace}</Card>
           ) : selected ? (
             <Card className="flex-col bg-card p-4 sm:p-6">
               <Detail
                 node={selected}
-                historyDays={me.history_days ?? 7}
+                historyDays={me?.history_days ?? 7}
                 price={settings.show_price}
                 rates={rates}
                 primary={primary}
@@ -760,17 +828,16 @@ export default function App() {
               </EmptyState>
             </div>
           )
-        ) : !nodes || !config ? (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {[0, 1, 2, 3].map((i) => (
-              <Skeleton key={i} className="h-82" />
-            ))}
-          </div>
         ) : (
           <>
+          {stacked && placed && (waiting
+            ? <RegionsFrame count={frame.regions} height={waiting.size?.chips} globe={false} />
+            : <Regions nodes={view.inGroup} selected={view.region} onPick={pickRegion} globe={false} />)}
           <NodeList
+            waiting={waiting}
+            opening={!navigated && !resumed}
             nodes={sorted}
-            authed={me.authed}
+            authed={!!me?.authed}
             groups={view.groups}
             ungrouped={view.ungrouped}
             group={view.group}
@@ -788,7 +855,7 @@ export default function App() {
             view={layout}
             onView={onView}
           />
-          {stacked && settings.show_globe && view.inGroup.some((n) => n.country) && (
+          {stacked && placed && !waiting && (
             <div className="pt-6">
               <Regions nodes={view.inGroup} selected={view.region} onPick={pickBelow} chips={false} />
             </div>

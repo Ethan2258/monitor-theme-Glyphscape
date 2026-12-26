@@ -1,6 +1,6 @@
 import { startTransition, useEffect, useState } from "react"
 
-import { readNodesSnapshot, recordNodesSnapshot } from "./admin.ts"
+import { keepWithList, readKept, readNodesSnapshot, recordKept, recordNodesSnapshot } from "./admin.ts"
 import { hubOffset, learnClock } from "./clock.ts"
 import { whenStill } from "./still.ts"
 
@@ -183,15 +183,54 @@ function trimSpeeds(now: number) {
 
 /** The entry of a list kept from an earlier page, until this one has its own. */
 let cachedEntry: (typeof speedHistory)[number] | null = null
-/** Figures to show at once, of the list an earlier page kept. No push: it says nothing of when, or of a node it lacks. */
-export function sampleCached(nodes: Node[]) {
+/**
+ * Figures to show at once, of the list an earlier page kept, and the line it kept
+ * with it (`packLine`). The list is no push: it says nothing of when, or of a node it lacks.
+ */
+export function sampleCached(nodes: Node[], line?: unknown) {
   if (speedHistory.length) return
+  speedHistory.push(...unpackLine(line))
   sample(nodes)
-  cachedEntry = speedHistory[0]
+  cachedEntry = speedHistory[speedHistory.length - 1]
+}
+
+/** The line as one page keeps it for the next: when each entry was, and by node what it had in each, null for none. */
+type PackedLine = { at: number[]; of: [id: number, rx: (number | null)[], tx: (number | null)[]][] }
+const LINE_KEY = "inkpond:line"
+/** Past this many nodes it is not kept: a megabyte, written as the page is left. */
+const PACK_MAX = 200
+
+/** The line of the nodes `open`, or null for none worth keeping. */
+export function packLine(open: (id: number) => boolean): PackedLine | null {
+  const own = speedHistory.filter((entry) => entry !== cachedEntry)
+  const ids = [...new Set(own.flatMap(({ speeds }) => [...speeds.keys()]))].filter(open)
+  if (!ids.length || ids.length > PACK_MAX) return null
+  const row = (id: number, key: "rx" | "tx") => own.map(({ speeds }) => {
+    const speed = speeds.get(id)
+    return speed ? Math.round(speed[key]) : null
+  })
+  return { at: own.map((entry) => entry.at), of: ids.map((id) => [id, row(id, "rx"), row(id, "tx")]) }
+}
+keepWithList(LINE_KEY, packLine)
+
+/** What of it is still in the window. None of a line that is not one, nor of a clock since set back. */
+function unpackLine(line: unknown): typeof speedHistory {
+  const { at, of } = (line ?? {}) as Partial<PackedLine>
+  if (!Array.isArray(at) || !Array.isArray(of)) return []
+  const rows = of.filter((row) => Array.isArray(row?.[1]) && Array.isArray(row[2]))
+  const now = Date.now()
+  return at.flatMap((when, i) => {
+    if (!(when >= now - SPEED_KEPT && when <= now)) return []
+    const speeds: Speeds = new Map()
+    for (const [id, rx, tx] of rows) {
+      if (typeof rx[i] === "number" && typeof tx[i] === "number") speeds.set(id, { rx: rx[i], tx: tx[i] })
+    }
+    return [{ at: when, speeds }]
+  })
 }
 
 export function sample(nodes: Node[], at = Date.now()) {
-  if (cachedEntry && speedHistory[0] === cachedEntry) speedHistory.shift()
+  if (cachedEntry && speedHistory.includes(cachedEntry)) speedHistory.splice(speedHistory.indexOf(cachedEntry), 1)
   cachedEntry = null
   // A clock set back leaves entries from its future: at the front of the line,
   // they kept everything after them from being trimmed.
@@ -274,8 +313,10 @@ let resting: ReturnType<typeof setTimeout> | undefined
 /** How often it has given up. */
 let givenUp = 0
 export type HistoryRank = "high" | "normal" | "low"
+type HistoryOpts = { rank?: HistoryRank; wanted?: () => boolean }
+type HistoryJob = { run: () => void; fail: (e: ApiError) => void; opts: HistoryOpts }
 const RANKS: Record<HistoryRank, number> = { high: 2, normal: 1, low: 0 }
-type HistoryJob = { run: () => void; fail: (e: ApiError) => void; rank: number }
+const rankOf = (job: HistoryJob) => RANKS[job.opts.rank ?? "normal"]
 const historyQueue: HistoryJob[] = []
 let historyRunning = 0
 function historyPump() {
@@ -288,8 +329,15 @@ function historyPump() {
 }
 /** Puts `job` in the queue behind those of its rank. */
 function enqueue(job: HistoryJob) {
-  const behind = historyQueue.findIndex((other) => other.rank < job.rank)
+  const behind = historyQueue.findIndex((other) => rankOf(other) < rankOf(job))
   historyQueue.splice(behind < 0 ? historyQueue.length : behind, 0, job)
+}
+/** Moves the query of `opts` up to those of `rank`, now that someone is waiting on it. */
+function promote(opts: HistoryOpts, rank: HistoryRank) {
+  if (opts.rank === rank) return
+  opts.rank = rank
+  const at = historyQueue.findIndex((job) => job.opts === opts)
+  if (at >= 0) enqueue(...historyQueue.splice(at, 1) as [HistoryJob])
 }
 /** `job` was lost with the line gone: the queue rests before it asks again, or gives up. */
 function rest(job: HistoryJob, e: ApiError) {
@@ -319,7 +367,7 @@ export function hurry(rested = 0) {
 globalThis.addEventListener?.("online", () => hurry())
 /** A queued history query given up because its `wanted` said no when its turn came. */
 export class Unwanted extends Error {}
-export function history<T>(path: string, opts: { rank?: HistoryRank; wanted?: () => boolean } = {}, attempt = 0): Promise<T> {
+export function history<T>(path: string, opts: HistoryOpts = {}, attempt = 0): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const unwanted = () => !!opts.wanted && !opts.wanted()
     const run = () => {
@@ -349,7 +397,7 @@ export function history<T>(path: string, opts: { rank?: HistoryRank; wanted?: ()
           historyPump()
         })
     }
-    const job: HistoryJob = { run, rank: RANKS[opts.rank ?? "normal"], fail: (e) => reject(unwanted() ? new Unwanted(path) : e) }
+    const job: HistoryJob = { run, opts, fail: (e) => reject(unwanted() ? new Unwanted(path) : e) }
     enqueue(job)
     historyPump()
   })
@@ -441,20 +489,52 @@ export function widestGap(from: number, to: number): number {
   return Math.max(widest, to - last)
 }
 
+/**
+ * The latency strips on the cards (lib/ping.ts) are of the last hour, and so is
+ * the answer the fill takes its minutes from: asked for whole, it has both. By
+ * halves, nine machines took 27 queries, and the line, last in the queue, came a
+ * second and a half after the page.
+ *
+ * `due` says whose strip there is a use for, and `take` is given its answer,
+ * null where there was none to be had.
+ */
+type Sharing = { due: (id: number) => boolean; take: (id: number, answer: unknown) => void }
+let sharing: Sharing | null = null
+export function shareFill(strips: Sharing | null) {
+  sharing = strips
+}
+/** The nodes whose strip is on its way with the line's minutes: how to ask for it. */
+const shared = new Map<number, HistoryOpts>()
+/** Whether the strip of node `id` is; its query then goes ahead with the cards' own. */
+export function joinFill(id: number): boolean {
+  const opts = shared.get(id)
+  if (opts) promote(opts, "normal")
+  return !!opts
+}
+
 /** False when a failure that may pass, the network's or the hub's own, left the stretch unanswered. */
 async function fill(ids: number[], from: number, to: number): Promise<boolean> {
   type Bucket = { ts: number; net_rx: number; net_tx: number }
   const hours = Math.min(24, Math.max(1, Math.ceil((Date.now() - from) / 3_600_000)))
   const minutes = Math.ceil((Date.now() - from) / 60_000) + 2
-  const answers: { id: number; metrics: Bucket[]; step: number }[] = []
+  const strips = hours === 1 ? sharing : null
+  let answers: { id: number; metrics: Bucket[]; step: number }[]
   try {
     // Queued with every other history query (`history`).
-    {
-      const got = await Promise.all(ids.map((id) =>
-        history<{ metrics?: Bucket[]; step?: number }>(`/nodes/${id}/metrics?hours=${hours}&points=${Math.min(1440, hours * 60)}&series=metrics`, { rank: "low" })
-          .then((h) => ({ id, metrics: (h?.metrics ?? []).slice(-minutes), step: h?.step ?? 60 }))))
-      answers.push(...got)
-    }
+    answers = await Promise.all(ids.map((id) => {
+      const opts: HistoryOpts = { rank: "low" }
+      const both = strips?.due(id)
+      const answer = history<{ metrics?: Bucket[]; step?: number }>(`/nodes/${id}/metrics?hours=${hours}&points=${Math.min(1440, hours * 60)}${both ? "" : "&series=metrics"}`, opts)
+      if (strips && both) {
+        shared.set(id, opts)
+        const hand = (whole: unknown) => {
+          shared.delete(id)
+          strips.take(id, whole)
+        }
+        answer.then(hand, () => hand(null))
+      }
+      return answer.then((h) => ({ id, metrics: (h?.metrics ?? []).slice(-minutes), step: h?.step ?? 60 }))
+    }))
   } catch (e) {
     return e instanceof ApiError && e.status >= 400 && e.status < 500
   }
@@ -546,7 +626,7 @@ export function useNodes() {
     const cached = readNodesSnapshot<Node>()
     if (!cached) return null
     const safe = safeNodes(cached)
-    sampleCached(safe)
+    sampleCached(safe, readKept(LINE_KEY))
     return safe
   })
   const [error, setError] = useState<string | null>(null)
@@ -615,6 +695,7 @@ export function useNodes() {
     const save = () => {
       if (unsaved) recordNodesSnapshot(unsaved.nodes, unsaved.admin)
       unsaved = null
+      recordKept()
     }
 
     // Bumped by `pause`: a request started before the page was hidden may fail
@@ -738,7 +819,6 @@ export function useNodes() {
     // So a hidden page lets go of the stream and starts nothing, and a visible
     // one fetches at once and opens a fresh stream.
     const pause = () => {
-      save()
       epoch++
       if (socket) {
         socket.onclose = null
@@ -756,7 +836,11 @@ export function useNodes() {
       fetchOnce()
       connect()
     }
-    const visibility = () => (document.hidden ? pause() : resume())
+    const visibility = () => {
+      if (!document.hidden) return resume()
+      save()
+      pause()
+    }
     document.addEventListener("visibilitychange", visibility)
     // A reload or a link away does not always hide the page first.
     addEventListener("pagehide", save)
@@ -768,6 +852,7 @@ export function useNodes() {
     return () => {
       document.removeEventListener("visibilitychange", visibility)
       removeEventListener("pagehide", save)
+      save()
       pause()
     }
   }, [])

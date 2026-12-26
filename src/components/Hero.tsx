@@ -2,13 +2,15 @@ import { memo, startTransition, useEffect, useMemo, useRef, useState } from "rea
 import { InIcon, OutIcon } from "@/components/icons"
 
 import { daysLeft, deployed } from "@/components/NodeCard"
-import { Regions } from "@/components/Regions"
+import { Regions, RegionsFrame } from "@/components/Regions"
 import { fillTurn, isFilling, onFill, SPEED_WINDOW, throughput, type Node } from "@/lib/api"
+import { useArrival } from "@/lib/arrive"
 import { monthly, rateLine, remaining, sum, type Rates } from "@/lib/cost"
 import { cancelFrame, requestBeat } from "@/lib/beat"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter, prefetchDetailHistory } from "@/lib/detail-cache"
 import { expiryText, expiryTone, money, pct, rate, trafficBytes } from "@/lib/format"
 import { HOT } from "@/lib/filter"
+import type { Waiting } from "@/lib/frame"
 import { whenStill } from "@/lib/still"
 import { headlines } from "@/lib/trouble"
 import { cn, showList } from "@/lib/utils"
@@ -96,9 +98,11 @@ const fadeIn = (from: number, to: number) => `linear-gradient(to right, transpar
  * edge a dot marks each line where it is now. Beneath, the highest of either, so
  * that the line has a measure.
  */
-const Wake = memo(function Wake({ series, filling }: { series: ReturnType<typeof throughput>; filling: boolean }) {
+const Wake = memo(function Wake({ series, filling }: { series: ReturnType<typeof throughput>; /** Null where that is not to be had: nothing is said of it then. */ filling: boolean | null }) {
   const line = useMemo(() => wake(series, SPEED_WINDOW), [series])
-  const drawn = awaited(line, filling) ? null : line
+  const drawn = awaited(line, !!filling) ? null : line
+  const lines = useRef<HTMLDivElement>(null)
+  useArrival(lines, !!drawn)
   // Where the water changes: still up to the first of these, dashed to the second, and so on.
   const water = [0, ...(drawn?.gaps ?? [[0, 100]]).flat(), 100]
   return (
@@ -116,7 +120,7 @@ const Wake = memo(function Wake({ series, filling }: { series: ReturnType<typeof
           />
         ))}
         {drawn && (
-          <>
+          <div ref={lines} className="absolute inset-0">
             <svg
               viewBox="0 0 100 100"
               preserveAspectRatio="none"
@@ -145,7 +149,7 @@ const Wake = memo(function Wake({ series, filling }: { series: ReturnType<typeof
                 the water, where at the lines' ends one hid the other. */}
             {drawn.live && <span className="keep-colors absolute -right-0.75 size-1.5 -translate-y-1/2 rounded-full bg-tx" style={{ top: `min(${drawn.up.now[1]}%, ${WATER}% - 3px)` }} />}
             {drawn.live && <span className="keep-colors absolute -right-0.75 size-1.5 -translate-y-1/2 rounded-full bg-rx" style={{ top: `max(${drawn.down.now[1]}%, ${WATER}% + 3px)` }} />}
-          </>
+          </div>
         )}
       </div>
       <div className="mt-1.5 flex justify-between gap-x-3 text-[11px] whitespace-nowrap text-muted-foreground">
@@ -155,7 +159,7 @@ const Wake = memo(function Wake({ series, filling }: { series: ReturnType<typeof
             <span className="tnum">最高 ↓ {rate(drawn.peak.rx)} ↑ {rate(drawn.peak.tx)}</span>
             <span>现在</span>
           </>
-        ) : filling ? "正在读取最近十分钟的网速…" : "还没有最近十分钟的网速"}
+        ) : filling === null ? "\u00a0" : filling ? "正在读取最近十分钟的网速…" : "还没有最近十分钟的网速"}
       </div>
     </div>
   )
@@ -166,7 +170,7 @@ function Stat({ label, tip, children, foot, share = "sm:flex-1" }: { label: stri
   return (
     // Two to a row on a phone; above it all in one row, a hairline between each.
     // `share`: more of the row for a figure that is two figures, or a name.
-    <div className={cn("min-w-0 sm:min-w-[8rem] sm:border-l sm:pl-5 sm:first:border-l-0 sm:first:pl-0", share)}>
+    <div className={cn("min-w-0 sm:min-w-[7.5rem] lg:min-w-[8rem] sm:border-l sm:pl-5 sm:first:border-l-0 sm:first:pl-0", share)}>
       <dt className="text-xs text-muted-foreground" data-tip={tip}>{label}</dt>
       {/* The figures' own font sits a pixel off the text's and made its line that
           much taller: held to the line's height, so the lines beneath line up. */}
@@ -175,6 +179,70 @@ function Stat({ label, tip, children, foot, share = "sm:flex-1" }: { label: stri
     </div>
   )
 }
+
+/** How fast the fleet is moving data right now, each way; null until that is known. */
+function Speeds({ now }: { now: { rx: number; tx: number } | null }) {
+  return (
+    <div className="mt-5 flex flex-wrap gap-x-12 gap-y-4 sm:mt-7">
+      {[
+        { label: "下行", value: now?.rx, Icon: InIcon, tone: "text-rx" },
+        { label: "上行", value: now?.tx, Icon: OutIcon, tone: "text-tx" },
+      ].map(({ label, value, Icon, tone }) => (
+        <div key={label}>
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            {/* Also the key to the line beneath: its colour, and the side of the water it is on. */}
+            <Icon className={cn("size-3.5", tone)} />
+            实时{label}
+          </div>
+          <div className="mt-1.5 text-3xl/none sm:text-5xl/none">
+            {value === undefined
+              ? <span className="flex h-[1em] items-center"><span className="wait blank h-[0.72em] w-[5.4ch]" /></span>
+              : <RollingFigure value={value} format={rate} className="block font-medium tracking-tight" />}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** What matters beneath, a figure a column. Tighter on a phone, where the overview and the chips all come before the first card. */
+const STATS =
+  "mt-5 grid grid-cols-2 gap-x-4 gap-y-3 sm:mt-8 sm:flex sm:flex-wrap sm:gap-y-6 sm:max-md:gap-x-3 lg:max-xl:grid lg:max-xl:grid-cols-2 lg:max-xl:gap-x-8 [&>*]:lg:max-xl:border-l-0 [&>*]:lg:max-xl:pl-0"
+/**
+ * The room the first two of them take in the row, as shares. The traffic's holds
+ * both its figures at their longest, "↓89.8 GB ↑92.2 GB": where they took one line
+ * or two by the hour, the list below moved with them.
+ */
+const TRAFFIC_SHARE = "sm:min-w-[10.75rem] sm:flex-[1.5]"
+const EXPIRY_SHARE = "sm:flex-[1.3]"
+
+/** Not at the day's rate, an amount's name says so, whole at every width: a line of its own moved the list once the rate came in, and beneath it was cut short. */
+const amountOf = (label: string, rates: Rates, count: number) => (rates.live || !count ? { label } : { label: `${label}（参考）`, tip: rateLine(rates) })
+
+/** The overview until the hub has answered: all of it that is known ahead, and blanks for what is not. */
+function OverviewFrame({ size, failed, cost, rates }: Omit<Waiting, "frame"> & { cost: boolean; rates: Rates }) {
+  const stats: { label: string; share?: string; tip?: string }[] = [
+    { label: "今日流量", share: TRAFFIC_SHARE },
+    { label: "最近到期", share: EXPIRY_SHARE },
+    ...(cost ? [amountOf("月均支出", rates, 1), amountOf("剩余价值", rates, 1)] : []),
+  ]
+  return (
+    <div data-pond-avoid="" data-pond-dim="box" data-sky-dim="" className="min-w-0" aria-hidden>
+      {/* On a phone what follows the count takes a line of its own. */}
+      <div className="min-h-7 max-sm:min-h-15" style={{ minHeight: size?.lead }}><span className="wait blank block h-7 w-30 rounded-full!" /></div>
+      <Speeds now={null} />
+      <Wake series={NO_LINE} filling={failed ? null : true} />
+      <dl className={cn(STATS, "content-start")} style={{ minHeight: size?.stats }}>
+        {stats.map((stat) => (
+          <Stat key={stat.label} {...stat} foot={<span className="wait blank inline-block h-[0.7em] w-20 max-w-full" />}>
+            <span className="wait blank inline-block h-[0.72em] w-24 max-w-full" />
+          </Stat>
+        ))}
+      </dl>
+    </div>
+  )
+}
+const NO_LINE: ReturnType<typeof throughput> = []
 
 /** An amount in the operator's counting currency, the other one beneath it. */
 function inOrder({ cny, usd, primary }: { cny: number; usd: number; primary: "CNY" | "USD" }) {
@@ -282,13 +350,9 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
   const spent = inOrder({ cny: spend.cny, usd: spend.usd, primary })
   const kept = inOrder({ cny: left.cny, usd: left.usd, primary })
   const missing = [...new Set([...spend.missing, ...left.missing])]
-  // Not at the day's rate, its name says so, whole at every width: a line of its
-  // own moved the list once the rate came in, and beneath it was cut short.
-  const at = (label: string, count: number) => (rates.live || !count ? { label } : { label: `${label}（参考）`, tip: rateLine(rates) })
-
   return (
     <div data-pond-avoid="" data-pond-dim="box" data-sky-dim="" className="min-w-0">
-      <p className="flex flex-wrap items-center gap-x-4 gap-y-2 touch:gap-y-3 text-sm text-muted-foreground">
+      <p data-frame="lead" className="flex flex-wrap items-center gap-x-4 gap-y-2 touch:gap-y-3 text-sm text-muted-foreground">
         <span className="inline-flex h-7 items-center gap-2 rounded-full border bg-card/80 px-3 shadow-xs">
           <span className={cn("keep-colors size-2 rounded-full", offline.length ? "bg-hot" : "bg-online")} />
           <span>
@@ -324,27 +388,11 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
         )}
       </p>
 
-      <div className="mt-5 flex flex-wrap gap-x-12 gap-y-4 sm:mt-7">
-        {[
-          { label: "下行", value: now.rx, Icon: InIcon, tone: "text-rx" },
-          { label: "上行", value: now.tx, Icon: OutIcon, tone: "text-tx" },
-        ].map(({ label, value, Icon, tone }) => (
-          <div key={label}>
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              {/* Also the key to the line beneath: its colour, and the side of the water it is on. */}
-              <Icon className={cn("size-3.5", tone)} />
-              实时{label}
-            </div>
-            <RollingFigure value={value} format={rate} className="mt-1.5 block text-3xl/none font-medium tracking-tight sm:text-5xl/none" />
-          </div>
-        ))}
-      </div>
+      <Speeds now={now} />
       <Wake series={history} filling={filling} />
 
-      {/* Tighter on a phone, where the overview and the chips all come before
-          the first card. */}
-      <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 sm:mt-8 sm:flex sm:flex-wrap sm:gap-y-6 lg:max-xl:grid lg:max-xl:grid-cols-2 lg:max-xl:gap-x-8 [&>*]:lg:max-xl:border-l-0 [&>*]:lg:max-xl:pl-0">
-        <Stat share="sm:flex-[1.5]" label="今日流量" foot={
+      <dl data-frame="stats" className={STATS}>
+        <Stat share={TRAFFIC_SHARE} label="今日流量" foot={
           // Likewise: on the narrowest phones the two totals are 6px more than a half.
           <span>
             <span className="whitespace-nowrap">累计 ↓{trafficBytes(add((n) => n.total_rx), trafficBase)}</span>{" "}
@@ -352,14 +400,14 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
           </span>
         }>
           {/* Either whole on a line of its own where a phone's half is too narrow for both. */}
-          <span className="max-sm:text-base/none">
-            <span className="tnum mr-2 whitespace-nowrap">↓ {trafficBytes(add((n) => n.day_rx), trafficBase)}</span>{" "}
-            <span className="tnum whitespace-nowrap text-muted-foreground">↑ {trafficBytes(add((n) => n.day_tx), trafficBase)}</span>
+          <span className="tnum max-sm:text-base/none">
+            <span className="whitespace-nowrap">↓{trafficBytes(add((n) => n.day_rx), trafficBase)}</span>{" "}
+            <span className="whitespace-nowrap text-muted-foreground">↑{trafficBytes(add((n) => n.day_tx), trafficBase)}</span>
           </span>
         </Stat>
         <Stat
           label="最近到期"
-          share="sm:flex-[1.3]"
+          share={EXPIRY_SHARE}
           // How soon, as the figure it is, with whose beneath: a name here set
           // a word among three amounts.
           foot={next ? <span className="relative -top-px block font-sans [word-spacing:normal]"><NodeName node={next.node} {...link} block /></span> : "都没有到期日"}
@@ -367,12 +415,12 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
           {next ? <span className={cn("tnum", expiryTone(next.days))}>{next.days > 0 ? `${next.days} 天后` : expiryText(next.days)}</span> : "—"}
         </Stat>
         {cost && (
-          <Stat {...at("月均支出", spend.count)} foot={spend.count ? spent.second : "还没有填写价格"}>
+          <Stat {...amountOf("月均支出", rates, spend.count)} foot={spend.count ? spent.second : "还没有填写价格"}>
             <span className="tnum">{spend.count ? spent.first : "—"}</span>
           </Stat>
         )}
         {cost && (
-          <Stat {...at("剩余价值", left.count)} foot={left.count ? kept.second : "没有可折算的"}>
+          <Stat {...amountOf("剩余价值", rates, left.count)} foot={left.count ? kept.second : "没有可折算的"}>
             <span className="tnum">{left.count ? kept.first : "—"}</span>
           </Stat>
         )}
@@ -395,7 +443,8 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
 // Memoised: every prop is stable while the list is only being searched or a
 // card hovered, so the overview and the globe redraw only when a push or a
 // filter changes what they show.
-export const Hero = memo(function Hero({ nodes, scope, region, onRegion, onOpen, onPrefetch, summary, globe, stacked, cost, rates, primary }: {
+export const Hero = memo(function Hero({ waiting, nodes, scope, region, onRegion, onOpen, onPrefetch, summary, globe, cost, rates, primary }: {
+  waiting: Waiting | null
   nodes: Node[]
   scope: Node[]
   region: string | null
@@ -403,35 +452,39 @@ export const Hero = memo(function Hero({ nodes, scope, region, onRegion, onOpen,
   onOpen?: (id: number) => void
   onPrefetch?: () => void
   summary: boolean
+  /** Whether it stands here, with its countries: not where the page is one column, nor where no node says where it is. */
   globe: boolean
-  /** One column: the globe itself goes below the list, which it kept off a phone's first screen. */
-  stacked: boolean
   cost: boolean
   rates: Rates
   primary: "CNY" | "USD"
 }) {
-  const showGlobe = globe && scope.some((n) => n.country)
-  if (!summary && !showGlobe) return <div className="h-24" />
+  if (!summary && !globe) return <div className="h-24" />
   return (
     <section
       // A landmark, so the overview is found and skipped like the list below it.
       aria-label="概览"
       // Read by the realm, which sizes its graves for either (lib/realm.ts).
-      data-no-globe={showGlobe ? undefined : ""}
+      data-no-globe={globe ? undefined : ""}
+      data-frame={waiting ? undefined : "head"}
+      style={{ minHeight: waiting?.size?.head }}
       className={cn(
         // Deeper under the realm (`tall-scene`), for its graveyard, whose graves
         // stand as large as this leaves room for beneath the text (lib/graves.ts):
         // more at 1024, where the stats wrap onto a second row and the head is
-        // taller by as much. The same for both on a phone with the globe on,
-        // where every pixel puts the first card further down.
-        "relative mx-auto grid w-full max-w-[1320px] items-center gap-x-10 gap-y-4 px-4 pt-4 pb-6 sm:gap-y-10 sm:px-6 sm:pb-12 lg:pt-6 lg:pb-14 xl:gap-x-16 [.tall-scene_&]:lg:pb-36 [.tall-scene_&]:xl:pb-32",
-        // The regions stand between the stats and the graves there; without them the stats do.
-        showGlobe ? "[.tall-scene_&]:min-[30rem]:pb-12 [.tall-scene_&]:sm:pb-20" : "[.tall-scene_&]:pb-22 [.tall-scene_&]:min-[30rem]:pb-28 [.tall-scene_&]:sm:pb-32",
-        summary && showGlobe && "lg:grid-cols-[minmax(0,1fr)_auto]",
+        // taller by as much, and least on a phone, where every pixel puts the
+        // first card further down.
+        "relative mx-auto grid w-full max-w-[1320px] items-center gap-x-10 px-4 pt-4 pb-6 sm:px-6 sm:pb-12 lg:pt-6 lg:pb-14 xl:gap-x-16",
+        "[.tall-scene_&]:pb-16 [.tall-scene_&]:min-[30rem]:pb-20 [.tall-scene_&]:sm:pb-28 [.tall-scene_&]:lg:pb-36 [.tall-scene_&]:xl:pb-32",
+        summary && globe && "lg:grid-cols-[minmax(0,1fr)_auto]",
+        waiting && "max-lg:content-start",
       )}
     >
-      {summary && <Overview nodes={nodes} cost={cost} rates={rates} primary={primary} onOpen={onOpen} onPrefetch={onPrefetch} />}
-      {showGlobe && <Regions nodes={scope} selected={region} onPick={onRegion} globe={!stacked} />}
+      {summary && (waiting
+        ? <OverviewFrame size={waiting.size} failed={waiting.failed} cost={cost} rates={rates} />
+        : <Overview nodes={nodes} cost={cost} rates={rates} primary={primary} onOpen={onOpen} onPrefetch={onPrefetch} />)}
+      {globe && (waiting
+        ? <RegionsFrame count={waiting.frame.regions} height={waiting.size?.chips} globe />
+        : <Regions nodes={scope} selected={region} onPick={onRegion} />)}
     </section>
   )
 })

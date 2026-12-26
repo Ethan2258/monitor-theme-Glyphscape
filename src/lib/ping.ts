@@ -1,4 +1,5 @@
-import { history, Unwanted } from "./api.ts"
+import { keepWithList, readKept } from "./admin.ts"
+import { history, joinFill, shareFill, Unwanted } from "./api.ts"
 import { pickProbes, recent, usual } from "./latency.ts"
 
 /**
@@ -9,6 +10,8 @@ import { pickProbes, recent, usual } from "./latency.ts"
  * (`history` in api.ts), asked only once a card is on screen and kept a minute.
  * And one a node for the last day, which says what each line does when clear
  * (`usual`): kept an hour here, and a day in the browser.
+ *
+ * While the speed line's minutes are asked for, a strip comes with them (`withFill`).
  */
 
 type PingPoint = { task_id: number; ts: number; latency: number | null; loss?: number }
@@ -18,7 +21,7 @@ type Usual = Record<string, number | null>
 /** `usual`: undefined until the day is in, null where it could not be had, or the window is a day itself. */
 export type PingEntry = { data: PingData | null; at: number; failed: boolean; usual?: Usual | null }
 
-/** How many blocks the strip is drawn in. */
+/** How many blocks the strip is drawn in, and cut into (`.strip`, index.css). */
 export const SLOTS = 30
 /** How long an answer is kept before the card asks again, */
 const FRESH = 60_000
@@ -113,35 +116,79 @@ function answered() {
   }, Math.max(0, rankedAt + 1000 - Date.now()))
 }
 
+/** The strips on screen, for a page opened again in the tab: its first look has them, and asks for no more than they lack. */
+const KEPT_KEY = "inkpond:ping"
+type Kept = Omit<PingData, "ping"> & { at: number; ping: [task: number, ts: number, latency: number | null][] }
+keepWithList(KEPT_KEY, (open) => {
+  const kept: Record<string, Kept> = {}
+  for (const [key, { data, at, failed }] of cache) {
+    if (!data?.ping || failed || !open(parseInt(key))) continue
+    kept[key] = { ...data, at, ping: data.ping.map((p) => [p.task_id, p.ts, p.latency === null ? null : Math.round(p.latency * 100) / 100]) }
+  }
+  return kept
+})
+try {
+  for (const [key, { at, ping, ...rest }] of Object.entries((readKept(KEPT_KEY) ?? {}) as Record<string, Kept>)) {
+    const [id, hours] = key.split(":").map(Number)
+    if (younger(at, hours * 60 * FRESH)) cache.set(key, { data: { ...rest, ping: ping.map(([task_id, ts, latency]) => ({ task_id, ts, latency })) }, at, failed: false, usual: usualOf(id, hours) })
+  }
+} catch {
+  // Not ours to read, as another version may have left it.
+}
+
+/** What the lines of node `id` do when clear, for a strip of `hours`. One of a whole day has it in it. */
+function usualOf(id: number, hours: number) {
+  return hours >= 24 ? null : days.get(id)?.usual
+}
+
+/** What came of asking for the last `hours` of node `id`: null for nothing. */
+function settle(id: number, hours: number, data: PingData | null) {
+  const key = keyOf(id, hours)
+  // Of the day as it now is, which may have come in while this was asked for.
+  const usual = usualOf(id, hours)
+  // A failure is kept no longer than till the next look, and what came before stays shown.
+  if (data) put(key, { data, at: Date.now(), failed: false, usual })
+  else put(key, { data: cache.get(key)?.data ?? null, at: Date.now() - FRESH + TICK / 2, failed: true, usual })
+  answered()
+  if (data) thenDay(id, hours, data)
+}
+
+/**
+ * After the strip rather than with it, a refreshed one included: the strips in
+ * view come first, and take their colours a moment later.
+ */
+function thenDay(id: number, hours: number, data: PingData | null) {
+  if (data?.ping?.length && hours < 24) loadDay(id)
+}
+
 /** Asks for the last `hours` of node `id`, and for its day, unless what is kept is still good. */
 export function load(id: number, hours: number) {
   const key = keyOf(id, hours)
-  // A strip of a whole day has its usual in it.
-  const whole = hours >= 24
   const have = cache.get(key)
   if (inflight.has(key)) return
-  // After the strip rather than with it, a refreshed one included: the strips in
-  // view come first, and take their colours a moment later.
-  const thenDay = (data: PingData | null | undefined) => {
-    if (data?.ping?.length && !whole) loadDay(id)
-  }
-  if (have && younger(have.at, FRESH)) return thenDay(have.data)
+  if (have && younger(have.at, FRESH)) return thenDay(id, hours, have.data)
+  if (hours === 1 && joinFill(id)) return
   inflight.add(key)
-  // Of the day as it now is, which may have come in while this was asked for.
-  const settle = (entry: PingEntry) => put(key, { ...entry, usual: whole ? null : days.get(id)?.usual })
   history<PingData>(`/nodes/${id}/metrics?series=ping&hours=${hours}&points=${SLOTS * 2}`, { wanted: () => wanting.has(key) })
-    .then((data) => {
-      settle({ data, at: Date.now(), failed: false })
-      answered()
-      thenDay(data)
-    })
+    .then((data) => settle(id, hours, data))
     .catch((e: unknown) => {
-      if (e instanceof Unwanted) return
-      // A failure is kept no longer than till the next look, and what came before stays shown.
-      settle({ data: have?.data ?? null, at: Date.now() - FRESH + TICK / 2, failed: true })
-      answered()
+      if (!(e instanceof Unwanted)) settle(id, hours, null)
     })
     .finally(() => inflight.delete(key))
+}
+
+/** Has the strips come with the speed line's minutes (`shareFill`), or not: only where there are any, of the last hour. */
+export function withFill(on: boolean) {
+  shareFill(on ? {
+    due: (id) => {
+      const have = cache.get(keyOf(id, 1))
+      return !inflight.has(keyOf(id, 1)) && !(have && younger(have.at, FRESH))
+    },
+    // One that failed is asked for by itself, once a card comes for it that was not waiting yet.
+    take: (id, answer) => {
+      if (answer || wanting.has(keyOf(id, 1))) settle(id, 1, answer as PingData | null)
+    },
+  } : null)
 }
 
 /** The last day of node `id`, in the hub's 24-minute buckets, for what its lines do when clear. */

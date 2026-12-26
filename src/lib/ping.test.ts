@@ -1,6 +1,7 @@
 /// <reference types="node" />
 // The latency store behind the strips (ping.ts): what it asks for, when, and what it keeps. Run with `npm test`.
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 
 type Ping = typeof import("./ping.ts")
 const saved = new Map<string, string>()
@@ -382,7 +383,7 @@ const on = (p: Ping, id: number, hours = 1) => {
   ahead += 61 * 60_000
   assert.equal((await open()).entryOf("30:1"), undefined)
   // Nor what cannot be read.
-  for (const none of ["{", "7", "null", "[]", '{"30:1":7}', '{"30:1":{"at":' + now() + "}}"]) {
+  for (const none of ["{", "7", "null", "[]", '{"30:1":7}', '{"30:1":{"at":' + now() + "}}", '{"30:1":{"at":' + now() + ',"ping":[7]}}']) {
     session.set("inkpond:ping", none)
     assert.equal((await open()).entryOf("30:1"), undefined, none)
   }
@@ -439,4 +440,15 @@ const on = (p: Ping, id: number, hours = 1) => {
   await backfill([46], now() - 600_000, now())
   assert.deepEqual(asked, [`46${both}&series=metrics`])
   console.log("曲线和延迟条一次问完")
+}
+
+// The stylesheet cuts a strip into as many blocks as there are colours in it.
+{
+  const { SLOTS } = await open()
+  const css = readFileSync(import.meta.dirname + "/../index.css", "utf8")
+  assert.equal(Number(/--each: calc\(\(100% \+ var\(--line\)\) \/ (\d+)\)/.exec(css)?.[1]), SLOTS)
+  assert.equal(css.match(/%3Cuse /g)?.length, SLOTS)
+  const [, wide, block] = /viewBox='0 0 ([\d.]+) 1'.*?width='([\d.]+)'/.exec(css)!
+  assert.equal(Number(wide), SLOTS - 1 + Number(block), "最后一块后面没有缝")
+  console.log("延迟条的块数，样式表和代码一致")
 }

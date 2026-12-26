@@ -1,16 +1,18 @@
-import { useEffect, useRef, useState } from "react"
+import { startTransition, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react"
 
 import type { OpenNode } from "@/components/CardPing"
 import { EmptyState } from "@/components/EmptyState"
 import { Flag } from "@/components/Flag"
 import { SearchIcon, ServerIcon } from "@/components/icons"
-import { NodeCard } from "@/components/NodeCard"
+import { CardFrame, NodeCard } from "@/components/NodeCard"
 import { NodeTable } from "@/components/NodeTable"
 import { RAISED, Toolbar, type View } from "@/components/Toolbar"
+import { Card } from "@/components/ui/card"
 import type { Node } from "@/lib/api"
 import { countryName } from "@/lib/countries"
 import type { Rates } from "@/lib/cost"
 import { NO_FILTERS, STATUSES, type FilterChoice, type Filters, type Status } from "@/lib/filter"
+import type { Waiting } from "@/lib/frame"
 import { useMedia } from "@/lib/media"
 import { cn } from "@/lib/utils"
 
@@ -18,6 +20,33 @@ import { cn } from "@/lib/utils"
 // there the table view falls back to cards. Tailwind's `xl`, at which the
 // toolbar offers the table.
 const WIDE = matchMedia("(min-width: 80rem)")
+
+// As many across as fit, whatever is left over: a column fewer, to spare the last row a card on its
+// own, made every card a third wider and the list no shorter.
+const GRID = "grid items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+const WIDER = [40, 64, 80].map((rem) => matchMedia(`(min-width: ${rem}rem)`))
+const across = () => WIDER.filter((wide) => wide.matches).length + 1
+/** What a row of them usually takes, with the gap after it. */
+const ROW = 344
+
+/**
+ * How many of `total` cards to draw in `grid`, and the room to keep for the
+ * others. As the page opens, the rows in view first and the rest a frame later:
+ * each card is ninety elements to style and lay out, and the first look at the
+ * page waited for every one of them.
+ */
+function useRows(grid: RefObject<HTMLElement | null>, opening: boolean, total: number): [drawn: number, room: number] {
+  const [drawn, setDrawn] = useState(() => (opening ? across() : Infinity))
+  useLayoutEffect(() => {
+    if (!grid.current || drawn >= total) return
+    // Before anything is painted, as long as the next row would be seen.
+    // oxlint-disable-next-line react/set-state-in-effect
+    if (grid.current.getBoundingClientRect().bottom < innerHeight) return setDrawn(drawn + across())
+    const frame = requestAnimationFrame(() => startTransition(() => setDrawn(Infinity)))
+    return () => cancelAnimationFrame(frame)
+  }, [grid, drawn, total])
+  return [drawn, drawn < total ? Math.ceil((total - drawn) / across()) * ROW : 0]
+}
 
 /** Focus to the list, for a control about to remove itself: with it, focus fell to the top of the document. */
 const focusList = () => document.getElementById("nodes")?.focus({ preventScroll: true })
@@ -27,7 +56,10 @@ const focusList = () => document.getElementById("nodes")?.focus({ preventScroll:
  * tabs once the operator has grouped anything, search and order at its end --
  * and the cards under it.
  */
-export function NodeList({ nodes, authed, groups, ungrouped, group, shown, counts, filters, onFilters, onOpen, onPrefetch, toolbar, price, ping, rates, primary, view, onView }: {
+export function NodeList({ waiting, opening, nodes, authed, groups, ungrouped, group, shown, counts, filters, onFilters, onOpen, onPrefetch, toolbar, price, ping, rates, primary, view, onView }: {
+  waiting: Waiting | null
+  /** Whether the page is only now being opened, and at the list. */
+  opening: boolean
   /** How many nodes are in each state, of those the group and country leave. */
   counts: Record<Status, number>
   /** Every node, in the operator's order. */
@@ -64,10 +96,12 @@ export function NodeList({ nodes, authed, groups, ungrouped, group, shown, count
   // A hub that has never filled in a price would otherwise show 免费 on every card.
   const priced = price && nodes.some((n) => n.price > 0)
   const wide = useMedia(WIDE)
-  const tools = toolbar && nodes.length > 1
+  const tools = toolbar && (waiting ? waiting.frame.cards : nodes.length) > 1
   // Without the toolbar there is no button back to the cards.
   const table = tools && view === "table" && wide
-  const said = useSettled(shown.length === nodes.length ? `共 ${nodes.length} 台` : `显示 ${shown.length} / ${nodes.length} 台`)
+  const said = useSettled(waiting ? null : shown.length === nodes.length ? `共 ${nodes.length} 台` : `显示 ${shown.length} / ${nodes.length} 台`)
+  const grid = useRef<HTMLDivElement>(null)
+  const [drawn, room] = useRows(grid, opening, shown.length)
   const groupStripRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const strip = groupStripRef.current
@@ -86,11 +120,25 @@ export function NodeList({ nodes, authed, groups, ungrouped, group, shown, count
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-        <h2 className="flex items-baseline gap-2 text-base font-medium">
-          节点
-          <span className="tnum text-sm font-normal text-muted-foreground">
-            {shown.length === nodes.length ? nodes.length : `${shown.length} / ${nodes.length}`}
+      <div
+        data-frame={waiting ? undefined : "bar"}
+        style={{ minHeight: waiting?.size?.bar }}
+        // What stands before the search box is not known yet, nor so, where the
+        // row wraps, on which line it will be.
+        className={cn("flex flex-wrap items-center gap-x-4 gap-y-3", waiting && "content-start max-xl:[&>:not(h2)]:invisible")}
+      >
+        {/* As tall as its line, and that as a chip is before there are any: with
+            the first machine in trouble the list moved down by the difference. */}
+        <h2
+          data-frame={waiting ? undefined : "title"}
+          style={{ minHeight: waiting?.size?.title }}
+          className="flex min-h-7 items-center self-stretch text-base font-medium touch:min-h-9"
+        >
+          <span>
+            节点
+            <span className="tnum ml-2 text-sm font-normal text-muted-foreground">
+              {waiting ? "" : shown.length === nodes.length ? nodes.length : `${shown.length} / ${nodes.length}`}
+            </span>
           </span>
         </h2>
         {/* What a filter or a search leaves, read out once typing has paused. */}
@@ -184,7 +232,18 @@ export function NodeList({ nodes, authed, groups, ungrouped, group, shown, count
         )}
       </div>
 
-      {nodes.length === 0 ? (
+      {waiting ? (
+        table ? (
+          <Card className="bg-card" style={{ height: waiting.size?.list || "30rem" }} aria-hidden />
+        ) : (
+          <div className={GRID} aria-hidden>
+            {/* No more of them than fill the window. */}
+            {Array.from({ length: Math.min(waiting.frame.cards, across() * Math.ceil(innerHeight / 400)) }, (_, i) => (
+              <CardFrame key={i} height={waiting.size?.card} strips={ping ? waiting.frame.strips : 0} price={price && waiting.frame.priced} />
+            ))}
+          </div>
+        )
+      ) : nodes.length === 0 ? (
         <div className="py-10">
           <EmptyState icon={ServerIcon} title="还没有节点">
             {authed ? "在 hub 后台添加节点并装好 agent，节点上报后会出现在这里。" : "站点还没有公开任何节点。"}
@@ -203,7 +262,7 @@ export function NodeList({ nodes, authed, groups, ungrouped, group, shown, count
       ) : table ? (
         // onOpen goes to every row as it is, never wrapped per row: App keeps it
         // stable, so a row whose node did not change is skipped on a push.
-        <div onPointerEnter={onPrefetch} onFocus={onPrefetch}>
+        <div data-frame="list" onPointerEnter={onPrefetch} onFocus={onPrefetch}>
           <NodeTable
             nodes={shown}
             price={priced}
@@ -216,10 +275,8 @@ export function NodeList({ nodes, authed, groups, ungrouped, group, shown, count
           />
         </div>
       ) : (
-        // As many across as fit, whatever is left over: a column fewer, to spare the last row a card on its
-        // own, made every card a third wider and the list no shorter.
-        <div className="grid items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" onPointerEnter={onPrefetch} onFocus={onPrefetch}>
-          {shown.map((n) => (
+        <div ref={grid} className={GRID} style={room ? { marginBottom: room } : undefined} onPointerEnter={onPrefetch} onFocus={onPrefetch}>
+          {shown.slice(0, drawn).map((n) => (
             <NodeCard key={n.id} node={n} authed={authed} price={priced} rates={rates} primary={primary} onOpen={onOpen} />
           ))}
         </div>
@@ -231,13 +288,15 @@ export function NodeList({ nodes, authed, groups, ungrouped, group, shown, count
 /**
  * `text` once it has held for half a second, and nothing until it first
  * changes: for a live region, which then speaks once after a burst of typing
- * rather than at every letter, and says nothing as the page loads.
+ * rather than at every letter, and says nothing as the page loads. Null while
+ * there is nothing to say yet.
  */
-function useSettled(text: string): string {
+function useSettled(text: string | null): string {
   const first = useRef(text)
   const [settled, setSettled] = useState("")
   useEffect(() => {
-    if (text === first.current && !settled) return
+    first.current ??= text
+    if (text === null || (text === first.current && !settled)) return
     const timer = setTimeout(() => setSettled(text), 500)
     return () => clearTimeout(timer)
   }, [text, settled])
