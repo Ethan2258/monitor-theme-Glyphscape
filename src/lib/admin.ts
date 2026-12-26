@@ -311,6 +311,18 @@ function syncAdminThemeClass() {
 }
 
 /**
+ * On `pageswap`: leaves for the panel, where it loads for itself, without the
+ * fade between pages (index.css, `@view-transition`). The panel has none, so
+ * Chrome calls it off either way, but reports it as an error on the page.
+ */
+export function leaveAtOnce(e: Event) {
+  const { viewTransition: fade, activation } = e as PageSwapEvent
+  if (!fade || !new URL(activation?.entry.url ?? "", location.href).pathname.startsWith("/admin")) return
+  for (const end of [fade.ready, fade.updateCallbackDone, fade.finished]) end.catch(() => {})
+  fade.skipTransition()
+}
+
+/**
  * Transitions in-place to the preloaded admin SPA (`/admin/nodes`) inside a
  * single view transition so there is no white flash or loading screen.
  */
