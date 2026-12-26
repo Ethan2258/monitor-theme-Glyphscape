@@ -4,7 +4,7 @@
 export type Sky = {
   /** Re-reads the boxes the ghosts keep clear of (`[data-sky-avoid]`). */
   measure(): void
-  /** [patch] Synchronously resizes the canvas to its CSS box and paints immediately. */
+  /** [patch] Synchronously resizes the canvas to its CSS box, asks `rightTree` and `graves` again, and paints at once if any of it is new. */
   resize(): void
   /** Draws a frame at once. */
   redraw(): void
@@ -22,10 +22,12 @@ export type Sky = {
 export function mount(canvas: HTMLCanvasElement, opts?: {
   theme?: "dark" | "light"
   leftTree?: boolean
-  /** [patch] Whether the large tree at the right stands, asked once for each new size. */
+  /** [patch] Whether the large tree at the right stands. Asked on every resize. */
   rightTree?: () => boolean
-  /** [patch] How large the graves and their fence stand, 1 as upstream draws them; asked once for each new size. */
-  graves?: () => number
+  /** [patch] How large the graves and their fence stand, 1 as upstream draws them, given how far down the horizon is and the shorter side. Asked on every resize. */
+  graves?: (horizon: number, side: number) => number
+  /** [patch] The most the ground takes at the foot of the canvas, in px; a tenth of the height without it. */
+  maxGround?: number
   /** Most frames drawn a second; 0 or absent for every display frame. */
   fps?: number
   /** [patch] What to ask for the next frame instead of requestAnimationFrame, and what cancels it. */

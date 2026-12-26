@@ -395,16 +395,14 @@ export const Hero = memo(function Hero({ nodes, scope, region, onRegion, onOpen,
       // Read by the realm (lib/realm.ts), whose large tree stands beside the globe.
       data-no-globe={showGlobe ? undefined : ""}
       className={cn(
-        // Deeper under the realm (`tall-scene`), for its graveyard: the graves
-        // stand up to a twelfth of the head's height (lib/realm.ts) above its
-        // horizon, and the last line of the stats ends above the tallest there
-        // can be: deeper at 1024, where they wrap onto a second row and the head
-        // is taller by as much. The same for both on a phone, whose
-        // graveyard is a third the height and where every pixel puts the first
-        // card further down.
+        // Deeper under the realm (`tall-scene`), for its graveyard, whose graves
+        // stand as large as this leaves room for beneath the text (lib/graves.ts):
+        // more at 1024, where the stats wrap onto a second row and the head is
+        // taller by as much. The same for both on a phone with the globe on,
+        // where every pixel puts the first card further down.
         "relative mx-auto grid w-full max-w-[1320px] items-center gap-x-10 gap-y-4 px-4 pt-4 pb-6 sm:gap-y-10 sm:px-6 sm:pb-12 lg:pt-6 lg:pb-14 xl:gap-x-16 [.tall-scene_&]:lg:pb-36 [.tall-scene_&]:xl:pb-32",
         // The regions stand between the stats and the graves there; without them the stats do.
-        showGlobe ? "[.tall-scene_&]:sm:pb-20" : "[.tall-scene_&]:pb-22 [.tall-scene_&]:sm:pb-32",
+        showGlobe ? "[.tall-scene_&]:min-[30rem]:pb-12 [.tall-scene_&]:sm:pb-20" : "[.tall-scene_&]:pb-22 [.tall-scene_&]:min-[30rem]:pb-28 [.tall-scene_&]:sm:pb-32",
         summary && showGlobe && "lg:grid-cols-[minmax(0,1fr)_auto]",
       )}
     >

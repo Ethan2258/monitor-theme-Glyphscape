@@ -8,6 +8,7 @@
 
 import { cancelFrame, requestBeat } from "@/lib/beat"
 import { chunk, persist } from "@/lib/chunk"
+import { graveSize } from "@/lib/graves"
 import { followLayout, SCENE_FPS, sceneDpr, setCardless } from "@/lib/pond"
 import type { Sky } from "@/vendor/ascii-ghost/scene.js"
 
@@ -37,6 +38,16 @@ let warmed = false
 /** By when the scene has looked for a graphics card: 1.2 s after its start, on idle, half a second at most. */
 const CARD_KNOWN = 2500
 
+/** How far down the head of the page the last of its text ends, in px. */
+function textEnd() {
+  const head = document.querySelector(".scene-band")
+  if (!head) return 0
+  const ends = [...head.querySelectorAll("[data-sky-dim]")].map(
+    (el) => el.getBoundingClientRect().bottom - parseFloat(getComputedStyle(el).paddingBottom),
+  )
+  return Math.max(...ends, 0) - head.getBoundingClientRect().top
+}
+
 /** What the realm is started with, on the page and to warm it. */
 const options = () => ({
   theme: root.classList.contains("dark") ? "dark" : "light",
@@ -46,15 +57,16 @@ const options = () => ({
   // turned off: its branches ran through their names, but where the window is so
   // wide that it stands past the end of them.
   rightTree: () => matchMedia(document.querySelector("[data-no-globe]") ? "(min-width: 137.5rem)" : "(min-width: 64rem)").matches,
-  // Small enough that the overview's last line ends above them, wherever they
-  // fall: with the space beneath it (Hero.tsx) the tallest cross there can be
-  // stays clear. At the size upstream draws them one ran into the amounts.
-  graves: () => (matchMedia("(min-width: 40rem)").matches ? 0.65 : 0.4),
+  // Beneath the text, wherever they fall: at the size upstream draws them a
+  // cross ran into the amounts. And no more ground under a long notice, which
+  // makes the head taller but not the space below the text.
+  graves: (horizon, side) => graveSize(horizon - textEnd(), side),
+  maxGround: 60,
   fps: SCENE_FPS,
   requestFrame: requestBeat,
   cancelFrame,
   maxDpr: sceneDpr,
-} as const)
+} satisfies Parameters<RealmModule["mount"]>[1])
 
 /**
  * Draws the realm itself, twice, on a low canvas nobody sees, so the
@@ -137,7 +149,14 @@ export function startRealm(canvas: HTMLCanvasElement): () => void {
       else if (gpu !== undefined && setCardless(!gpu)) started?.resize()
     }
     look = setTimeout(ask, CARD_KNOWN)
-    if (canvas.parentElement) unfollow = followLayout(canvas.parentElement, () => started?.measure())
+    // The globe may go, or the text end elsewhere, and leave the head as tall as
+    // it was. Not while the window is dragged wider, which the scene waits out.
+    let width = canvas.clientWidth
+    if (canvas.parentElement) unfollow = followLayout(canvas.parentElement, () => {
+      if (canvas.clientWidth === width) started?.resize()
+      width = canvas.clientWidth
+      started?.measure()
+    })
   }
   const giveUp = persist(engine, init)
   return () => {
