@@ -7,7 +7,7 @@ import type { Node } from "@/lib/api"
 import { convert, remaining, type Rates } from "@/lib/cost"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter } from "@/lib/detail-cache"
 import { HOT, TRAFFIC_WARN, type SortKey } from "@/lib/filter"
-import { bytes, cycle, expiryText, expiryTone, FOREVER, money, pct as formatPct, percent, rate, sinceSeen, trafficBytes, uptime } from "@/lib/format"
+import { bytes, cycle, expiryText, expiryTone, FOREVER, loads, money, pct as formatPct, percent, rate, sinceSeen, trafficBytes, uptime } from "@/lib/format"
 import { monthUsage } from "@/lib/traffic"
 import { cn } from "@/lib/utils"
 
@@ -202,7 +202,7 @@ const Row = memo(function Row({ n, price, ping, rates, primary, onOpen }: {
         </div>
       </div>
       <div role="cell" className="min-w-0">
-        <Bar pct={m ? m.cpu : null} foot={m ? m.load.map((x) => x.toFixed(2)).join(" ") : undefined} />
+        <Bar pct={m ? m.cpu : null} foot={m ? loads(m.load) : undefined} />
       </div>
       <div role="cell" className="min-w-0">
         <Bar pct={m ? percent(m.mem_used, m.mem_total) : null} foot={m ? bytes(m.mem_total) : undefined} />

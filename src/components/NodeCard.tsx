@@ -12,7 +12,7 @@ import type { Node } from "@/lib/api"
 import { chunk } from "@/lib/chunk"
 import { convert, remaining, type Rates } from "@/lib/cost"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter } from "@/lib/detail-cache"
-import { briefly, bytes, cycle, daysUntil, expiryText, expiryTone, FOREVER, money, pair, percent, rate, sinceSeen, trafficBytes, uptime } from "@/lib/format"
+import { briefly, bytes, cycle, daysUntil, expiryText, expiryTone, FOREVER, loads, money, pair, percent, rate, sinceSeen, trafficBytes, uptime } from "@/lib/format"
 import { monthUsage } from "@/lib/traffic"
 import { trouble } from "@/lib/trouble"
 import { cn } from "@/lib/utils"
@@ -268,7 +268,7 @@ export function Meters({ node, className }: { node: Node; className: string }) {
       <Meter
         label={`CPU ${node.cpu_cores} 核`}
         pct={m ? m.cpu : null}
-        foot={m ? `负载 ${m.load.map((n) => n.toFixed(2)).join(" ")}` : "—"}
+        foot={m ? `负载 ${loads(m.load)}` : "—"}
       />
       <Meter
         label="内存"
@@ -372,7 +372,8 @@ export const NodeCard = memo(function NodeCard({ node, authed, price, rates, pri
               very ones still worth reading. Only the bars fade: fading the
               text as well left it near 2:1 against the card, too faint to read. */}
           <div className={cn("flex flex-1 flex-col", !node.online && "text-muted-foreground [&_.bg-muted]:opacity-40")}>
-          <Meters node={node} className="mt-4 mb-4 grid-cols-2 gap-4" />
+          {/* Closer on the narrowest cards, four across a 1280 px window: the load line was cut off by 2 px. */}
+          <Meters node={node} className="mt-4 mb-4 grid-cols-2 gap-4 @max-[17rem]:gap-x-2.5" />
 
           <div className="mt-auto grid grid-cols-2 gap-x-4 gap-y-2 border-t pt-4 text-xs">
             <span className="tnum inline-flex items-center gap-1.5">

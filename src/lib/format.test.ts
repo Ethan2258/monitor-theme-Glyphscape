@@ -5,7 +5,7 @@
 // Nothing imports it, so the bundle never includes it.
 import {
   axisBytes, axisTop, bytes, cpuName, cycle, daysUntil, despike, mirrored, money, osName, pair, pct, percent, quarters,
-  rateAxis, sinceSeen, snugRateAxis, tickClock, timeTicks, trafficBytes, uptime, windows, withGaps, rollingMedian, expiryText
+  loads, rateAxis, sinceSeen, snugRateAxis, tickClock, timeTicks, trafficBytes, uptime, windows, withGaps, rollingMedian, expiryText
 } from "./format.ts"
 
 let failed = 0
@@ -181,6 +181,11 @@ eq(Math.round(sinceSeen({ last_seen: Date.now() / 1000 - 300 })), 300, "旧 hub 
   if (zone === undefined) delete process.env.TZ
   else process.env.TZ = zone
 }
+
+// loads: at most four characters each, so the line fits the narrowest card.
+eq(loads([0, 0.126, 9.99]), "0.00 0.13 9.99", "负载不到 10 留两位小数")
+eq(loads([9.996, 12.34, 99.94]), "10.0 12.3 99.9", "两位数留一位，进位后也算")
+eq(loads([99.96, 128.4, 1024]), "100 128 1024", "三位数不留小数")
 
 eq(uptime(0), "—", "没上报过就不写时长")
 eq(uptime(25), "不到 1 分", "刚启动的机器不写 0 分")
