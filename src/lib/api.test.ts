@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import assert from "node:assert/strict"
-import { api, backfill, groupsOf, history, fillTurn, hurry, isFilling, lineFrom, noList, onFill, reuseNodes, safeNodes, sample, sampleCached, SPEED_KEPT, SPEED_WINDOW, speedHistory, throughput, Unwanted, widestGap, type Node } from "./api.ts"
+import { api, backfill, groupsOf, history, fillTurn, hurry, isFilling, joinFill, lineFrom, noList, onFill, packLine, reuseNodes, safeNodes, sample, sampleCached, shareFill, SPEED_KEPT, SPEED_WINDOW, speedHistory, throughput, Unwanted, widestGap, type Node } from "./api.ts"
 import { learnClock } from "./clock.ts"
 
 // Before the first list, history is expected; a hub that cannot be reached ends that.
@@ -206,6 +206,110 @@ console.log("throughput is kept per node")
   sampleCached([live(61, 1)])
   assert.equal(speedHistory.length, 2)
   console.log("a cached list is not a push")
+}
+
+// A page opened again in the same tab takes the line up where the last one left
+// it: it was drawn anew each time, a second and a half after everything else.
+{
+  speedHistory.length = 0
+  const t0 = Date.now()
+  for (let i = 300; i > 0; i--) sample([live(71, i + 0.4), live(72, 5)], t0 - i * 2_000)
+  const before = throughput([71]).map((e) => ({ ...e, rx: Math.round(e.rx) }))
+  const kept: unknown = JSON.parse(JSON.stringify(packLine((id) => id !== 72)))
+  speedHistory.length = 0
+  sampleCached([live(71, 9), live(72, 5)], kept)
+  assert.deepEqual(throughput([71]).slice(0, -1), before)
+  assert.equal(throughput([71]).at(-1)!.rx, 9, "数字是和它一起存的列表的")
+  assert.ok(throughput([72]).slice(0, -1).every((e) => e.silent), "没有公开的节点不留")
+  // It says nothing of the list kept beside it, which is no push.
+  assert.equal(packLine(() => true)!.at.length, 300)
+  // Whole, it is not asked for again.
+  let asked = 0
+  globalThis.fetch = (async () => {
+    asked++
+    return { ok: true, status: 200, json: async () => ({ metrics: [] }) }
+  }) as unknown as typeof fetch
+  await backfill([71], Date.now() - SPEED_WINDOW, Date.now())
+  assert.equal(asked, 0)
+  // And the first push takes the place of that list, as without it.
+  sample([live(71, 4)])
+  assert.deepEqual([speedHistory.length, throughput([71]).at(-1)!.rx, throughput([71]).at(-2)!.rx], [301, 4, 1])
+
+  // Too old, of a clock since set back, or not a line at all: left out.
+  speedHistory.length = 0
+  sampleCached([live(71, 9)], { at: [t0 - SPEED_KEPT - 60_000, t0 + 60_000], of: [[71, [1, 1], [1, 1]]] })
+  assert.deepEqual(throughput([71]).map((e) => e.rx), [9])
+  for (const none of [null, undefined, 7, "x", {}, { at: 7 }, { at: [t0], of: 7 }, { at: [t0], of: [7] }, { at: [t0], of: [[71]] }]) {
+    speedHistory.length = 0
+    sampleCached([live(71, 9)], none)
+    assert.equal(throughput([71]).at(-1)!.rx, 9, JSON.stringify(none))
+    assert.ok(throughput([71]).slice(0, -1).every((e) => e.silent), JSON.stringify(none))
+  }
+  speedHistory.length = 0
+  assert.equal(packLine(() => true), null)
+  sample(Array.from({ length: 60 }, (_, i) => live(i + 100, 1)))
+  assert.equal(packLine(() => true), null, "节点太多就不留，和不补历史是同一条线")
+  assert.equal(packLine((id) => id < 110)!.of.length, 10)
+  console.log("a reload keeps the line")
+}
+
+// The minutes the line lacks and the strips on the cards are of the same hour:
+// asked for apart, nine machines took 27 queries, and the line came last.
+{
+  speedHistory.length = 0
+  const now = Date.now()
+  const started: string[] = []
+  const gates: (() => void)[] = []
+  const hour = { step: 60, metrics: [{ ts: Math.floor(now / 1000) - 330, net_rx: 3, net_tx: 1 }], ping: [{ task_id: 1, ts: 1, latency: 9 }], probes: { 1: "x" } }
+  let refused = ""
+  globalThis.fetch = (async (url: string) => {
+    started.push(url.replace("/api/nodes/", "").replace("/metrics?hours=1&points=60", "").replace("&series=", " "))
+    await new Promise<void>((r) => gates.push(r))
+    if (refused && url.includes(refused)) return { ok: false, status: 404, headers: new Headers(), text: async () => "" }
+    return { ok: true, status: 200, json: async () => hour }
+  }) as unknown as typeof fetch
+  const release = async (n: number) => {
+    while (gates.length < n) await new Promise((r) => setTimeout(r, 1))
+    for (let i = 0; i < n; i++) gates.shift()!()
+  }
+  const got: [number, unknown][] = []
+  shareFill({ due: (id) => id !== 83, take: (id, answer) => void got.push([id, answer]) })
+  const filled = backfill([81, 82, 83, 84, 85], now - 600_000, now)
+  assert.equal(joinFill(85), true, "卡片在屏幕上，这一台先问")
+  assert.equal(joinFill(83), false, "这一台的延迟条不用问，曲线照问")
+  assert.equal(joinFill(99), false)
+  await release(2)
+  await release(2)
+  await release(1)
+  await filled
+  assert.deepEqual(started, ["81", "82", "85", "83 metrics", "84"])
+  assert.deepEqual(got.map(([id]) => id).sort(), [81, 82, 84, 85])
+  assert.deepEqual(got[0][1], hour)
+  assert.equal(joinFill(81), false, "问完了")
+  assert.equal(throughput([81, 82, 83, 84, 85])[0].rx, 15)
+
+  // One that fails leaves the line as it was; the strips that did come stay.
+  speedHistory.length = started.length = got.length = 0
+  refused = "/87/"
+  const some = backfill([86, 87], now - 600_000, now)
+  await release(2)
+  await some
+  assert.deepEqual(got.sort(([a], [b]) => a - b), [[86, hour], [87, null]])
+  assert.equal(speedHistory.length, 0)
+
+  // Of a longer stretch the strips are not, and without strips there is nothing to share.
+  refused = ""
+  for (const [share, from] of [[true, now - 2 * 3_600_000 + 60_000], [false, now - 600_000]] as const) {
+    started.length = got.length = 0
+    if (!share) shareFill(null)
+    const alone = backfill([share ? 88 : 89], from, now)
+    assert.equal(joinFill(share ? 88 : 89), false)
+    await release(1)
+    await alone
+    assert.ok(started[0].includes("metrics"), started[0])
+    assert.equal(got.length, 0)
+  }
+  console.log("the line and the strips share a query")
 }
 
 // With no list to be had, nothing is on its way, until one comes after all.

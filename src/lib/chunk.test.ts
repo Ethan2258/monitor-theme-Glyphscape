@@ -1,5 +1,6 @@
 /// <reference types="node" />
 import assert from "node:assert/strict"
+import { readdirSync, readFileSync } from "node:fs"
 import { chunk, persist } from "./chunk.ts"
 
 // A file that failed to arrive is asked for again the next time, and one that
@@ -89,3 +90,14 @@ assert.equal(calls, 2)
   assert.equal(asked, was, "no more once stopped")
 }
 console.log("chunk 校验通过")
+
+// Nothing goes through Suspense: once it has shown what stands in for a part, React
+// holds the part back until 300 ms later, though its file is here (Late.tsx).
+{
+  const src = new URL("../", import.meta.url)
+  for (const file of readdirSync(src, { recursive: true, encoding: "utf8" })) {
+    if (!/\.tsx?$/.test(file) || file.endsWith(".test.ts")) continue
+    const code = readFileSync(new URL(file.replaceAll("\\", "/"), src), "utf8").replace(/\/\*[^]*?\*\/|^\s*\/\/.*$/gm, "")
+    assert.ok(!/\bSuspense\b|\blazy\b/.test(code), `${file} 用了 Suspense 或 lazy`)
+  }
+}

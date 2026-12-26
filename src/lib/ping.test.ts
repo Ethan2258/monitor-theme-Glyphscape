@@ -4,7 +4,9 @@ import assert from "node:assert/strict"
 
 type Ping = typeof import("./ping.ts")
 const saved = new Map<string, string>()
-Object.assign(globalThis, { localStorage: { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => void saved.set(k, v) } })
+const session = new Map<string, string>()
+const storage = (map: Map<string, string>) => ({ getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v), removeItem: (k: string) => void map.delete(k) })
+Object.assign(globalThis, { localStorage: storage(saved), sessionStorage: storage(session) })
 let ahead = 0
 const clock = Date.now
 Date.now = () => clock() + ahead
@@ -345,4 +347,96 @@ const on = (p: Ping, id: number, hours = 1) => {
   assert.deepEqual(asked, ["10/24"])
   assert.deepEqual([p.entryOf("10:24")!.usual, p.probeLines(p.entryOf("10:24"), "电信", 24, 0)[0].clear], [null, 120])
   console.log("色块本身是一天时只问一次")
+}
+
+// A page opened again in the same tab has the strips of the last at its first
+// look, and asks for no more than they lack.
+{
+  const { recordKept, recordMeSnapshot, recordNodesSnapshot } = await import("./admin.ts")
+  saved.clear()
+  strip = () => ({ ping: answers(60, 205), probes, loss: { 1: 2 }, step: 60 })
+  day = () => ({ ping: answers(61, 106), probes: {}, loss: {}, step: 1440 })
+  const p = await open()
+  on(p, 30)
+  on(p, 31)
+  await settled()
+  recordMeSnapshot({ public_page: true })
+  recordNodesSnapshot([{ id: 30, public: true }, { id: 31, public: false }])
+  recordKept()
+  asked = []
+  const next = await open()
+  assert.deepEqual([shown(next, 30).latest, shown(next, 30).clear, shown(next, 30).loss], [205, 106, 2])
+  assert.deepEqual(shown(next, 30).slots, shown(p, 30).slots)
+  assert.equal(next.entryOf("31:1"), undefined, "没有公开的节点不留")
+  on(next, 30)
+  await settled()
+  assert.deepEqual(asked, [], "还新鲜，不再问")
+  // A minute on it is asked for, and stands meanwhile.
+  ahead += 61_000
+  const later = await open()
+  assert.equal(shown(later, 30).name, "北京电信")
+  on(later, 30)
+  await settled()
+  assert.deepEqual(asked, ["30/1"])
+  // Of hours ago it says nothing any more.
+  ahead += 61 * 60_000
+  assert.equal((await open()).entryOf("30:1"), undefined)
+  // Nor what cannot be read.
+  for (const none of ["{", "7", "null", "[]", '{"30:1":7}', '{"30:1":{"at":' + now() + "}}"]) {
+    session.set("inkpond:ping", none)
+    assert.equal((await open()).entryOf("30:1"), undefined, none)
+  }
+  session.clear()
+  console.log("重新打开时延迟条已经在了")
+}
+
+// While the speed line's minutes are being asked for, the strips come with them.
+{
+  const { backfill, speedHistory } = await import("./api.ts")
+  saved.clear()
+  asked = []
+  speedHistory.length = 0
+  const p = await open()
+  p.withFill(true)
+  let release = () => {}
+  stripGate = new Promise((r) => (release = r))
+  const filled = backfill([40, 41, 42], now() - 600_000, now())
+  on(p, 42)
+  release()
+  stripGate = null
+  await filled
+  await settled()
+  const both = "/metrics?hours=1&points=60"
+  assert.deepEqual(asked, [`40${both}`, `41${both}`, `42${both}`, "42/24"], "一台一次，屏幕上的才问一天")
+  assert.deepEqual([shown(p, 42).latest, shown(p, 42).clear], [205, 106])
+  // Scrolled to later, a card has its strip already.
+  assert.equal(shown(p, 41).latest, 205)
+  on(p, 41)
+  await settled()
+  assert.deepEqual(asked.slice(4), ["41/24"])
+
+  // One that fails is a strip that failed, where a card is waiting for it, and no more than that.
+  broken = "strip"
+  speedHistory.length = 0
+  asked = []
+  const lost = backfill([43, 44], now() - 600_000, now())
+  on(p, 43)
+  await lost
+  await settled()
+  broken = false
+  assert.equal(p.entryOf("43:1")!.failed, true)
+  assert.equal(p.entryOf("44:1"), undefined)
+  assert.equal(asked.length, 2)
+  // Fresh strips are not asked for along with the line.
+  speedHistory.length = 0
+  asked = []
+  await backfill([40, 45], now() - 600_000, now())
+  assert.deepEqual(asked, [`40${both}&series=metrics`, `45${both}`])
+  // Nor any where the operator shows none, or others than the last hour's.
+  p.withFill(false)
+  speedHistory.length = 0
+  asked = []
+  await backfill([46], now() - 600_000, now())
+  assert.deepEqual(asked, [`46${both}&series=metrics`])
+  console.log("曲线和延迟条一次问完")
 }

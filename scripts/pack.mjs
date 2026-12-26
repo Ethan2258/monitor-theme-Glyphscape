@@ -70,6 +70,15 @@ try {
   fail("没有 dist/index.html，先运行 npm run build")
 }
 walk("dist")
+// What the page names in its head must be there, and a script or a part of one under
+// assets/, which a hub lets the browser keep for good: at any other address it is
+// asked after on every visit, and the page waits for the answer.
+const page = readFileSync(join(root, "dist/index.html"), "utf8")
+for (const [tag, , href] of page.matchAll(/<(?:script|link)\b[^>]*\s(src|href)="(\/[^"]*)"[^>]*>/g)) {
+  if (href.startsWith("/api/")) continue
+  if (!files.includes(`dist${href}`)) fail(`dist/index.html 里的 ${href} 不在包里`)
+  if (!/rel="(?:icon|apple-touch-icon)"/.test(tag) && !href.startsWith("/assets/")) fail(`dist/index.html 里的 ${href} 不在 assets/ 下，每次打开都要重新问`)
+}
 files.push("theme.json", "preview.png")
 
 let unpacked = 0

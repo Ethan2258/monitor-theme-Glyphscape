@@ -9,7 +9,7 @@ Object.assign(globalThis, {
     removeItem: (k: string) => void kept.delete(k),
   },
 })
-const { readNodesSnapshot, recordMeSnapshot, recordNodesSnapshot } = await import("./admin.ts")
+const { clearSnapshots, keepWithList, readKept, readNodesSnapshot, recordKept, recordMeSnapshot, recordNodesSnapshot } = await import("./admin.ts")
 
 // What outlives the page in this tab is what any visitor may see: an operator
 // who signs out by way of a full page load would otherwise leave the rest.
@@ -25,8 +25,28 @@ assert.ok(text.includes("public_remark"))
 // The page itself, and the panel it hands over to, keep the whole list.
 assert.equal(readNodesSnapshot()?.length, 2)
 
+// What else the page has of its nodes, the speed line and the latency strips, is
+// kept beside the list: of the same nodes, for as long as the list is.
+keepWithList("inkpond:extra", (open) => nodes.map((n) => n.id).filter(open))
+recordKept()
+assert.deepEqual(readKept("inkpond:extra"), [1], "没有公开的节点不留")
+clearSnapshots(true)
+assert.equal(readKept("inkpond:extra"), null, "节点改动后和列表一起清掉")
+assert.ok(kept.has("inkpond:me"))
+recordKept()
+assert.equal(readKept("inkpond:extra"), null, "没有列表时不单独留")
+recordNodesSnapshot(nodes, true)
+recordKept()
+// Unreadable, it counts as none.
+kept.set("inkpond:extra", "{")
+assert.equal(readKept("inkpond:extra"), null)
+recordKept()
+assert.deepEqual(readKept("inkpond:extra"), [1])
+
 // With the status page closed there is no list any visitor may see.
 recordMeSnapshot({ authed: true, public_page: false })
+assert.equal(kept.size, 0)
 recordNodesSnapshot(nodes, true)
+recordKept()
 assert.equal(kept.size, 0)
 console.log("admin 校验通过")
