@@ -335,7 +335,7 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
           share="sm:flex-[1.3]"
           // How soon, as the figure it is, with whose beneath: a name here set
           // a word among three amounts.
-          foot={next ? <span className="font-sans [word-spacing:normal]"><NodeName node={next.node} {...link} block /></span> : "都没有到期日"}
+          foot={next ? <span className="relative -top-px block font-sans [word-spacing:normal]"><NodeName node={next.node} {...link} block /></span> : "都没有到期日"}
         >
           {next ? <span className={cn("tnum", expiryTone(next.days))}>{next.days > 0 ? `${next.days} 天后` : expiryText(next.days)}</span> : "—"}
         </Stat>
