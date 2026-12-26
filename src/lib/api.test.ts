@@ -83,6 +83,42 @@ console.log("throughput is kept per node")
   console.log("timeouts are retried and read as network failures")
 }
 
+// What the page asked for in its head is taken up by the first request of the
+// same address, of the one kind that Chrome and Safari both match with it. Safari
+// gives any later request of that kind the same old answer, so there is only one.
+{
+  const send = globalThis.fetch
+  const asked: string[] = []
+  let type = "basic"
+  let calls = 0
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    asked.push(`${url} ${init?.mode ?? "平常"} ${init?.credentials ?? "平常"}`)
+    if (url === "/api/slow" && ++calls === 1) throw new DOMException("signal timed out", "TimeoutError")
+    return { ok: type === "basic", status: type === "basic" ? 200 : 0, type, json: async () => ({}) }
+  }) as unknown as typeof fetch
+  const page = { querySelectorAll: (what: string) => (what === "link[as=fetch]" ? ["/api/nodes", "/api/slow", "/api/away"].map((href) => ({ getAttribute: () => href })) : []) }
+  Object.assign(globalThis, { document: page })
+  const again = "./api.ts?ahead"
+  const { api } = (await import(again)) as typeof import("./api.ts")
+  delete (globalThis as { document?: unknown }).document
+  await api("/me")
+  await api("/nodes")
+  await api("/nodes")
+  await api("/slow")
+  assert.deepEqual(asked, [
+    "/api/me 平常 平常",
+    "/api/nodes no-cors include",
+    "/api/nodes 平常 平常",
+    "/api/slow no-cors include",
+    "/api/slow 平常 平常",
+  ])
+  // Sent on to another site, as by a wall to sign in at, the usual kind fails; this one answers with nothing.
+  type = "opaque"
+  await assert.rejects(api("/away"), { status: 0, message: "网络连接失败，稍后再试" })
+  globalThis.fetch = send
+  console.log("what the page asked for ahead is taken up once")
+}
+
 // Foreground priority history queries cut ahead of queued background ones.
 {
   const started: string[] = []
