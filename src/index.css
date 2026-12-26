@@ -293,12 +293,13 @@
 
 /* The pond: the water at the head of the page, behind the header and the
    overview and nowhere else. Its lower edge fades into the page, so the fish
-   swim off into the paper rather than against a line. */
+   swim off into the paper rather than against a line. One below what is laid
+   over a scene, further down. */
 .pond,
 .scene-still-pond {
   position: absolute;
   inset: 0;
-  z-index: -1;
+  z-index: -2;
   width: 100%;
   height: 100%;
   pointer-events: none;
@@ -318,7 +319,7 @@
 .scene-still-realm {
   position: absolute;
   inset: 0;
-  z-index: -1;
+  z-index: -2;
   width: 100%;
   height: 100%;
   pointer-events: none;
@@ -326,17 +327,21 @@
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 160px, #000 calc(100% - 90px), transparent);
   mask-image: linear-gradient(to bottom, transparent, #000 160px, #000 calc(100% - 90px), transparent);
 }
-/* Beside a scrollbar, whose strip is the page's plain colour, the right edge
-   fades as well: the darkened sky and the ground ended there on a line. */
+/* Beside a scrollbar, whose strip is the page's plain colour, the darkened sky
+   and the ground ended on a line. They fade out there, and at the other side
+   alike: at one alone it read as a pale stripe down the page. In an ease rather
+   than a straight ramp, whose start shows as an edge of its own. Laid over the
+   scene in the page's colour: as a second mask it left the last row half
+   unfaded, a hairline across the page on a screen scaled to 125 %. */
 @media (pointer: fine) {
-  .realm,
-  .scene-still-realm {
-    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 160px, #000 calc(100% - 90px), transparent),
-      linear-gradient(to left, transparent, rgb(0 0 0 / 45%) 2rem, #000 6rem);
-    mask-image: linear-gradient(to bottom, transparent, #000 160px, #000 calc(100% - 90px), transparent),
-      linear-gradient(to left, transparent, rgb(0 0 0 / 45%) 2rem, #000 6rem);
-    -webkit-mask-composite: source-in;
-    mask-composite: intersect;
+  .isolate:has(> .realm:not([hidden]))::before {
+    --side: var(--background), color-mix(in srgb, var(--background) 90%, transparent) 1.5rem, color-mix(in srgb, var(--background) 50%, transparent) 5rem, color-mix(in srgb, var(--background) 10%, transparent) 8.5rem, transparent 11rem;
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(to right, var(--side)), linear-gradient(to left, var(--side));
   }
 }
 .realm[hidden] { display: none; }
@@ -370,6 +375,7 @@
 @media (forced-colors: active) {
   .realm,
   .scene-still-realm,
+  .isolate:has(> .realm)::before,
   .isolate:has(> .realm)::after { display: none; }
 }
 

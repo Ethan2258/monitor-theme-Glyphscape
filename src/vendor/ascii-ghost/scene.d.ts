@@ -24,6 +24,8 @@ export function mount(canvas: HTMLCanvasElement, opts?: {
   leftTree?: boolean
   /** [patch] Whether the large tree at the right stands, asked once for each new size. */
   rightTree?: () => boolean
+  /** [patch] How large the graves and their fence stand, 1 as upstream draws them; asked once for each new size. */
+  graves?: () => number
   /** Most frames drawn a second; 0 or absent for every display frame. */
   fps?: number
   /** [patch] What to ask for the next frame instead of requestAnimationFrame, and what cancels it. */

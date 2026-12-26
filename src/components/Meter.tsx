@@ -1,5 +1,6 @@
 import { memo, type ReactNode } from "react"
 
+import { slide } from "@/lib/bar"
 import { HOT } from "@/lib/filter"
 import { share } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -19,7 +20,6 @@ export const Meter = memo(function Meter({ label, pct, foot, empty = "—", warn
   // than reporting 0%. What replaces the percentage depends on the reason:
   // unknown for a node with no metrics, 不限 for a plan with no limit. The bar stops
   // at full while the figure does not, so a plan past its quota reads 209%.
-  const filled = pct === null ? 0 : Math.min(100, Math.max(0, pct))
   const hot = pct !== null && pct >= HOT
   // Where a filter elsewhere counts from a lower share (traffic, at 80 %), the
   // bar says so too, in the warning's own colour.
@@ -40,7 +40,7 @@ export const Meter = memo(function Meter({ label, pct, foot, empty = "—", warn
       <div className="keep-colors mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted">
         <div
           className={cn("h-full w-full rounded-full transition-transform duration-500 motion-reduce:transition-none", hot ? "bg-hot" : warned ? "bg-warn" : "bg-foreground")}
-          style={{ transform: `translateX(${filled - 100}%)` }}
+          style={{ transform: slide(pct, 6) }}
         />
       </div>
       {/* On the narrowest phones a size smaller: two amounts and their unit are

@@ -42,8 +42,14 @@ const options = () => ({
   theme: root.classList.contains("dark") ? "dark" : "light",
   leftTree: false,
   // The large one stands beside the globe. Narrower, the globe is under the list
-  // and the figures go all the way across: its branches ran through their names.
-  rightTree: () => matchMedia("(min-width: 64rem)").matches,
+  // and the figures go all the way across, as they do at any width with the globe
+  // turned off: its branches ran through their names, but where the window is so
+  // wide that it stands past the end of them.
+  rightTree: () => matchMedia(document.querySelector("[data-no-globe]") ? "(min-width: 137.5rem)" : "(min-width: 64rem)").matches,
+  // Small enough that the overview's last line ends above them, wherever they
+  // fall: with the space beneath it (Hero.tsx) the tallest cross there can be
+  // stays clear. At the size upstream draws them one ran into the amounts.
+  graves: () => (matchMedia("(min-width: 40rem)").matches ? 0.65 : 0.4),
   fps: SCENE_FPS,
   requestFrame: requestBeat,
   cancelFrame,

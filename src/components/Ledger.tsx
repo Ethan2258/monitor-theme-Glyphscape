@@ -1,5 +1,6 @@
 import { memo, type ReactNode } from "react"
 
+import { slide } from "@/lib/bar"
 import { FOREVER } from "@/lib/format"
 import type { Reading } from "@/lib/ledger"
 import { cn } from "@/lib/utils"
@@ -33,7 +34,6 @@ export function LedgerLine({ name, className, children }: { name: string; classN
  * since the last push draw again.
  */
 export const LedgerMeter = memo(function LedgerMeter({ label, pct, figure, of, hint, tone, open }: Reading) {
-  const filled = pct === null ? 0 : Math.min(100, Math.max(0, pct))
   const ink = tone === "hot" ? "text-hot" : tone === "warn" ? "text-warn" : ""
   return (
     <div className={ROW} data-tip={hint}>
@@ -49,7 +49,7 @@ export const LedgerMeter = memo(function LedgerMeter({ label, pct, figure, of, h
         <span className="keep-colors h-1 overflow-hidden rounded-full bg-muted">
           <span
             className={cn("block size-full rounded-full transition-transform duration-500 motion-reduce:transition-none", tone === "hot" ? "bg-hot" : tone === "warn" ? "bg-warn" : "bg-ink")}
-            style={{ transform: `translateX(${filled - 100}%)` }}
+            style={{ transform: slide(pct, 4) }}
           />
         </span>
       )}

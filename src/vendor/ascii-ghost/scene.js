@@ -283,7 +283,8 @@ export function mount(canvas, opts = {}) {
     g.beginPath(); g.moveTo(0, H);
     for (let x = 0; x < W + 6; x += 6) g.lineTo(x, hill(x));
     g.lineTo(W, H); g.closePath(); g.fill();
-    const u = S * (embed ? 0.12 : 0.075);
+    const near = opts.graves ? opts.graves() : 1; // [patch] how large the graves and their fence stand
+    const u = S * (embed ? 0.12 : 0.075) * near;
     let x = W * 0.03;
     while (x < W * 0.84) {
       const kind = r(), hgt = u * (0.7 + r() * 0.9), wid = hgt * (0.5 + r() * 0.25), lean = (r() - 0.5) * 0.25;
@@ -313,15 +314,15 @@ export function mount(canvas, opts = {}) {
     const t2 = W * 0.06; // a smaller, bent tree on the other side
     if (opts.leftTree !== false) branch(t2, hill(t2) + 4, -Math.PI / 2 + 0.3, S * 0.13 * big, S * 0.022 * big, 4);
     // a broken iron fence along part of the crest: leaning pickets and a sagging rail
-    const f0 = W * 0.34, f1 = W * 0.62, step = S * 0.022;
+    const f0 = W * 0.34, f1 = W * 0.62, step = S * 0.022 * near;
     g.lineWidth = Math.max(1.5, cw * 0.35);
     for (let x = f0, n = 0; x < f1; x += step, n++) {
       if (r() < 0.14) continue; // missing pickets
-      const hy = hill(x), lean = (r() - 0.5) * 0.35, hgt = S * (0.05 + r() * 0.014);
+      const hy = hill(x), lean = (r() - 0.5) * 0.35, hgt = S * (0.05 + r() * 0.014) * near;
       g.beginPath(); g.moveTo(x, hy + 3); g.lineTo(x + Math.sin(lean) * hgt, hy - Math.cos(lean) * hgt); g.stroke();
     }
     g.beginPath();
-    for (let x = f0; x <= f1; x += step) { const y = hill(x) - S * 0.034 + Math.sin(x / W * 40) * S * 0.004; x === f0 ? g.moveTo(x, y) : g.lineTo(x, y); }
+    for (let x = f0; x <= f1; x += step) { const y = hill(x) - S * 0.034 * near + Math.sin(x / W * 40) * S * 0.004 * near; x === f0 ? g.moveTo(x, y) : g.lineTo(x, y); }
     g.stroke();
   }
 

@@ -70,7 +70,7 @@ export function SceneStage({ hostRef, scene, feed, fish }: {
   return (
     <>
       {rendered === "wraith" ? <Realm /> : rendered === "pond" ? <Pond feed={feed} fish={fish} /> : null}
-      <div ref={stillHostRef} className="pointer-events-none absolute inset-0 -z-1 overflow-hidden" aria-hidden />
+      <div ref={stillHostRef} className="pointer-events-none absolute inset-0 -z-2 overflow-hidden" aria-hidden />
     </>
   )
 }
