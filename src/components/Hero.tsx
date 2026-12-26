@@ -216,6 +216,16 @@ const STATS =
 const TRAFFIC_SHARE = "sm:min-w-[10.75rem] sm:flex-[1.5]"
 const EXPIRY_SHARE = "sm:flex-[1.3]"
 
+/** What went in and what came out, each whole on a line of its own where a column is too narrow for both, and apart where it has the room. */
+function InOut({ rx, tx, quiet }: { rx: string; tx: string; quiet?: string }) {
+  return (
+    <>
+      <span className="whitespace-nowrap">↓<span className="md:ml-[0.12em]">{rx}</span></span>{" "}
+      <span className={cn("whitespace-nowrap md:ml-[0.4em]", quiet)}>↑<span className="md:ml-[0.12em]">{tx}</span></span>
+    </>
+  )
+}
+
 /** Not at the day's rate, an amount's name says so, whole at every width: a line of its own moved the list once the rate came in, and beneath it was cut short. */
 const amountOf = (label: string, rates: Rates, count: number) => (rates.live || !count ? { label } : { label: `${label}（参考）`, tip: rateLine(rates) })
 
@@ -393,16 +403,10 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
 
       <dl data-frame="stats" className={STATS}>
         <Stat share={TRAFFIC_SHARE} label="今日流量" foot={
-          // Likewise: on the narrowest phones the two totals are 6px more than a half.
-          <span>
-            <span className="whitespace-nowrap">累计 ↓{trafficBytes(add((n) => n.total_rx), trafficBase)}</span>{" "}
-            <span className="whitespace-nowrap">↑{trafficBytes(add((n) => n.total_tx), trafficBase)}</span>
-          </span>
+          <span>累计 <InOut rx={trafficBytes(add((n) => n.total_rx), trafficBase)} tx={trafficBytes(add((n) => n.total_tx), trafficBase)} /></span>
         }>
-          {/* Either whole on a line of its own where a phone's half is too narrow for both. */}
           <span className="tnum max-sm:text-base/none">
-            <span className="whitespace-nowrap">↓{trafficBytes(add((n) => n.day_rx), trafficBase)}</span>{" "}
-            <span className="whitespace-nowrap text-muted-foreground">↑{trafficBytes(add((n) => n.day_tx), trafficBase)}</span>
+            <InOut rx={trafficBytes(add((n) => n.day_rx), trafficBase)} tx={trafficBytes(add((n) => n.day_tx), trafficBase)} quiet="text-muted-foreground" />
           </span>
         </Stat>
         <Stat
