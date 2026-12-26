@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import assert from "node:assert/strict"
-import { WATER, wake } from "./wake.ts"
+import { WATER, awaited, wake } from "./wake.ts"
 
 const SPAN = 600_000
 const T = 1_800_000_000_000
@@ -251,6 +251,62 @@ for (const hidden of [89, 95, 105, 119]) for (let s = 0; s < 10; s++) {
 
 // A line needs two points: the second push gives it, two seconds after the first.
 for (const s of [0, 2, 4]) assert.ok(wake([{ at: T + s * 1_000, rx: 1e6, tx: 1e6 }, { at: T + (s + 2) * 1_000, rx: 1e6, tx: 1e6 }], SPAN))
+// Where nothing is known the water says so, rather than lying still as if
+// nothing had moved: before the first reading, and in a gap.
+{
+  const whole = wake(line(Array(12).fill(1e6), Array(12).fill(1e6)), SPAN)
+  assert.deepEqual(whole?.gaps, [])
+  assert.deepEqual(wake(line([1e6, 1e6, 1e6, 1e6], [1e6, 1e6, 1e6, 1e6]), SPAN)?.gaps, [[0, 70]])
+  const at = (minute: number) => ({ at: T - minute * 60_000, rx: 1e6, tx: 1e6 })
+  assert.deepEqual(wake([10, 9, 8, 3, 2, 1, 0].map(at), SPAN)?.gaps, [[20, 70]])
+  // A reading alone at the end has a gap before it and no line of its own.
+  assert.deepEqual(wake([10, 9, 8, 0].map(at), SPAN)?.gaps, [[20, 100]])
+}
+
+// With the history on its way, a sliver at the right edge is not yet shown as
+// the last ten minutes, nor its highest as theirs. A line of a minute is, and
+// so is any where nothing more is coming.
+{
+  const sliver = wake([{ at: T - 4_000, rx: 1e6, tx: 1e6 }, { at: T, rx: 1e6, tx: 1e6 }], SPAN)
+  const minutes = wake(line([1e6, 1e6, 1e6], [1e6, 1e6, 1e6]), SPAN)
+  assert.ok(sliver && minutes)
+  assert.equal(awaited(null, true), true)
+  assert.equal(awaited(sliver, true), true)
+  assert.equal(awaited(minutes, true), false)
+  assert.equal(awaited(sliver, false), false)
+  assert.equal(awaited(null, false), false)
+  // Five seconds of it three minutes ago, as after a page hidden early on, are no more of it for standing further left.
+  const early = wake([180_000, 178_000, 176_000, 0].map((ago) => ({ at: T - ago, rx: 1e6, tx: 1e6 })), SPAN)
+  assert.ok(early)
+  assert.equal(awaited(early, true), true)
+}
+
+// A machine that went quiet four minutes ago: its line ends there, not at the
+// right edge, and no dot says where it is now.
+{
+  const at = (minute: number) => ({ at: T - minute * 60_000, rx: 1e6, tx: 1e6 })
+  const none = (minute: number) => ({ at: T - minute * 60_000, rx: 0, tx: 0, silent: true })
+  const quiet = wake([...[10, 9, 8, 7, 6, 5, 4].map(at), ...[3, 2, 1, 0].map(none)], SPAN)
+  assert.ok(quiet)
+  assert.deepEqual(quiet.gaps, [[60, 100]])
+  assert.equal(Math.max(...xs(quiet.up.line)), 60)
+  assert.equal(quiet.live, false)
+  assert.equal(wake([2, 1, 0].map(at), SPAN)?.live, true)
+  assert.equal(wake([...[12, 11].map(at), none(0)], SPAN), null)
+  // Down for a hundred seconds: no line across them, though its readings stand
+  // nearer than two minutes of the hub with one missing between them.
+  const reboot = wake([...[10, 9, 8, 7, 6, 5, 4].map(at), ...[3.5, 3, 2.5].map(none), ...[2.4, 2, 1, 0].map(at)], SPAN)
+  assert.deepEqual(reboot?.gaps, [[60, 76]])
+  // One reading with silence round it draws nothing, and sets no scale.
+  const burst = wake([...[10, 9, 8].map(at), none(6), { ...at(4), rx: 9e8, tx: 9e8 }, none(3), none(0)], SPAN)
+  assert.deepEqual(burst?.peak, { rx: 1e6, tx: 1e6 })
+  // Where the last stretch of line ends, for a short one alone to be faded in by its own length.
+  assert.equal(reboot?.to, 100)
+  assert.equal(quiet.to, 60)
+  assert.equal(wake([2, 1, 0].map(at), SPAN)?.to, 100)
+  // Come online two minutes ago: nothing is known of the time before.
+  assert.deepEqual(wake([...[10, 8, 6, 4].map(none), ...[2, 1, 0].map(at)], SPAN)?.gaps, [[0, 80]])
+}
 assert.equal(wake([], SPAN), null)
 assert.equal(wake(line([1e6], [1e6]), SPAN), null)
 console.log("wake 校验通过")

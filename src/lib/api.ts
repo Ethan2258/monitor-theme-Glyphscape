@@ -181,7 +181,18 @@ function trimSpeeds(now: number) {
   while (speedHistory.length && speedHistory[0].at < now - SPEED_KEPT) speedHistory.shift()
 }
 
+/** The entry of a list kept from an earlier page, until this one has its own. */
+let cachedEntry: (typeof speedHistory)[number] | null = null
+/** Figures to show at once, of the list an earlier page kept. No push: it says nothing of when, or of a node it lacks. */
+export function sampleCached(nodes: Node[]) {
+  if (speedHistory.length) return
+  sample(nodes)
+  cachedEntry = speedHistory[0]
+}
+
 export function sample(nodes: Node[], at = Date.now()) {
+  if (cachedEntry && speedHistory[0] === cachedEntry) speedHistory.shift()
+  cachedEntry = null
   // A clock set back leaves entries from its future: at the front of the line,
   // they kept everything after them from being trimmed.
   while (speedHistory.length && speedHistory[speedHistory.length - 1].at > at) speedHistory.pop()
@@ -193,16 +204,17 @@ export function sample(nodes: Node[], at = Date.now()) {
   trimSpeeds(at)
 }
 
-/** The throughput line of the nodes `ids`: their sum in each entry kept, with its time. */
-export function throughput(ids: Iterable<number>): { at: number; rx: number; tx: number }[] {
+/** The throughput line of the nodes `ids`: their sum in each entry kept, with its time; `silent` where none of them had a reading. */
+export function throughput(ids: Iterable<number>): { at: number; rx: number; tx: number; silent: boolean }[] {
   const wanted = [...ids]
   return speedHistory.map(({ at, speeds }) => {
-    const total = { at, rx: 0, tx: 0 }
+    const total = { at, rx: 0, tx: 0, silent: true }
     for (const id of wanted) {
       const speed = speeds.get(id)
       if (speed) {
         total.rx += speed.rx
         total.tx += speed.tx
+        total.silent = false
       }
     }
     return total
@@ -356,6 +368,7 @@ const BACKFILL_MAX = 48
  * the history, or one that keeps it from anonymous visitors, simply adds none.
  */
 export async function backfill(ids: number[], from: number, to: number) {
+  expected = false
   if (!ids.length || ids.length > BACKFILL_MAX || to - from < 60_000) return
   // Only where a minute is missing, which a tab hidden for a few seconds
   // leaves none of: each return to the page asked for every node's history,
@@ -375,18 +388,43 @@ export async function backfill(ids: number[], from: number, to: number) {
   const since = asked.key === key && (asked.settled || to - asked.to < 60_000) ? Math.min(to, Math.max(from, asked.to)) : from
   if (widestGap(since, to) <= 60_000) return
   filling = true
+  tellFill()
   let settled = false
   try {
     settled = await fill(ids, from, to)
   } finally {
     filling = false
     asked = { key, to, settled }
+    tellFill()
     const next = again
     again = null
     if (next) await backfill(...next)
   }
 }
 let filling = false
+/** Until the first list has come, whose arrival starts the first fill. */
+let expected = true
+/** Whether the line's history is on its way. */
+export const isFilling = () => filling || expected
+const fillWatchers = new Set<() => void>()
+/** Calls `fn` as a fill starts and as it ends, with what it brought on the line: drawn then, not on the next push. */
+export function onFill(fn: () => void): () => void {
+  fillWatchers.add(fn)
+  return () => void fillWatchers.delete(fn)
+}
+/** How often `onFill` has had something to tell: for one who comes to it late to see that it has missed something. */
+export const fillTurn = () => turns
+let turns = 0
+function tellFill() {
+  turns++
+  fillWatchers.forEach((fn) => fn())
+}
+/** The first list could not be had, nor then the history that comes after it. */
+export function noList() {
+  if (!expected) return
+  expected = false
+  tellFill()
+}
 let asked = { key: "", to: 0, settled: true }
 let again: [number[], number, number] | null = null
 
@@ -508,7 +546,7 @@ export function useNodes() {
     const cached = readNodesSnapshot<Node>()
     if (!cached) return null
     const safe = safeNodes(cached)
-    if (speedHistory.length === 0) sample(safe)
+    sampleCached(safe)
     return safe
   })
   const [error, setError] = useState<string | null>(null)
@@ -600,6 +638,7 @@ export function useNodes() {
         })
         .catch((e: Error) => {
           if (started !== epoch) return
+          noList()
           // A request lost on a dead pooled connection says nothing of an open
           // stream, whose own watchdog reports it going quiet.
           if (e instanceof ApiError && e.status === 0 && socket?.readyState === WebSocket.OPEN) return

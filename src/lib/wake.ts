@@ -10,12 +10,13 @@
 
 import { lineFrom } from "./api.ts"
 
-type Sample = { at: number; rx: number; tx: number }
+/** `silent`: no reading, for a push that carried none of any node asked for. It says when now is, and nothing of the rate. */
+type Sample = { at: number; rx: number; tx: number; silent?: boolean }
 type Point = [number, number]
 /** One side's line, the same filled to the water, and where it is now. */
 export type WakeSide = { line: string; area: string; now: Point }
-/** `from` is where across the box the lines begin. */
-export type Wake = { up: WakeSide; down: WakeSide; from: number; peak: { rx: number; tx: number } }
+/** `from` is where across the box the lines begin, `to` where the last stretch of them ends; `gaps`, the stretches of it no line crosses, that one before them included; `live`, whether the newest reading is of now. */
+export type Wake = { up: WakeSide; down: WakeSide; from: number; to: number; live: boolean; gaps: [number, number][]; peak: { rx: number; tx: number } }
 
 /** The waterline's height in the box. */
 export const WATER = 50
@@ -57,12 +58,14 @@ function outline(run: Sample[], pick: (s: Sample) => number, top: number): Sampl
  * This far apart, two readings have a minute between them that the hub does not
  * have either (`backfill`, api.ts), and no line. It leaves out those of its
  * minutes within half a minute of a push, so up to there none need be missing.
+ * Nor is there a line across a silent push, however near the readings either side.
  */
 const GAP = 120_000
-function unbroken(history: Sample[]): Sample[][] {
+function unbroken(pushes: Sample[]): Sample[][] {
   const runs: Sample[][] = []
-  history.forEach((s, i) => {
-    if (i && s.at - history[i - 1].at < GAP) runs[runs.length - 1].push(s)
+  pushes.forEach((s, i) => {
+    if (s.silent) return
+    if (i && !pushes[i - 1].silent && s.at - pushes[i - 1].at < GAP) runs[runs.length - 1].push(s)
     else runs.push([s])
   })
   return runs
@@ -93,26 +96,36 @@ function curve(p: Point[]): string {
 }
 
 /** The last `span` ms of `history`, or null while it holds no line: that takes two readings with no gap between them. */
-export function wake(history: Sample[], span: number): Wake | null {
-  if (!history.length) return null
+export function wake(pushes: Sample[], span: number): Wake | null {
+  const newest = pushes.findLast((s) => !s.silent)
+  if (!newest) return null
   // On a time axis: the newest at the right edge, `span` back at the left. A
   // history shorter than that starts part-way across rather than stretching a
   // few seconds over the whole width.
-  const newest = history[history.length - 1]
-  const end = newest.at, start = end - span
+  const end = pushes[pushes.length - 1].at, start = end - span
   // From one reading before the window on, for the point at its left edge.
-  const from = history.findIndex((s) => s.at >= start)
-  const runs = unbroken(history.slice(Math.max(0, from - 1))).filter((run) => run.length > 1 && run[run.length - 1].at > start)
+  const from = pushes.findIndex((s) => s.at >= start)
+  const runs = unbroken(pushes.slice(Math.max(0, from - 1))).filter((run) => run.length > 1 && run[run.length - 1].at > start)
   if (!runs.length) return null
   // Of what is drawn: a reading alone between two gaps would press the lines flat
-  // under a figure nobody could find on them.
-  const seen = [...runs.flat().filter((s) => s.at >= start), newest]
+  // under a figure nobody could find on them. The dots show the newest, if it is of now.
+  const live = newest.at === end
+  const seen = [...runs.flat().filter((s) => s.at >= start), ...(live ? [newest] : [])]
   const peak = { rx: Math.max(...seen.map((s) => s.rx)), tx: Math.max(...seen.map((s) => s.tx)) }
   const top = Math.max(peak.rx, peak.tx, 1)
+  const across = (at: number) => round2(100 - ((end - at) / span) * 100)
+  const gaps: Wake["gaps"] = []
+  let reached = 0
+  for (const run of runs) {
+    // Less than a hundredth of the width is a line that starts a few seconds in.
+    if (across(run[0].at) - reached >= 1) gaps.push([reached, across(run[0].at)])
+    reached = across(run[run.length - 1].at)
+  }
+  if (100 - reached >= 1) gaps.push([reached, 100])
   const side = (key: "rx" | "tx", away: 1 | -1): WakeSide & { from: number } => {
     // Held to its highest in view: the point at the left edge, worked out between
     // two, can be most of a burst just before it.
-    const point = (s: Sample): Point => [round2(100 - ((end - s.at) / span) * 100), round2(WATER + away * (Math.min(s[key], peak[key]) / top) * REACH)]
+    const point = (s: Sample): Point => [across(s.at), round2(WATER + away * (Math.min(s[key], peak[key]) / top) * REACH)]
     const lines = runs.map((run) => lineFrom(outline(run, (s) => s[key], top), start).map(point))
     const drawn = lines.map(curve)
     return {
@@ -123,5 +136,13 @@ export function wake(history: Sample[], span: number): Wake | null {
     }
   }
   const up = side("tx", -1), down = side("rx", 1)
-  return { up, down, from: Math.min(up.from, down.from), peak }
+  return { up, down, from: Math.min(up.from, down.from), to: reached, live, gaps, peak }
 }
+
+/**
+ * Whether to wait with `drawn`: the history is on its way (`filling`), and there
+ * is less than a minute of line. Drawn at once, that was a sliver at the right
+ * edge of still water, under "十分钟前" and a highest that was a few seconds'.
+ */
+export const awaited = (drawn: Wake | null, filling: boolean) =>
+  filling && (!drawn || drawn.gaps.reduce((sum, [from, to]) => sum + to - from, 0) > 90)

@@ -1,17 +1,18 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react"
+import { memo, startTransition, useEffect, useMemo, useRef, useState } from "react"
 import { InIcon, OutIcon } from "@/components/icons"
 
 import { daysLeft, deployed } from "@/components/NodeCard"
 import { Regions } from "@/components/Regions"
-import { SPEED_WINDOW, throughput, type Node } from "@/lib/api"
+import { fillTurn, isFilling, onFill, SPEED_WINDOW, throughput, type Node } from "@/lib/api"
 import { monthly, rateLine, remaining, sum, type Rates } from "@/lib/cost"
 import { cancelFrame, requestBeat } from "@/lib/beat"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter, prefetchDetailHistory } from "@/lib/detail-cache"
 import { expiryText, expiryTone, money, pct, rate, trafficBytes } from "@/lib/format"
 import { HOT } from "@/lib/filter"
+import { whenStill } from "@/lib/still"
 import { headlines } from "@/lib/trouble"
 import { cn, showList } from "@/lib/utils"
-import { wake, WATER } from "@/lib/wake"
+import { awaited, wake, WATER } from "@/lib/wake"
 
 /**
  * A figure that rolls to each new value over about half a second, easing out,
@@ -73,8 +74,20 @@ function Figure({ text, className }: { text: string; className?: string }) {
   )
 }
 
-/** Nothing at `from`, whole a seventh of the width on, or half-way along a line shorter than two of those. */
-const fadeIn = (from: number) => `linear-gradient(to right, transparent ${from}%, #000 ${from + Math.min(14, (100 - from) / 2)}%)`
+/** Whether the line's history is on its way; draws again as it starts and as it is in. */
+function useFilling(): boolean {
+  const [, setTurn] = useState(fillTurn)
+  useEffect(() => {
+    const draw = () => whenStill("fill", () => startTransition(() => setTurn(fillTurn())))
+    // One may have ended between the first render and here.
+    draw()
+    return onFill(draw)
+  }, [])
+  return isFilling()
+}
+
+/** Nothing at `from`, whole a seventh of the width on, or half-way along a line that ends, at `to`, before two of those. */
+const fadeIn = (from: number, to: number) => `linear-gradient(to right, transparent ${from}%, #000 ${from + Math.min(14, (to - from) / 2)}%)`
 
 /**
  * The fleet's throughput over the last ten minutes, as a wake on still water:
@@ -83,22 +96,32 @@ const fadeIn = (from: number) => `linear-gradient(to right, transparent ${from}%
  * edge a dot marks each line where it is now. Beneath, the highest of either, so
  * that the line has a measure.
  */
-const Wake = memo(function Wake({ series }: { series: { at: number; rx: number; tx: number }[] }) {
-  const drawn = useMemo(() => wake(series, SPEED_WINDOW), [series])
+const Wake = memo(function Wake({ series, filling }: { series: ReturnType<typeof throughput>; filling: boolean }) {
+  const line = useMemo(() => wake(series, SPEED_WINDOW), [series])
+  const drawn = awaited(line, filling) ? null : line
+  // Where the water changes: still up to the first of these, dashed to the second, and so on.
+  const water = [0, ...(drawn?.gaps ?? [[0, 100]]).flat(), 100]
   return (
     <div className="mt-4">
       <div className="relative h-14 sm:h-20">
-        {/* The water itself. Dashed until there is a line to draw: the hub's
-            history usually gives one at once; without it, the second push does,
-            two seconds after the first. */}
-        <div className={cn("absolute inset-x-0 top-1/2 border-t", drawn ? "border-foreground/20" : "border-dashed border-foreground/35")} />
+        {/* The water itself, dashed wherever there is no line: all of it until
+            the hub's history is in, or without one until the second push. The
+            stretches are cut from lines of the whole width: dashes are fitted to
+            the length of theirs, and one that grew at each push flickered. */}
+        {water.slice(1).map((to, i) => to > water[i] && (
+          <div
+            key={i}
+            className={cn("absolute inset-x-0 top-1/2 border-t", i % 2 ? "border-dashed border-foreground/35" : "border-foreground/20")}
+            style={water.length > 2 ? { clipPath: `inset(-1px ${100 - to}% -1px ${water[i]}%)` } : undefined}
+          />
+        ))}
         {drawn && (
           <>
             <svg
               viewBox="0 0 100 100"
               preserveAspectRatio="none"
               className="absolute inset-0 size-full"
-              style={{ maskImage: fadeIn(drawn.from) }}
+              style={{ maskImage: fadeIn(drawn.from, drawn.to) }}
               aria-hidden
             >
               <defs>
@@ -120,8 +143,8 @@ const Wake = memo(function Wake({ series }: { series: { at: number; rx: number; 
             {/* Outside the drawing, whose box is stretched and would make them
                 ovals. With next to nothing moving each rests on its own side of
                 the water, where at the lines' ends one hid the other. */}
-            <span className="keep-colors absolute -right-0.75 size-1.5 -translate-y-1/2 rounded-full bg-tx" style={{ top: `min(${drawn.up.now[1]}%, ${WATER}% - 3px)` }} />
-            <span className="keep-colors absolute -right-0.75 size-1.5 -translate-y-1/2 rounded-full bg-rx" style={{ top: `max(${drawn.down.now[1]}%, ${WATER}% + 3px)` }} />
+            {drawn.live && <span className="keep-colors absolute -right-0.75 size-1.5 -translate-y-1/2 rounded-full bg-tx" style={{ top: `min(${drawn.up.now[1]}%, ${WATER}% - 3px)` }} />}
+            {drawn.live && <span className="keep-colors absolute -right-0.75 size-1.5 -translate-y-1/2 rounded-full bg-rx" style={{ top: `max(${drawn.down.now[1]}%, ${WATER}% + 3px)` }} />}
           </>
         )}
       </div>
@@ -132,7 +155,7 @@ const Wake = memo(function Wake({ series }: { series: { at: number; rx: number; 
             <span className="tnum">最高 ↓ {rate(drawn.peak.rx)} ↑ {rate(drawn.peak.tx)}</span>
             <span>现在</span>
           </>
-        ) : "正在记录最近十分钟的网速…"}
+        ) : filling ? "正在读取最近十分钟的网速…" : "还没有最近十分钟的网速"}
       </div>
     </div>
   )
@@ -228,6 +251,7 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
   const add = (pick: (n: Node) => number) => nodes.reduce((total, n) => total + pick(n), 0)
   // Mixed providers have no shared base. Keep the existing 1024 display for their sum.
   const trafficBase = nodes.every((n) => n.traffic_base === 1000) ? 1000 : 1024
+  const filling = useFilling()
   // Summed once, for the live figures and for the line beneath them.
   const history = throughput(nodes.map((n) => n.id))
   const now = history.at(-1) ?? { rx: 0, tx: 0 }
@@ -315,7 +339,7 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
           </div>
         ))}
       </div>
-      <Wake series={history} />
+      <Wake series={history} filling={filling} />
 
       {/* Tighter on a phone, where the overview and the chips all come before
           the first card. */}
