@@ -357,6 +357,8 @@ export function openAdmin(e: ClickLike) {
       // The panel's colours now, though the root's classes may be as they were.
       tint()
       history.pushState({}, "", "/admin/nodes")
+      // The panel leaves its way back to the browser; the status page does not (App.tsx).
+      history.scrollRestoration = "auto"
       addEventListener(
         "popstate",
         () => {

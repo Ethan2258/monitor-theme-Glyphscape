@@ -173,18 +173,40 @@ function entryKey() {
   return k
 }
 
-// Where the list was when the tab was reloaded, or left for another site and
-// come back to. The browser finds its way there by itself only if the page is
-// tall enough soon enough, which a page drawn by a script hardly ever is.
+// The way back is all the page's own. The browser goes there before the page to
+// come has been drawn: back from a node, its page jumped by as far as the list
+// had been scrolled, and only then made way for it.
+history.scrollRestoration = "manual"
+// Where a page was when the tab was reloaded, or left for another site and come
+// back to.
 const LEFT_KEY = "inkpond:left"
 keepWithList(LEFT_KEY, () => {
   const k = (history.state as EntryState)?.k
-  return k && scrollY > 0 && routeOf().id === null ? { k, top: scrollY } : null
+  return k && scrollY > 0 ? { k, top: scrollY } : null
 })
 const resumed = (() => {
   const left = readKept(LEFT_KEY) as { k?: string; top?: number } | null
-  return opened.id === null && left?.k && left.k === (history.state as EntryState)?.k ? Number(left.top) || 0 : 0
+  return left?.k && left.k === (history.state as EntryState)?.k ? Number(left.top) || 0 : 0
 })()
+
+let settling: ReturnType<typeof setTimeout> | undefined
+/**
+ * Scrolls a page just drawn to where it was left, and keeps it tall enough for
+ * that for a second: a node's charts are still to come, and Safari lays out the
+ * cards it first comes to without their rows for a moment. Too short meanwhile,
+ * the page was back near its top.
+ */
+function returnTo(top: number) {
+  const { style } = document.body
+  const settle = () => void (style.minHeight = "")
+  clearTimeout(settling)
+  settle()
+  if (top > 0) {
+    style.minHeight = `${Math.max(document.documentElement.scrollHeight, routeOf().id === null ? 0 : top + innerHeight)}px`
+    settling = setTimeout(settle, 1000)
+  }
+  scrollTo(0, top)
+}
 
 function useNodeRoute() {
   const [route, setRoute] = useState(() => ({ ...routeOf(), navigated: false }))
@@ -212,8 +234,6 @@ function useNodeRoute() {
       const from = current.current.id
       const next = { ...routeOf(), navigated: true }
       current.current = next
-      // Still the list's scroll: the browser restores the next entry's only
-      // once this handler has run.
       if (from === null && next.id !== null) leaveList(scrollY)
       entry.current = entryKey()
       if (next.id === from) return setRoute(next)
@@ -229,7 +249,7 @@ function useNodeRoute() {
     const next = arrive.current
     if (next) {
       arrive.current = null
-      scrollTo(0, next.top)
+      returnTo(next.top)
       if (next.charts && !revealCharts(false)) revealChartsSoon()
       // Keyboard and screen-reader visitors land on the node's name, or back on
       // the card they opened, rather than at the top of the document.
@@ -276,7 +296,7 @@ function useNodeRoute() {
         scrollTo({ top: 0, behavior: MOTION.matches ? "instant" : "smooth" })
         return
       }
-      history.replaceState({}, "", tab === "latency" ? `/node/${next}?tab=latency` : `/node/${next}`)
+      history.replaceState(history.state, "", tab === "latency" ? `/node/${next}?tab=latency` : `/node/${next}`)
       const target = { id: next, tab, navigated: current.current.navigated }
       current.current = target
       setRoute(target)
@@ -306,7 +326,7 @@ function useNodeRoute() {
     const id = current.current.id
     if (id === null || current.current.tab === tab) return
     const path = tab === "latency" ? `/node/${id}?tab=latency` : `/node/${id}`
-    if (location.pathname + location.search !== path) history.replaceState({}, "", path)
+    if (location.pathname + location.search !== path) history.replaceState(history.state, "", path)
     const next = { id, tab, navigated: current.current.navigated }
     current.current = next
     setRoute(next)
@@ -679,7 +699,7 @@ export default function App() {
 
   // At once, with all the cards there: they are of the list this tab last had.
   useLayoutEffect(() => {
-    if (resumed) scrollTo(0, resumed)
+    if (resumed) returnTo(resumed)
   }, [])
 
   useEffect(() => syncTitle(selected?.name, siteName), [selected?.name, siteName])
