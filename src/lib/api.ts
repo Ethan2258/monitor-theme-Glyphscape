@@ -627,10 +627,10 @@ export function useNodes() {
         })
         .catch((e: Error) => {
           if (started !== epoch) return
+          noList()
           // A request lost on a dead pooled connection says nothing of an open
           // stream, whose own watchdog reports it going quiet.
           if (e instanceof ApiError && e.status === 0 && socket?.readyState === WebSocket.OPEN) return
-          noList()
           setError(e.message)
           if (e instanceof ApiError && e.status === 401) setClosed(true)
         })

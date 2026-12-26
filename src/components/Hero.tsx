@@ -86,8 +86,8 @@ function useFilling(): boolean {
   return isFilling()
 }
 
-/** Nothing at `from`, whole a seventh of the width on, or half-way along a line shorter than two of those. */
-const fadeIn = (from: number) => `linear-gradient(to right, transparent ${from}%, #000 ${from + Math.min(14, (100 - from) / 2)}%)`
+/** Nothing at `from`, whole a seventh of the width on, or half-way along a line that ends, at `to`, before two of those. */
+const fadeIn = (from: number, to: number) => `linear-gradient(to right, transparent ${from}%, #000 ${from + Math.min(14, (to - from) / 2)}%)`
 
 /**
  * The fleet's throughput over the last ten minutes, as a wake on still water:
@@ -121,7 +121,7 @@ const Wake = memo(function Wake({ series, filling }: { series: ReturnType<typeof
               viewBox="0 0 100 100"
               preserveAspectRatio="none"
               className="absolute inset-0 size-full"
-              style={{ maskImage: fadeIn(drawn.from) }}
+              style={{ maskImage: fadeIn(drawn.from, drawn.to) }}
               aria-hidden
             >
               <defs>
