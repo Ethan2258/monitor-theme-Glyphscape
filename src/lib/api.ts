@@ -706,6 +706,7 @@ export function useNodes() {
     // browser's six connections to the host. Per epoch, so one left hanging
     // from before the page was hidden does not hold back the fetch on return.
     let fetching = -1
+    let refused = false
     const fetchOnce = () => {
       if (fetching === epoch) return
       const started = (fetching = epoch)
@@ -723,8 +724,12 @@ export function useNodes() {
           // A request lost on a dead pooled connection says nothing of an open
           // stream, whose own watchdog reports it going quiet.
           if (e instanceof ApiError && e.status === 0 && socket?.readyState === WebSocket.OPEN) return
+          // The reader is on the way to the panel (App.tsx): an error only if they are still here at the next.
+          if (e instanceof ApiError && e.status === 401 && !refused) {
+            refused = true
+            return setClosed(true)
+          }
           setError(e.message)
-          if (e instanceof ApiError && e.status === 401) setClosed(true)
         })
         .finally(() => {
           if (fetching === started) fetching = -1
