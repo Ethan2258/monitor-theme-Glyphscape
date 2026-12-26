@@ -8,6 +8,8 @@ export type Sky = {
   resize(): void
   /** Draws a frame at once. */
   redraw(): void
+  /** Runs the scene on by `sec` seconds in steps of `dt`, then draws it. */
+  simulate(sec: number, dt?: number): void
   /** With a duration (ms) the scene blends to the new palette while the ghosts keep moving. */
   setTheme(light: boolean, opts?: { duration?: number }): Promise<void>
   /** Paints a theme's static layers ahead of time, so switching never stalls. */
@@ -20,7 +22,7 @@ export type Sky = {
 export function mount(canvas: HTMLCanvasElement, opts?: {
   theme?: "dark" | "light"
   leftTree?: boolean
-  /** [patch] Whether the large tree at the right stands, asked on each new size. */
+  /** [patch] Whether the large tree at the right stands, asked once for each new size. */
   rightTree?: () => boolean
   /** Most frames drawn a second; 0 or absent for every display frame. */
   fps?: number

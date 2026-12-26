@@ -136,6 +136,7 @@ export function mount(canvas, opts = {}) {
   // so route swaps reuse them in <1 ms instead of rebuilding graves and dithering each time.
   const sizeCaches = new Map();
   let kept = null; // the one of the size on show
+  let tall = true; // whether the large tree stands at that size
   const freeLayers = (of) => {
     for (const c of Object.values(of.caches)) c.bg.width = c.bg.height = 0;
     if (of.outline) of.outline.width = of.outline.height = 0;
@@ -219,6 +220,7 @@ export function mount(canvas, opts = {}) {
     const sizeKey = `${W}x${H}@${dpr}`; // [patch]
     kept = sizeCaches.get(sizeKey);
     if (!kept) {
+      tall = opts.rightTree?.() !== false; // asked once a size: the cells and the outline show the same trees
       buildGround();
       const groundTile = new Uint8Array(tiles.length);
       for (let k = 0; k < n; k++) if (ground[k] > 0) groundTile[(((k / cols) | 0) / TILE_Y | 0) * tileCols + (((k % cols) / TILE_X) | 0)] = 1;
@@ -227,9 +229,10 @@ export function mount(canvas, opts = {}) {
         freeLayers(sizeCaches.get(oldest));
         sizeCaches.delete(oldest);
       }
-      sizeCaches.set(sizeKey, kept = { ground, hillRow, groundTile, outline: null, caches: {} });
+      kept = { tall, ground, hillRow, groundTile, outline: null, caches: {} };
     }
-    ({ ground, hillRow, groundTile, outline, caches } = kept);
+    sizeCaches.delete(sizeKey); sizeCaches.set(sizeKey, kept); // the one last shown goes last
+    ({ tall, ground, hillRow, groundTile, outline, caches } = kept);
     prewarm();
 
     if (rec) ghosts = recordCast();
@@ -306,7 +309,7 @@ export function mount(canvas, opts = {}) {
       const n2 = 2 + (r() < 0.35 ? 1 : 0);
       for (let i = 0; i < n2; i++) branch(x1, y1, ang + (r() - 0.5) * 1.3 - 0.08, len * (0.62 + r() * 0.15), wdt * 0.62, depth - 1);
     };
-    if (opts.rightTree?.() !== false) /* [patch] */ branch(tx, hill(tx) + 4, -Math.PI / 2 - 0.12, S * 0.22 * big, S * 0.035 * big, 5);
+    if (tall) /* [patch] opts.rightTree */ branch(tx, hill(tx) + 4, -Math.PI / 2 - 0.12, S * 0.22 * big, S * 0.035 * big, 5);
     const t2 = W * 0.06; // a smaller, bent tree on the other side
     if (opts.leftTree !== false) branch(t2, hill(t2) + 4, -Math.PI / 2 + 0.3, S * 0.13 * big, S * 0.022 * big, 4);
     // a broken iron fence along part of the crest: leaning pickets and a sagging rail
@@ -369,6 +372,7 @@ export function mount(canvas, opts = {}) {
       const c = document.createElement("canvas"); c.width = canvas.width; c.height = canvas.height;
       paintTheme(c.getContext("2d"), blendThemes(THEMES.dark, THEMES.light, 0.5), time);
       c.width = c.height = 0;
+      dropBacks(P.key); // [patch] a still scene draws no next frame that would let them go
     }];
     if (layer) jobs.unshift(setLayer);
     else { // Making a WebGL context waits for all the GPU has queued, up to 0.4 s in a page's first moments: later
@@ -457,7 +461,7 @@ export function mount(canvas, opts = {}) {
     } else {
       const grad = v.createRadialGradient(W / 2, H * 0.45, S * 0.3, W / 2, H * 0.45, Math.hypot(W, H) * 0.62);
       grad.addColorStop(0, rgba(pal.edge, 0)); grad.addColorStop(1, rgba(pal.edge, pal.edge[3]));
-      v.fillStyle = grad; v.fillRect(0, 0, W + 1, H + 1);
+      v.fillStyle = grad; v.fillRect(0, 0, W + 1, H + 1); // [patch]
     }
     if (!embed) { dither(bg); dither(vg); } // grain on the README would show GitHub's flat colour as a frame
     if (rec) return (caches[key] = { bg, vg });
@@ -1571,7 +1575,7 @@ export function mount(canvas, opts = {}) {
     lastWidth = w;
     layout(w, h, r);
     // [patch] A still scene runs on unseen for a few seconds where a new width may have left its wraiths outside.
-    if (reducedMotion.matches && time && !sameWidth) for (let i = 0; i < 40; i++) advance(0.05, false);
+    if (reducedMotion.matches && time && !sameWidth) { for (let i = 0; i < 40; i++) advance(0.05, false); flash = 0; } // and never stops in a flash of lightning
     // [patch] The first time too: a scene switch mounts it and captures it in the same frame.
     rollFog(time, 0); updateGhosts(time, 0); drawScene(time); // a resized canvas is empty: fill it now, not at the next frame due
   };
@@ -1605,11 +1609,11 @@ export function mount(canvas, opts = {}) {
     faces = document.fonts.size;
     if ([...document.fonts].some((f) => f.status === "loaded" && ours(f))) newFont();
   }
-  const onRestored = () => { noiseTile = null; refresh(); }; // the GPU lost what it held, the kept layers with it
+  const onRestored = () => { noiseTile = null; refresh(); }; // the GPU lost what it held, the kept layers with it; [patch] `refresh` drops the outlines too
   canvas.addEventListener("contextrestored", onRestored);
 
   const sight = typeof IntersectionObserver === "function"
-    ? new IntersectionObserver(([e]) => { inView = e.isIntersecting; if (inView) { measure(); wake(); } })
+    ? new IntersectionObserver(([e]) => { inView = e.isIntersecting; if (inView) { measure(); wake(); } }) // [patch] wake
     : null;
   if (sight) sight.observe(canvas);
 
@@ -1664,7 +1668,7 @@ export function mount(canvas, opts = {}) {
   }
   function frame(now) {
     // rAF timestamps can land just before the last one; never step backwards
-    const dt = clamp((now - lastNow) / 1000, 0, 0.05);
+    const dt = clamp((now - lastNow) / 1000, 0, 0.05); // [patch] no slower pace for reduced motion: that scene is still
     lastNow = now;
     const t0 = performance.now();
     advance(dt);
@@ -1683,6 +1687,7 @@ export function mount(canvas, opts = {}) {
     if (reducedMotion.matches) {
       raf = 0;
       if (!time) for (let t = 0; t < 4; t += 0.05) advance(0.05, false);
+      flash = 0;
       drawScene(time);
       return;
     }
@@ -1731,7 +1736,7 @@ export function mount(canvas, opts = {}) {
       layer = false;
       if (document.fonts) document.fonts.removeEventListener("loadingdone", onFont);
       canvas.removeEventListener("contextrestored", onRestored);
-      dropFrame(raf);
+      dropFrame(raf); // [patch]
       clearTimeout(resizeTimer);
       cancelAnimationFrame(resizeFrame); // [patch]
       reducedMotion.removeEventListener("change", wake); // [patch]
