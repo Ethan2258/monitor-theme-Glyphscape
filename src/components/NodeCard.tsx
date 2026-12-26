@@ -1,5 +1,5 @@
 import { memo, type ReactNode } from "react"
-import { BackIcon, InIcon, OutIcon } from "@/components/icons"
+import { BackIcon } from "@/components/icons"
 
 import { Badge } from "@/components/ui/badge"
 import { Card } from "@/components/ui/card"
@@ -100,6 +100,9 @@ const StatusBadge = memo(function StatusBadge({ word, label, full, tone, bare = 
     // no longer current.
     <Badge
       data-tip={full}
+      role="img"
+      // The exact figure, shown on hover, read out with the rest.
+      aria-label={[word, label, full !== word && full].filter(Boolean).join("，")}
       // On a card, without the outline: nine of them down a page looked like
       // buttons, and nothing happens to one that is pressed.
       className={cn("tnum shrink-0 gap-1.5 font-normal", bare && "border-transparent! px-0!", tone === "online" ? "text-foreground" : "text-muted-foreground")}
@@ -114,10 +117,8 @@ const StatusBadge = memo(function StatusBadge({ word, label, full, tone, bare = 
           says online and the word gives its room to the node's name. Not
           offline: its dot is 1.1:1 from the online one, too close to tell by
           colour alone. A wider card, and the node page, keep it. */}
-      <span className={cn(label && tone === "online" && "@max-[22rem]:sr-only")}>{word}</span>
+      <span className={cn(label && tone === "online" && "@max-[22rem]:hidden")}>{word}</span>
       {label && <span>{label}</span>}
-      {/* The exact figure, shown on hover, read out with the badge. */}
-      {full && full !== word && <span className="sr-only">，{full}</span>}
     </Badge>
   )
 })
@@ -311,9 +312,9 @@ export function Meters({ node, className }: { node: Node; className: string }) {
 function InOut({ name, rx, tx, className }: { name: string; rx: string; tx: string; className?: string }) {
   return (
     <LedgerLine name={name} className={className}>
-      <div className="tnum flex justify-between gap-2 whitespace-nowrap">
-        <span className="inline-flex items-center gap-1"><InIcon className="size-3 text-muted-foreground" /><span className="sr-only">下行 </span>{rx}</span>
-        <span className="inline-flex items-center gap-1"><OutIcon className="size-3 text-muted-foreground" /><span className="sr-only">上行 </span>{tx}</span>
+      <div className="tnum flex justify-between gap-2 whitespace-nowrap" role="img" aria-label={`下行 ${rx}，上行 ${tx}`}>
+        <span><span className="text-muted-foreground">↓</span> {rx}</span>
+        <span><span className="text-muted-foreground">↑</span> {tx}</span>
       </div>
     </LedgerLine>
   )

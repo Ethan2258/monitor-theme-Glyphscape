@@ -194,7 +194,8 @@ function ProbeRow({ line, hours }: { line: ProbeLine; hours: number }) {
   const summary = `最近 ${hours} 小时${line.loss > 0 ? ` · 丢包 ${line.loss.toFixed(1)} %` : ""}${line.clear != null ? `\n顺畅时 ${ms(line.clear)}（近 ${line.clearOf} 小时最快的一成）` : line.clear === null && line.slots.some((v) => typeof v === "number") ? "\n灰：数据还少，暂不比较快慢" : ""}\n绿：和顺畅时差不多 · 黄：明显变慢 · 红：慢很多或超时`
   return (
     <div className={PING_ROW}>
-      <span className="max-w-22 truncate text-muted-foreground transition-colors group-hover/ping:text-foreground" data-tip={`${line.name} · ${summary}`}>{line.name}</span>
+      {/* Cut off only where it could be too long: see Ledger.tsx. */}
+      <span className={cn("max-w-22 text-muted-foreground transition-colors group-hover/ping:text-foreground", line.name.length > 5 ? "truncate" : "whitespace-nowrap")} data-tip={`${line.name} · ${summary}`}>{line.name}</span>
       <span
         className="strip keep-colors h-2.5 min-w-0"
         style={{ backgroundImage: blocks(line) }}

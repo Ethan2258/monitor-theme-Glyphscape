@@ -10,7 +10,7 @@ function Badge({ className, ...props }: React.ComponentProps<"span">) {
     <span
       data-slot="badge"
       className={cn(
-        "inline-flex w-fit shrink-0 items-center justify-center overflow-hidden rounded-full border border-border px-2 py-0.5 text-xs whitespace-nowrap [&>svg]:pointer-events-none [&>svg]:size-3",
+        "inline-flex w-fit shrink-0 items-center justify-center rounded-full border border-border px-2 py-0.5 text-xs whitespace-nowrap [&>svg]:pointer-events-none [&>svg]:size-3",
         className
       )}
       {...props}
