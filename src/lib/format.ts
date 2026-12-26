@@ -104,6 +104,9 @@ export function pct(figure: string | number): string {
   return `${figure}\u00a0%`
 }
 
+/** How full, as every meter writes it: one decimal under ten, and no further than ">999 %", past which a card's column ends. */
+export const share = (p: number) => pct(p >= 999.5 ? ">999" : p.toFixed(p < 9.95 ? 1 : 0))
+
 /** The load averages, each at most four characters wide: with two decimals throughout, a busy machine's third was cut off. */
 export const loads = (averages: readonly number[]) =>
   averages.map((n) => n.toFixed(n < 9.995 ? 2 : n < 99.95 ? 1 : 0)).join(" ")
@@ -166,6 +169,16 @@ export function money(amount: number, currency: string): string {
     // unchecked when written through the API.
     return `${currency} ${amount.toFixed(2)}`.trim()
   }
+}
+
+/**
+ * A price for a card's row, the exact one in its hint: without cents from a
+ * thousand up, where they push the billing cycle off the end; nor from a hundred
+ * up in one converted at the day's rate, whose cents are not to be had anyway.
+ */
+export function price(amount: number, currency: string, converted = false): string {
+  const whole = amount >= (converted ? 100 : 1000)
+  return `${converted ? "≈" : ""}${money(whole ? Math.round(amount) : amount, currency).replace(whole ? /\.00$/ : "", "")}`
 }
 
 // Hub 1.3.0 and earlier store only these names; later hubs store any other

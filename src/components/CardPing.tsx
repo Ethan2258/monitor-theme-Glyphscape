@@ -1,6 +1,5 @@
 import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 
-import { LEDGER_NAME, LEDGER_ROW } from "@/components/Ledger"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter } from "@/lib/detail-cache"
 import { useHubOffset } from "@/lib/clock"
 import { pct } from "@/lib/format"
@@ -144,13 +143,21 @@ function hhmm(sec: number): string {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`
 }
 
-/** A probe's row, on the card's columns: name, strip, then latest and loss over the last two. */
+// The columns of the card's other rows (Ledger.tsx), so the strips run on from
+// the bars: the name, the strip with all the room there is, then the figure,
+// where those have two. Only a name longer than theirs takes more, of the strip.
+// A browser without subgrid (Chrome before 117) gets the same three, set.
+const PING_GRID = "grid grid-cols-[minmax(3rem,auto)_minmax(0,1fr)_minmax(5.75rem,auto)] gap-x-2 gap-y-1.5"
+const PING_ROW =
+  "col-span-3 grid grid-cols-[3rem_minmax(0,1fr)_5.75rem] items-center gap-x-2 supports-[grid-template-columns:subgrid]:grid-cols-subgrid"
+
+/** A probe's row: name, strip, latest, loss. */
 function ProbeRow({ line, hours }: { line: ProbeLine; hours: number }) {
   const step = (hours * 3600) / SLOTS
   const summary = `最近 ${hours} 小时${line.loss > 0 ? ` · 丢包 ${line.loss.toFixed(1)} %` : ""}${line.clear != null ? `\n顺畅时 ${ms(line.clear)}（近 ${line.clearOf} 小时最快的一成）` : line.clear === null && line.slots.some((v) => typeof v === "number") ? "\n灰：数据还少，暂不比较快慢" : ""}\n绿：和顺畅时差不多 · 黄：明显变慢 · 红：慢很多或超时`
   return (
-    <div className={LEDGER_ROW}>
-      <span className={cn(LEDGER_NAME, "transition-colors group-hover/ping:text-foreground")} data-tip={`${line.name} · ${summary}`}>{line.name}</span>
+    <div className={PING_ROW}>
+      <span className="max-w-22 truncate text-muted-foreground transition-colors group-hover/ping:text-foreground" data-tip={`${line.name} · ${summary}`}>{line.name}</span>
       {/* No hint of its own, and no gaps to fall into: the 1 px hairline after
           each bar is the slot's own padding, which its colour stops short of,
           so a pointer sweeping across goes slot to slot. One element a slot:
@@ -170,7 +177,7 @@ function ProbeRow({ line, hours }: { line: ProbeLine; hours: number }) {
           />
         ))}
       </span>
-      <span className={cn("tnum col-span-2 text-right whitespace-nowrap", latencyTone(line))} data-tip={summary}>
+      <span className={cn("tnum text-right whitespace-nowrap", latencyTone(line))} data-tip={summary}>
         {ms(line.latest)}
         {line.loss >= 1 && <span className={cn("ml-1 text-[10px]", lossTone(line.loss))}>丢 {pct(Math.round(line.loss))}</span>}
       </span>
@@ -225,10 +232,12 @@ export const CardPing = memo(function CardPing({ id, onOpen }: { id: number; onO
   if (!show) return null
   // Answered with no probes at all: nothing to show, and no space kept, a later
   // refresh that failed included.
-  if (entry && (!entry.failed || entry.data) && lines.length === 0) return <div ref={box} className="hidden" />
+  // Out of the rows' flow, not out of the page: hidden, it was never seen to be
+  // near, and a probe set up later was not asked after until the page was loaded again.
+  if (entry && (!entry.failed || entry.data) && lines.length === 0) return <div ref={box} className="absolute" />
   const clickable = !!onOpen && lines.length > 0
   return (
-    <div ref={box} className={cn(LEDGER_ROW, "mt-2")}>
+    <div ref={box} className="mt-2">
       <div
         role={clickable ? "button" : undefined}
         tabIndex={clickable ? 0 : undefined}
@@ -246,8 +255,8 @@ export const CardPing = memo(function CardPing({ id, onOpen }: { id: number; onO
           }
         } : undefined}
         className={cn(
-          LEDGER_ROW,
-          "gap-y-1.5 rounded-md",
+          PING_GRID,
+          "rounded-md",
           clickable && "group/ping -mx-1.5 -my-1 cursor-pointer px-1.5 py-1 transition-colors outline-none hover:bg-secondary/50 focus-visible:ring-2 focus-visible:ring-focus",
         )}
       >
@@ -255,12 +264,12 @@ export const CardPing = memo(function CardPing({ id, onOpen }: { id: number; onO
           ? lines.map((l) => <ProbeRow key={l.id} line={l} hours={hours} />)
           : entry?.failed
           // At the height of the rows it stands for.
-          ? <p className="col-span-4 flex h-15 items-center text-xs text-muted-foreground">延迟暂时读取不到，稍后自动重试</p>
+          ? <p className="col-span-3 flex h-15 items-center text-xs text-muted-foreground">延迟暂时读取不到，稍后自动重试</p>
           : [0, 1, 2].map((i) => (
-              <div key={i} className={`${LEDGER_ROW} h-4`} aria-hidden>
+              <div key={i} className={`${PING_ROW} h-4`} aria-hidden>
                 <span className="h-2.5 w-12 rounded-xs bg-muted/60" />
                 <span className="h-2.5 rounded-xs bg-muted/60" />
-                <span className="col-span-2 ml-auto h-2.5 w-11 rounded-xs bg-muted/60" />
+                <span className="ml-auto h-2.5 w-11 rounded-xs bg-muted/60" />
               </div>
             ))}
       </div>

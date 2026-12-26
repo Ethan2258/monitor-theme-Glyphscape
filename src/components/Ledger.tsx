@@ -7,19 +7,19 @@ import { cn } from "@/lib/utils"
 /**
  * A card's rows, all on the same columns -- what it is, a line, how much, of how
  * much -- so that a card reads down as one account and across as a comparison
- * with its neighbours. The name's column is four characters wide, which 北京电信
- * needs, whether or not the latency rows are in yet; a longer one widens it.
+ * with its neighbours. Set widths, not the content's: the name's is four
+ * characters, as 北京电信 needs, and nothing that arrives later moves a line.
+ * The latency rows (CardPing) keep to the same, but for a longer name of their own.
  */
-export const LEDGER = "grid grid-cols-[auto_minmax(0,1fr)_2.25rem_minmax(3rem,auto)] content-start gap-x-2 gap-y-1.5 text-xs"
-/** Across all four; without subgrid (Chrome before 117) the same four, set. */
-export const LEDGER_ROW = "col-span-4 grid grid-cols-[3rem_minmax(0,1fr)_2.25rem_3rem] items-center gap-x-2 supports-[grid-template-columns:subgrid]:grid-cols-subgrid"
-export const LEDGER_NAME = "min-w-12 max-w-22 truncate text-muted-foreground"
+export const LEDGER = "grid gap-y-1.5 text-xs"
+const ROW = "grid grid-cols-[3rem_minmax(0,1fr)_2.25rem_3rem] items-center gap-x-2"
+const NAME = "truncate text-muted-foreground"
 
 /** A row of words or figures beside its name, over the other three columns. */
-export function LedgerLine({ name, tip, className, children }: { name: string; tip?: string; className?: string; children: ReactNode }) {
+export function LedgerLine({ name, className, children }: { name: string; className?: string; children: ReactNode }) {
   return (
-    <div className={cn(LEDGER_ROW, className)} data-tip={tip}>
-      <span className={LEDGER_NAME}>{name}</span>
+    <div className={cn(ROW, className)}>
+      <span className={NAME}>{name}</span>
       <div className="col-span-3 min-w-0">{children}</div>
     </div>
   )
@@ -36,8 +36,8 @@ export const LedgerMeter = memo(function LedgerMeter({ label, pct, figure, of, h
   const filled = pct === null ? 0 : Math.min(100, Math.max(0, pct))
   const ink = tone === "hot" ? "text-hot" : tone === "warn" ? "text-warn" : ""
   return (
-    <div className={LEDGER_ROW} data-tip={hint}>
-      <span className={LEDGER_NAME}>{label}</span>
+    <div className={ROW} data-tip={hint}>
+      <span className={NAME}>{label}</span>
       {open ? (
         <span className="text-muted-foreground">{FOREVER}</span>
       ) : (
@@ -54,7 +54,9 @@ export const LedgerMeter = memo(function LedgerMeter({ label, pct, figure, of, h
         </span>
       )}
       <span className={cn("tnum text-right font-medium whitespace-nowrap", ink, open && "col-span-2")}>{figure}</span>
-      {!open && <span className="tnum text-right whitespace-nowrap text-muted-foreground">{of}</span>}
+      {/* The hint says of how much as well, and how much of it: read out in its place. */}
+      {!open && <span className="tnum text-right whitespace-nowrap text-muted-foreground" aria-hidden>{of}</span>}
+      <span className="sr-only">，{hint}</span>
     </div>
   )
 })

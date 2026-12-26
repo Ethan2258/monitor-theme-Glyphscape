@@ -1,6 +1,6 @@
 import type { Node } from "./api.ts"
 import { HOT, TRAFFIC_WARN } from "./filter.ts"
-import { loads, pair, pct, percent, size, trafficBytes } from "./format.ts"
+import { loads, pair, percent, share, size, trafficBytes } from "./format.ts"
 import { monthUsage } from "./traffic.ts"
 
 /**
@@ -20,9 +20,17 @@ export type Reading = {
   open: boolean
 }
 
-function row(label: string, share: number | null, of: string, hint: string, warn?: number): Reading {
-  const tone = share === null ? "" : share >= HOT ? "hot" : warn !== undefined && share >= warn ? "warn" : ""
-  return { label, pct: share, figure: share === null ? "—" : pct(share.toFixed(share < 10 ? 1 : 0)), of, hint, tone, open: false }
+function row(label: string, pct: number | null, of: string, hint: string, warn?: number): Reading {
+  const tone = pct === null ? "" : pct >= HOT ? "hot" : warn !== undefined && pct >= warn ? "warn" : ""
+  return { label, pct, figure: pct === null ? "—" : share(pct), of, hint, tone, open: false }
+}
+
+/** Memory or disk. One whose size was never reported says nothing: "0.0 %" of "0 B" read as a machine at rest. */
+function room(label: string, used: number | undefined, total: number): Reading {
+  if (!(total > 0)) return row(label, null, "", label)
+  return used === undefined
+    ? row(label, null, size(total), `${label} ${size(total)}`)
+    : row(label, percent(used, total), size(total), `${label} ${pair(used, total)}`)
 }
 
 /** What the machine uses now, of what it has: the first four rows of its card. */
@@ -30,14 +38,12 @@ export function readings(node: Node): Reading[] {
   const m = node.metrics
   const used = monthUsage(node)
   const { traffic_limit: limit, traffic_base: base } = node
-  const cores = `${node.cpu_cores} 核`
-  // The hub keeps a silent node's sizes, whatever it last reported of their use.
-  const memory = m?.mem_total || node.mem_total
-  const disk = m?.disk_total || node.disk_total
+  const cores = node.cpu_cores > 0 ? `${node.cpu_cores} 核` : ""
   return [
-    row("CPU", m ? m.cpu : null, cores, `CPU ${cores}${m ? `\n负载 ${loads(m.load)}` : ""}`),
-    row("内存", m ? percent(m.mem_used, memory) : null, size(memory), `内存 ${m ? pair(m.mem_used, memory) : size(memory)}`),
-    row("硬盘", m ? percent(m.disk_used, disk) : null, size(disk), `硬盘 ${m ? pair(m.disk_used, disk) : size(disk)}`),
+    row("CPU", m ? m.cpu : null, cores, `${`CPU ${cores}`.trim()}${m ? `\n负载 ${loads(m.load)}` : ""}`),
+    // The hub keeps a silent node's sizes, whatever it last reported of their use.
+    room("内存", m?.mem_used, m?.mem_total || node.mem_total),
+    room("硬盘", m?.disk_used, m?.disk_total || node.disk_total),
     limit > 0
       ? row("流量", percent(used, limit), size(limit, base), `本期流量 ${pair(used, limit, base)}`, TRAFFIC_WARN)
       : { label: "流量", pct: null, figure: `已用 ${trafficBytes(used, base)}`, of: "", hint: "本期流量，套餐不限量", tone: "", open: true },

@@ -13,7 +13,7 @@ import type { Node } from "@/lib/api"
 import { chunk } from "@/lib/chunk"
 import { convert, remaining, type Rates } from "@/lib/cost"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter } from "@/lib/detail-cache"
-import { briefly, bytes, cycle, daysUntil, expiryText, expiryTone, FOREVER, loads, money, pair, percent, rate, sinceSeen, trafficBytes, uptime } from "@/lib/format"
+import { briefly, bytes, cycle, daysUntil, expiryText, expiryTone, FOREVER, loads, money, pair, percent, price as priced, rate, sinceSeen, trafficBytes, uptime } from "@/lib/format"
 import { readings } from "@/lib/ledger"
 import { monthUsage } from "@/lib/traffic"
 import { trouble } from "@/lib/trouble"
@@ -101,7 +101,7 @@ const StatusBadge = memo(function StatusBadge({ word, label, full, tone, bare = 
       data-tip={full}
       // On a card, without the outline: nine of them down a page looked like
       // buttons, and nothing happens to one that is pressed.
-      className={cn("tnum shrink-0 gap-1.5 font-normal", bare && "border-transparent px-0!", tone === "online" ? "text-foreground" : "text-muted-foreground")}
+      className={cn("tnum shrink-0 gap-1.5 font-normal", bare && "border-transparent! px-0!", tone === "online" ? "text-foreground" : "text-muted-foreground")}
     >
       <span
         className={cn(
@@ -169,16 +169,17 @@ const Price = memo(function Price({ price, currency, billing_cycle, days, rates,
   const node = { price, currency, billing_cycle }
   const left = remaining(node, days)
   const code = currency.toUpperCase()
-  const pick = (both: { cny: number; usd: number }) => (primary === "CNY" ? money(both.cny, "CNY") : money(both.usd, "USD"))
+  const pick = (both: { cny: number; usd: number }, converted = false) => (primary === "CNY" ? priced(both.cny, "CNY", converted) : priced(both.usd, "USD", converted))
   const billed = node.price > 0 && code !== "CNY" && code !== "USD" ? convert(node.price, code, rates) : null
   const worth = left === null ? null : convert(left, code, rates)
   return (
-    <LedgerLine name="费用" className="mt-2">
+    // In full ink on a card gone quiet too: what it costs is as true as it was.
+    <LedgerLine name="费用" className="mt-2 text-foreground">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="tnum min-w-0 truncate" data-tip={billed ? `账单 ${money(node.price, code)}` : undefined}>
+        <span className="tnum min-w-0 truncate" data-tip={node.price > 0 && (billed || node.price >= 1000) ? `账单 ${money(node.price, code)} / ${cycle(node.billing_cycle)}` : undefined}>
           {node.price > 0 ? (
             <>
-              {billed ? `≈${pick(billed)}` : money(node.price, code)}
+              {billed ? pick(billed, true) : priced(node.price, code)}
               <span className="text-muted-foreground"> / {cycle(node.billing_cycle)}</span>
             </>
           ) : (
@@ -188,10 +189,10 @@ const Price = memo(function Price({ price, currency, billing_cycle, days, rates,
         {left !== null && (
           <span
             className="tnum shrink-0"
-            data-tip={`剩余 ${days} 天按当前价格折算${worth ? `：${money(worth.cny, "CNY")} ≈ ${money(worth.usd, "USD")}` : ""}`}
+            data-tip={`剩余 ${days} 天按当前价格折算${worth ? `：${money(worth.cny, "CNY")} ≈ ${money(worth.usd, "USD")}` : `：${money(left, code)}`}`}
           >
             <span className="text-muted-foreground">剩余 </span>
-            {worth ? pick(worth) : money(left, code)}
+            {worth ? pick(worth) : priced(left, code)}
           </span>
         )}
       </div>
@@ -259,6 +260,10 @@ const CardHead = memo(function CardHead({ node, name, os, virt, arch, remark, da
   a.node.country === b.node.country && a.name === b.name && a.os === b.os && a.virt === b.virt && a.arch === b.arch && a.remark === b.remark &&
   a.days === b.days && a.status.word === b.status.word && a.status.label === b.status.label && a.status.full === b.status.full && a.status.tone === b.status.tone)
 
+/** "Used / total", the total alone once it is silent, a dash where no size was ever reported. */
+const capacity = (used: number | undefined, total: number) =>
+  !(total > 0) ? "—" : used === undefined ? bytes(total) : pair(used, total)
+
 /** What the machine uses now, of what it has, in full: at the head of its page. Its card says it in a row each (Ledger). */
 export function Meters({ node, className }: { node: Node; className: string }) {
   const m = node.metrics
@@ -268,19 +273,19 @@ export function Meters({ node, className }: { node: Node; className: string }) {
       {/* The core count belongs beside the word CPU: it is what the
           percentage and the load averages are both measured against. */}
       <Meter
-        label={`CPU ${node.cpu_cores} 核`}
+        label={node.cpu_cores > 0 ? `CPU ${node.cpu_cores} 核` : "CPU"}
         pct={m ? m.cpu : null}
         foot={m ? `负载 ${loads(m.load)}` : "—"}
       />
       <Meter
         label="内存"
-        pct={m ? percent(m.mem_used, m.mem_total) : null}
-        foot={m ? pair(m.mem_used, m.mem_total) : bytes(node.mem_total)}
+        pct={m && m.mem_total > 0 ? percent(m.mem_used, m.mem_total) : null}
+        foot={capacity(m?.mem_used, m?.mem_total || node.mem_total)}
       />
       <Meter
         label="硬盘"
-        pct={m ? percent(m.disk_used, m.disk_total) : null}
-        foot={m ? pair(m.disk_used, m.disk_total) : bytes(node.disk_total)}
+        pct={m && m.disk_total > 0 ? percent(m.disk_used, m.disk_total) : null}
+        foot={capacity(m?.disk_used, m?.disk_total || node.disk_total)}
       />
       <Meter
         label="流量"
@@ -299,8 +304,8 @@ function InOut({ name, rx, tx, className }: { name: string; rx: string; tx: stri
   return (
     <LedgerLine name={name} className={className}>
       <div className="tnum flex justify-between gap-2 whitespace-nowrap">
-        <span className="inline-flex items-center gap-1"><InIcon className="size-3 text-muted-foreground" />{rx}</span>
-        <span className="inline-flex items-center gap-1"><OutIcon className="size-3 text-muted-foreground" />{tx}</span>
+        <span className="inline-flex items-center gap-1"><InIcon className="size-3 text-muted-foreground" /><span className="sr-only">下行 </span>{rx}</span>
+        <span className="inline-flex items-center gap-1"><OutIcon className="size-3 text-muted-foreground" /><span className="sr-only">上行 </span>{tx}</span>
       </div>
     </LedgerLine>
   )

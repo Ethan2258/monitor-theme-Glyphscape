@@ -51,7 +51,7 @@ function useRoll(target: number, ms = 550): number {
 }
 
 function RollingFigure({ value, format, className }: { value: number; format: (n: number) => string; className?: string }) {
-  return <Figure text={format(useRoll(value))} className={className} snug />
+  return <Figure text={format(useRoll(value))} className={className} />
 }
 
 // A figure and its unit, set apart: "24.2 KB/s" as 24.2 and KB/s.
@@ -59,12 +59,12 @@ function RollingFigure({ value, format, className }: { value: number; format: (n
 // `data-roll`: the scenes behind the head of the page re-measure what lies over
 // them once the figure settles, not on each of its frames (lib/pond.ts).
 //
-// `snug`: the point drawn in. A monospace gives it a digit's width, which at
-// this size read "7 . 8".
-function Figure({ text, className, snug = false }: { text: string; className?: string; snug?: boolean }) {
+// The point is drawn in: a monospace gives it a digit's width, which at this
+// size read "7 . 8".
+function Figure({ text, className }: { text: string; className?: string }) {
   const at = text.lastIndexOf(" ")
   const figure = at < 0 ? text : text.slice(0, at)
-  const point = snug ? figure.indexOf(".") : -1
+  const point = figure.indexOf(".")
   return (
     <span data-roll="" className={cn("tnum whitespace-nowrap", className)}>
       {point < 0 ? figure : <>{figure.slice(0, point)}<span className="-mx-[0.13em]">.</span>{figure.slice(point + 1)}</>}
@@ -197,7 +197,7 @@ function NodeName({ node, onOpen, onPrefetch, block = false }: { node: Node; onO
       onClick={() => onOpen(id)}
       // In a row of several, only as far as half-way to the next: at more, the
       // foot of one machine's name opened the one under it.
-      className={cn(shape, block ? "touch:-my-3 touch:py-3" : "touch:-my-1.5 touch:py-1.5", "touch:relative cursor-pointer rounded-xs text-left underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus")}
+      className={cn(shape, block ? "touch:-my-3.5 touch:py-3.5" : "touch:-my-1.5 touch:py-1.5", "touch:relative cursor-pointer rounded-xs text-left underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus")}
       data-tip={`查看 ${name} 详情`}
     >
       {words}
@@ -340,7 +340,9 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
           {next ? <span className={cn("tnum", expiryTone(next.days))}>{next.days > 0 ? `${next.days} 天后` : expiryText(next.days)}</span> : "—"}
         </Stat>
         {cost && (
-          <Stat label="月均支出" foot={spend.count ? spent.second : "还没有填写价格"}>
+          // Not at the day's rate, it says so in the line it has: a line of its own
+          // moved the whole list once the rate came in.
+          <Stat label="月均支出" foot={spend.count ? `${spent.second}${rates.live ? "" : " · 参考汇率"}` : "还没有填写价格"}>
             <span className="tnum">{spend.count ? spent.first : "—"}</span>
           </Stat>
         )}
@@ -392,10 +394,10 @@ export const Hero = memo(function Hero({ nodes, scope, region, onRegion, onOpen,
       className={cn(
         // Deeper under the realm (`tall-scene`), for its graveyard: the graves
         // stand up to an eighth of the head's height above its horizon, and at
-        // 1024, where the stats wrap onto a second row, 128px left the
-        // exchange-rate line standing on the first gravestone. The same for
-        // both on a phone, whose graveyard is a third the height and where
-        // every pixel puts the first card further down.
+        // 1024, where the stats wrap onto a second row, 112px left its last line
+        // standing on the gravestones. The same for both on a phone, whose
+        // graveyard is a third the height and where every pixel puts the first
+        // card further down.
         "relative mx-auto grid w-full max-w-[1320px] items-center gap-x-10 gap-y-4 px-4 pt-4 pb-6 sm:gap-y-10 sm:px-6 sm:pb-12 lg:pt-6 lg:pb-14 xl:gap-x-16 [.tall-scene_&]:sm:pb-20 [.tall-scene_&]:lg:pb-36 [.tall-scene_&]:xl:pb-28",
         summary && showGlobe && "lg:grid-cols-[minmax(0,1fr)_auto]",
       )}
