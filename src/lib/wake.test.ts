@@ -275,6 +275,23 @@ for (const s of [0, 2, 4]) assert.ok(wake([{ at: T + s * 1_000, rx: 1e6, tx: 1e6
   assert.equal(awaited(minutes, true), false)
   assert.equal(awaited(sliver, false), false)
   assert.equal(awaited(null, false), false)
+  // Five seconds of it three minutes ago, as after a page hidden early on, are no more of it for standing further left.
+  const early = wake([180_000, 178_000, 176_000, 0].map((ago) => ({ at: T - ago, rx: 1e6, tx: 1e6 })), SPAN)
+  assert.ok(early)
+  assert.equal(awaited(early, true), true)
+}
+
+// A machine that went quiet four minutes ago: its line ends there, not at the
+// right edge, and no dot says where it is now.
+{
+  const at = (minute: number) => ({ at: T - minute * 60_000, rx: 1e6, tx: 1e6 })
+  const quiet = wake([10, 9, 8, 7, 6, 5, 4].map(at), SPAN, T)
+  assert.ok(quiet)
+  assert.deepEqual(quiet.gaps, [[60, 100]])
+  assert.equal(Math.max(...xs(quiet.up.line)), 60)
+  assert.equal(quiet.live, false)
+  assert.equal(wake([2, 1, 0].map(at), SPAN, T)?.live, true)
+  assert.equal(wake([12, 11].map(at), SPAN, T), null)
 }
 assert.equal(wake([], SPAN), null)
 assert.equal(wake(line([1e6], [1e6]), SPAN), null)

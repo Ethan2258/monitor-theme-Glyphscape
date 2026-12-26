@@ -1,7 +1,17 @@
 /// <reference types="node" />
 import assert from "node:assert/strict"
-import { api, backfill, groupsOf, history, hurry, isFilling, lineFrom, onFill, reuseNodes, safeNodes, sample, SPEED_KEPT, SPEED_WINDOW, speedHistory, throughput, Unwanted, widestGap, type Node } from "./api.ts"
+import { api, backfill, groupsOf, history, fillTurn, hurry, isFilling, lineFrom, noList, onFill, reuseNodes, safeNodes, sample, SPEED_KEPT, SPEED_WINDOW, speedHistory, throughput, Unwanted, widestGap, type Node } from "./api.ts"
 import { learnClock } from "./clock.ts"
+
+// Before the first list, history is expected; a hub that cannot be reached ends that.
+{
+  let told = 0
+  const off = onFill(() => told++)
+  assert.equal(isFilling(), true)
+  noList()
+  assert.deepEqual([isFilling(), told], [false, 1])
+  off()
+}
 
 const node = { id: 1, metrics: { uptime: 100, cpu: 1, load: [0.1, 0.2, 0.3],
   mem_total: 1024, mem_used: 512, swap_total: 0, swap_used: 0, disk_total: 2048, disk_used: 1024,
@@ -169,12 +179,37 @@ console.log("throughput is kept per node")
   console.log("a fill asked for during another runs after it")
 }
 
+// A push without a reading of any node asked for is no reading of zero: narrowed
+// to a machine that came online two minutes ago, the overview drew it idle before.
+{
+  speedHistory.length = 0
+  const t0 = Date.now()
+  sample([{ ...node, id: 51 }], t0 - 4_000)
+  sample([{ ...node, id: 51 }, { ...node, id: 52 }], t0 - 2_000)
+  sample([{ ...node, id: 51 }, { ...node, id: 52, online: false }], t0)
+  assert.deepEqual(throughput([52]).map((e) => e.at), [t0 - 2_000])
+  assert.deepEqual(throughput([51, 52]).map((e) => e.at), [t0 - 4_000, t0 - 2_000, t0])
+  assert.deepEqual(throughput([53]), [])
+  console.log("no reading is not a reading of zero")
+}
+
+// With no list to be had, nothing is on its way, until one comes after all.
+{
+  let told = 0
+  const off = onFill(() => told++)
+  assert.equal(isFilling(), false)
+  noList()
+  assert.equal(told, 0, "nothing was expected")
+  off()
+}
+
 // The overview says that the history is on its way, and draws it as it arrives:
 // it waited for the next push, up to two seconds after the last answer.
 {
   speedHistory.length = 0
   const now = Date.now()
   const told: [boolean, number][] = []
+  const turn = fillTurn()
   const off = onFill(() => told.push([isFilling(), speedHistory.length]))
   globalThis.fetch = (async () => ({ ok: true, status: 200, json: async () => ({ step: 60, metrics: [{ ts: Math.floor(now / 1000) - 330, net_rx: 1, net_tx: 1 }] }) })) as unknown as typeof fetch
   await backfill([41], now - 600_000, now)
@@ -186,6 +221,8 @@ console.log("throughput is kept per node")
   off()
   await backfill([43], now - 600_000, now)
   assert.equal(told.length, 4)
+  // Counted, for a watcher that comes after one has ended.
+  assert.equal(fillTurn(), turn + 6)
   // More nodes than it asks for: nothing is on its way.
   await backfill(Array.from({ length: 60 }, (_, i) => i + 100), now - 600_000, now)
   assert.equal(isFilling(), false)
