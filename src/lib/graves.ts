@@ -19,9 +19,10 @@ export function graveSize(room: number, side: number) {
 }
 
 /**
- * Holds each page's graves at the smallest they have stood at this width. A line
- * over the figures that wraps and unwraps, as the busiest machine's name does on
- * a phone, moved the text by enough for another size, and every stone with it.
+ * Holds what stands behind each page at the smallest it has been at this width.
+ * A line over the figures that wraps and unwraps, as the busiest machine's name
+ * does on a phone, moved the text by enough for graves of another size, and every
+ * stone with it; or for the large tree to go and come back.
  */
 export function steady() {
   const held = new Map<string, number>()

@@ -59,24 +59,31 @@ function treeFits() {
   const head = document.querySelector(".scene-band")
   if (!figures || !head) return matchMedia("(min-width: 64rem)").matches
   // Its trunk is at nine tenths of the width, and its branches reach left of that
-  // by up to 0.485 of the shorter side (3000 seeds).
+  // by up to 0.49 of the shorter side (6000 seeds).
   const { width, height } = head.getBoundingClientRect()
   return figures.getBoundingClientRect().right < width * 0.9 - Math.min(width, height) * 0.49
 }
 
-const hold = steady()
-/** The page as the graves see it: a node's name, or the overview with its globe or without. */
-const page = () => document.querySelector(".scene-band h1")?.textContent ?? (document.querySelector("[data-no-globe]") ? "-" : "")
+const graves = steady()
+const tree = steady()
+/**
+ * What the scene stands behind, for `steady`: a node's name, or the overview
+ * with its globe or without; and how far down that starts, which a notice moves.
+ */
+function page() {
+  const section = document.querySelector<HTMLElement>(".scene-band section")
+  return [section?.querySelector("h1")?.textContent, section?.hasAttribute("data-no-globe"), section?.offsetTop].join("|")
+}
 
 /** What the realm is started with, on the page and to warm it. */
 const options = () => ({
   theme: root.classList.contains("dark") ? "dark" : "light",
   leftTree: false,
-  rightTree: treeFits,
+  rightTree: () => tree(root.clientWidth, page(), +treeFits()) > 0,
   // Beneath the text, wherever they fall: at the size upstream draws them a
   // cross ran into the amounts. And no more ground under a long notice, which
   // makes the head taller but not the space below the text.
-  graves: (horizon, side) => hold(root.clientWidth, page(), graveSize(horizon - textEnd(), side)),
+  graves: (horizon, side) => graves(root.clientWidth, page(), graveSize(horizon - textEnd(), side)),
   maxGround: 60,
   fps: SCENE_FPS,
   requestFrame: requestBeat,
