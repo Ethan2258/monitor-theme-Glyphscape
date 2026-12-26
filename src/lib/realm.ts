@@ -51,7 +51,7 @@ const options = () => ({
 } as const)
 
 /**
- * Draws the realm itself, once, on a low canvas nobody sees, so the
+ * Draws the realm itself, twice, on a low canvas nobody sees, so the
  * first switch to the ghosts meets nothing for the first time: not the font and
  * its glyphs, and not the ways of drawing the scene uses, for each of which the
  * graphics card first compiles a program -- 150 ms and more, all of it in the
@@ -65,9 +65,12 @@ function warmRealm({ mount }: RealmModule) {
   canvas.setAttribute("aria-hidden", "true")
   canvas.style.cssText = "position:absolute;top:0;left:0;width:100%;height:160px;opacity:0;pointer-events:none;z-index:-1"
   document.body.append(canvas)
-  // Painted once as it is mounted, which is all there is to it: no frames after
-  // that, the first of which, with reduced motion, runs four seconds of drifting.
+  // Painted as it is mounted, with no wraith to be seen yet, and once more a step
+  // on, with their eyes and mouths, which are pictures of their own: some 40 ms
+  // in the first switch without it. No frames after that, the first of which,
+  // with reduced motion, runs four seconds of drifting.
   const scene = mount(canvas, { ...options(), requestFrame: () => 0 })
+  scene.simulate(1 / 30, 1 / 30)
   // A canvas hands its drawing over at the end of the frame, so it stays for that.
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
