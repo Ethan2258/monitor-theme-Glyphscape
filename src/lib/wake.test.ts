@@ -293,6 +293,16 @@ for (const s of [0, 2, 4]) assert.ok(wake([{ at: T + s * 1_000, rx: 1e6, tx: 1e6
   assert.equal(quiet.live, false)
   assert.equal(wake([2, 1, 0].map(at), SPAN)?.live, true)
   assert.equal(wake([...[12, 11].map(at), none(0)], SPAN), null)
+  // Down for a hundred seconds: no line across them, though its readings stand
+  // nearer than two minutes of the hub with one missing between them.
+  const reboot = wake([...[10, 9, 8, 7, 6, 5, 4].map(at), ...[3.5, 3, 2.5].map(none), ...[2.4, 2, 1, 0].map(at)], SPAN)
+  assert.deepEqual(reboot?.gaps, [[60, 76]])
+  // One reading with silence round it draws nothing, and sets no scale.
+  const burst = wake([...[10, 9, 8].map(at), none(6), { ...at(4), rx: 9e8, tx: 9e8 }, none(3), none(0)], SPAN)
+  assert.deepEqual(burst?.peak, { rx: 1e6, tx: 1e6 })
+  // Where the first stretch of line ends, for it to be faded in by its own length.
+  assert.equal(reboot?.to, 60)
+  assert.equal(wake([2, 1, 0].map(at), SPAN)?.to, 100)
   // Come online two minutes ago: nothing is known of the time before.
   assert.deepEqual(wake([...[10, 8, 6, 4].map(none), ...[2, 1, 0].map(at)], SPAN)?.gaps, [[0, 80]])
 }
