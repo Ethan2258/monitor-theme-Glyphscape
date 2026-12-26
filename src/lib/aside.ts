@@ -34,8 +34,8 @@ type Env = {
  * out by itself.
  */
 const READY = 2
-/** Cards let back in one frame: a row of the widest grid. */
-const A_FRAME = 4
+/** Cards let back in one frame. A row of four at once was the longest frame of a switch. */
+const A_FRAME = 2
 
 const mark = (card: Card, on: boolean) => card.toggleAttribute("data-aside", on)
 /** How far off the screen a card is; negative on it. */
@@ -57,9 +57,11 @@ function letBack(cards: Card[]) {
 
 /**
  * Sends the cards just out of sight aside, and returns what lets them back,
- * nearest first. Called again meanwhile, only the latest call's does.
+ * nearest first. Called again meanwhile, only the latest call's does. That
+ * resolves once the last of them has been drawn: their colours change as they
+ * come back, and are to be held from fading until then.
  */
-export function setAside(cards: Iterable<Card>, env: Env): () => void {
+export function setAside(cards: Iterable<Card>, env: Env): () => Promise<void> {
   const { height, focus, frame, onScroll } = env
   still()
   const mine = ++latest
@@ -73,13 +75,18 @@ export function setAside(cards: Iterable<Card>, env: Env): () => void {
   away = [...off.keys()].sort((a, b) => off.get(a)! - off.get(b)!)
   still = away.length ? onScroll(() => letBack(away)) : () => {}
   let over = false
+  let drawn = () => {}
+  const all = new Promise<void>((resolve) => (drawn = resolve))
   const step = () => {
-    if (mine !== latest || !away.length) return
+    if (mine !== latest || !away.length) return drawn()
     // All measured before any is let back, or each would lay the page out again.
     letBack(away.filter((card) => beyond(card, env.height) < 0))
     if (over) letBack(away.slice(0, A_FRAME))
     frame(step)
   }
   frame(step)
-  return () => void (over = true)
+  return () => {
+    over = true
+    return all
+  }
 }

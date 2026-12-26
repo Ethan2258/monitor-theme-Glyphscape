@@ -173,4 +173,31 @@ function page(rows: number, cols: number, scrolled = 0) {
   p.tick()
   assert.ok(!p.empty(), "放回时先放看得见的")
 }
+
+// A card's colours change as it comes back, which starts every transition of
+// colour in it unless they are held still: whoever holds them learns when the
+// last card has been drawn, and no sooner.
+{
+  const p = page(20, 4)
+  let told = false
+  void setAside(p.cards, p.env)().then(() => (told = true))
+  while (p.off().length) {
+    p.tick()
+    await Promise.resolve()
+    assert.ok(!told, "最后一批还没画就放开，它们的颜色会各自渐变")
+  }
+  p.tick()
+  await Promise.resolve()
+  assert.ok(told, "全部画完就放开")
+  // Scrolled back into the page all at once, none aside to begin with, or taken over by the next.
+  for (const [name, meanwhile] of [["滚动", () => p.scroll()], ["没有让开的", () => {}], ["被后一次接管", () => void setAside(p.cards, p.env)]] as const) {
+    const back = setAside(name === "没有让开的" ? [] : p.cards, p.env)
+    meanwhile()
+    told = false
+    void back().then(() => (told = true))
+    p.tick()
+    await Promise.resolve()
+    assert.ok(told, name)
+  }
+}
 console.log("aside 校验通过")

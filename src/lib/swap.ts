@@ -5,7 +5,7 @@ type Transition = { ready: Promise<unknown>; updateCallbackDone: Promise<unknown
 
 /**
  * Runs a change inside a view transition (`start`), with `.palette-swap` on the
- * root holding the page's own transitions of colour until it is over. The class
+ * root holding the page's own transitions of colour until it has `finished`. The class
  * goes on with the change, not before, so that the page's styles, two thousand
  * elements of them, are worked out once. Of two in quick succession, the end of
  * the first does not let go of what the second holds.

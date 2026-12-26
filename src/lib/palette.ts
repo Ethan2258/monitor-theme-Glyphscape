@@ -71,10 +71,11 @@ const swap = swapper(root.classList, (change) => {
       return () => removeEventListener("scroll", run)
     },
   })
-  const transition = document.startViewTransition(change)
-  // Settled whether it ran to its end, was cut short by the next, or failed.
-  transition.finished.then(letBack, letBack)
-  return transition
+  const { ready, updateCallbackDone, finished } = document.startViewTransition(change)
+  // Settled whether it ran to its end, was cut short by the next, or failed. And
+  // over once the cards are back as well, whose colours change only then: let go
+  // of before, each name in them faded on its own, out of sight, frame by frame.
+  return { ready, updateCallbackDone, finished: finished.then(letBack, letBack) }
 })
 function crossFade(toggle: () => void): boolean {
   if (!canCrossFade()) return false
