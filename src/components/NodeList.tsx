@@ -38,10 +38,12 @@ const ROW = 344
 function useRows(grid: RefObject<HTMLElement | null>, opening: boolean, total: number): [drawn: number, room: number] {
   const [drawn, setDrawn] = useState(() => (opening ? across() : Infinity))
   useLayoutEffect(() => {
-    if (!grid.current || drawn >= total) return
-    // Before anything is painted, as long as the next row would be seen.
+    if (drawn >= total) return
+    // Before anything is painted, as long as the next row would be seen; and all of
+    // them where the page opens with the table, which they later take the place of.
+    const bottom = grid.current?.getBoundingClientRect().bottom ?? -Infinity
     // oxlint-disable-next-line react/set-state-in-effect
-    if (grid.current.getBoundingClientRect().bottom < innerHeight) return setDrawn(drawn + across())
+    if (bottom < innerHeight) return setDrawn(grid.current ? drawn + across() : Infinity)
     const frame = requestAnimationFrame(() => startTransition(() => setDrawn(Infinity)))
     return () => cancelAnimationFrame(frame)
   }, [grid, drawn, total])
