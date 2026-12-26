@@ -5,7 +5,7 @@
 // Nothing imports it, so the bundle never includes it.
 import {
   axisBytes, axisTop, bytes, cpuName, cycle, daysUntil, despike, mirrored, money, osName, pair, pct, percent, quarters,
-  loads, rateAxis, sinceSeen, snugRateAxis, tickClock, timeTicks, trafficBytes, uptime, windows, withGaps, rollingMedian, expiryText
+  loads, price, rateAxis, share, sinceSeen, snugRateAxis, tickClock, timeTicks, trafficBytes, uptime, windows, withGaps, rollingMedian, expiryText
 } from "./format.ts"
 
 let failed = 0
@@ -181,6 +181,18 @@ eq(Math.round(sinceSeen({ last_seen: Date.now() / 1000 - 300 })), 300, "旧 hub 
   if (zone === undefined) delete process.env.TZ
   else process.env.TZ = zone
 }
+
+// share: one decimal under ten, by what is written: 9.97 is "10", not "10.0".
+eq([0, 0.04, 9.94, 9.95, 9.97, 56.4, 209, 999.4].map(share), ["0.0", "0.0", "9.9", "10", "10", "56", "209", "999"].map((s) => `${s}\u00a0%`), "百分比")
+eq(share(47400), ">999\u00a0%", "远超上限的不写到底")
+
+// price: a card's row has no room for the cents of a thousand, nor are they true of a converted amount.
+eq(price(10.8, "CNY"), "¥10.80", "小额照写")
+eq(price(999.5, "CNY"), "¥999.50", "一千以下留角分")
+eq(price(4800, "CNY"), "¥4,800", "一千以上不写角分")
+eq(price(754.13, "CNY", true), "≈¥754", "折算的过百不写角分")
+eq(price(37.16, "CNY", true), "≈¥37.16", "折算的小额照写")
+eq(price(1200, "JPY"), "JP¥1,200", "日元照旧")
 
 // loads: at most four characters each, so the line fits the narrowest card.
 eq(loads([0, 0.126, 9.99]), "0.00 0.13 9.99", "负载不到 10 留两位小数")

@@ -59,12 +59,24 @@ assert.deepEqual(quiet.map((r) => r.of), ["2 核", "940 MB", "39.3 GB", "1 TB"])
 assert.equal(quiet[0].hint, "CPU 2 核")
 assert.equal(quiet[1].hint, "内存 940 MB")
 
+// Of nothing known, nothing is claimed: not "0.0 %" of "0 B".
+const bare = readings(make({ cpu_cores: 0, mem_total: 0, disk_total: 0, metrics: { ...metrics, mem_total: 0, disk_total: 0 } as Node["metrics"] }))
+assert.deepEqual(bare.slice(0, 3).map((r) => [r.pct, r.figure, r.of]), [[0.3, "0.3\u00a0%", ""], [null, "—", ""], [null, "—", ""]])
+assert.deepEqual(bare.slice(0, 3).map((r) => r.hint), ["CPU\n负载 0.03 0.03 0.00", "内存", "硬盘"])
+
+// The hint counts in the plan's own base too.
+assert.equal(readings(make({ traffic_limit: 5e11, traffic_base: 1000, month_rx: 5.42e11 }))[3].hint, "本期流量 542.00 / 500.00 GB")
+
 // Every figure and every amount fits its column, whatever the machine: at most
-// five characters ("108 %", "2048 %" aside, of a plan far past its end) and seven.
+// six characters and seven.
 for (const base of [1000, 1024]) {
   for (let n = 1; n < 1e15; n *= 1.37) {
     assert.ok(size(n, base).length <= 7, `${n}: ${size(n, base)}`)
   }
+}
+for (let n = 0.001; n < 1e7; n *= 1.07) {
+  const { figure } = readings(make({ traffic_limit: 100 * GB, month_rx: n * GB }))[3]
+  assert.ok(figure.length <= 6, `${n}: ${figure}`)
 }
 
 console.log("ledger 校验通过")
