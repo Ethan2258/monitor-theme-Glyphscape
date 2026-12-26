@@ -75,7 +75,10 @@ walk("dist")
 // asked after on every visit, and the page waits for the answer.
 const page = readFileSync(join(root, "dist/index.html"), "utf8")
 for (const [tag, , href] of page.matchAll(/<(?:script|link)\b[^>]*\s(src|href)="(\/[^"]*)"[^>]*>/g)) {
-  if (href.startsWith("/api/")) continue
+  if (href.startsWith("/api/")) {
+    if (/crossorigin/.test(tag)) fail(`dist/index.html 里预取 ${href} 时带了 crossorigin，Safari 接不上，会问两次`)
+    continue
+  }
   if (!files.includes(`dist${href}`)) fail(`dist/index.html 里的 ${href} 不在包里`)
   if (!/rel="(?:icon|apple-touch-icon)"/.test(tag) && !href.startsWith("/assets/")) fail(`dist/index.html 里的 ${href} 不在 assets/ 下，每次打开都要重新问`)
 }

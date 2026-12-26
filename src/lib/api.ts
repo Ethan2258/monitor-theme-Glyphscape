@@ -132,10 +132,23 @@ const TIMEOUT = 20_000
  */
 const RETRIES = 6
 
+/**
+ * What the page asks for in its head, before any script has run (vite.config.ts),
+ * until the first request of the same address takes it up. For that the request
+ * has to be of the same kind: this one Chrome and Safari both match, the usual one
+ * only Chrome, and Safari asked for everything twice. And only the first, as
+ * Safari gives any later one of that kind the same old answer.
+ */
+const ahead = new Set(Array.from(globalThis.document?.querySelectorAll("link[as=fetch]") ?? [], (link) => link.getAttribute("href")))
+const AS_AHEAD: RequestInit = { mode: "no-cors", credentials: "include" }
+
 export async function api<T>(path: string): Promise<T> {
+  const url = `/api${path}`
   for (let attempt = 0; ; attempt++) {
     try {
-      const res = await fetch(`/api${path}`, { signal: AbortSignal.timeout(TIMEOUT) })
+      const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT), ...(ahead.delete(url) && AS_AHEAD) })
+      // Sent on to another site, as by a wall to sign in at: the usual kind fails there, and so does this.
+      if (res.type === "opaque") throw new TypeError("opaque")
       if (!res.ok) throw await failure(res)
       if (res.status === 204) return undefined as T
       // A 200 carrying HTML is a proxy's page, not the hub's JSON.

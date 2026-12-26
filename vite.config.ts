@@ -118,11 +118,12 @@ function preload(): Plugin {
     transformIndexHtml: {
       order: "post",
       handler(_html, ctx) {
-        const link = (attrs: Record<string, string>) => ({ tag: "link", attrs: { ...attrs, crossorigin: "" }, injectTo: "head" as const })
+        const link = (attrs: Record<string, string>) => ({ tag: "link", attrs, injectTo: "head" as const })
         return [
-          link({ rel: "preload", as: "font", type: "font/woff2", href: built(ctx.bundle, /^assets\/geist-mono-latin-wght-normal-.+\.woff2$/) }),
+          link({ rel: "preload", as: "font", type: "font/woff2", href: built(ctx.bundle, /^assets\/geist-mono-latin-wght-normal-.+\.woff2$/), crossorigin: "" }),
+          // Without `crossorigin`: with it, Safari never takes them up.
           ...["nodes", "me", `themes/${short}/config`].map((path) => link({ rel: "preload", as: "fetch", href: `/api/${path}` })),
-          ...[/^assets\/Globe-.+\.js$/, /^assets\/OsIcon-.+\.js$/].map((file) => link({ rel: "modulepreload", href: built(ctx.bundle, file), fetchpriority: "low" })),
+          ...[/^assets\/Globe-.+\.js$/, /^assets\/OsIcon-.+\.js$/].map((file) => link({ rel: "modulepreload", href: built(ctx.bundle, file), fetchpriority: "low", crossorigin: "" })),
         ]
       },
     },
