@@ -2,9 +2,11 @@
 // What the page keeps of itself to be drawn with next time (frame.ts). Run with `npm test`.
 import assert from "node:assert/strict"
 
+import { recordKept, recordNodesSnapshot } from "./admin.ts"
 import { cardRoom, headFor, keepFrame, noteCards, readFrame, sizeFor } from "./frame.ts"
 
 const saved = new Map<string, string>()
+const tab = new Map<string, string>()
 let closed = false
 const open = <T>(value: T): T => {
   if (closed) throw new Error("SecurityError")
@@ -25,6 +27,11 @@ Object.assign(globalThis, {
     getItem: (k: string) => open(saved.get(k) ?? null),
     setItem: (k: string, v: string) => open(void saved.set(k, v)),
     removeItem: (k: string) => open(void saved.delete(k)),
+  },
+  sessionStorage: {
+    getItem: (k: string) => tab.get(k) ?? null,
+    setItem: (k: string, v: string) => void tab.set(k, v),
+    removeItem: (k: string) => void tab.delete(k),
   },
   document: {
     querySelector: (selector: string) => {
@@ -49,7 +56,7 @@ keepFrame(page)
 const kept = readFrame()
 assert.deepEqual(Object.keys(kept).sort(), ["cards", "name", "priced", "regions", "size", "strips"])
 assert.deepEqual([kept.name, kept.cards, kept.regions, kept.priced, kept.strips], ["我的探针", 9, 5, false, 2])
-assert.deepEqual(kept.size, { width: 1440, scene: "wraith", view: "cards", ...parts, list: 0 })
+assert.deepEqual(kept.size, { width: 1440, scene: "wraith", view: "cards", ...parts, list: 0, cards: [328] })
 
 // Its heights are of that width, scene and view alone.
 assert.equal(sizeFor(kept, "wraith", "cards"), kept.size)
@@ -95,6 +102,32 @@ assert.equal(cardRoom(1), 328)
 cards = [{ id: 1, top: -400, height: 110.5 }, { id: 2, top: 20, height: 254 }]
 noteCards()
 assert.deepEqual([cardRoom(1), cardRoom(2), cardRoom(9)], [110.5, 254, 254])
+
+// Loaded again they are taken for that too: one to a row, some shorter for want of
+// probes, a phone's list left half-way down came back a card or more off. Of a node
+// no one else sees nothing is kept, and a node's page, with no cards on it, leaves them be.
+recordNodesSnapshot([{ id: 1, public: true }, { id: 2 }, { id: 3, public: false }])
+cards = [{ id: 1, top: -400, height: 110.5 }, { id: 2, top: 20, height: 254 }, { id: 3, top: 290, height: 180 }]
+recordKept()
+cards = []
+recordKept()
+assert.deepEqual(JSON.parse(tab.get("inkpond:rooms")!), [[1, 110.5], [2, 254]])
+type Again = typeof import("./frame.ts")
+const again = (await import("./frame.ts" + "?again")) as Again
+assert.deepEqual([again.cardRoom(1), again.cardRoom(2), again.cardRoom(3)], [110.5, 254, 328])
+for (const odd of ["9", "{}", "[1,null]", '["x"]']) {
+  tab.set("inkpond:rooms", odd)
+  assert.equal(((await import("./frame.ts" + `?${encodeURIComponent(odd)}`)) as Again).cardRoom(1), 328, odd)
+}
+
+// So does the page drawn ahead of them, for as many as it draws; not for the
+// operator, whose list has cards in it that no one else sees.
+cards = Array.from({ length: 30 }, (_, i) => ({ id: i + 1, top: 600 + i * 300, height: i % 2 ? 254 : 328 }))
+keepFrame(page)
+assert.deepEqual(readFrame().size!.cards!.slice(0, 3), [328, 254, 328])
+assert.ok(readFrame().size!.cards!.length < 20)
+keepFrame({ ...page, unlisted: true })
+assert.equal(readFrame().size!.cards, undefined)
 cards = null
 
 // The table's height with rows in it that only the operator sees is no one else's.
@@ -137,6 +170,8 @@ const old = { ...kept, size: { width: 1440, scene: "wraith", view: "cards", head
 saved.set(KEY, JSON.stringify(old))
 assert.equal(readFrame().cards, 9)
 assert.equal(sizeFor(readFrame(), "wraith", "cards"), undefined, "少一项高度就不用")
+saved.set(KEY, JSON.stringify({ ...kept, size: { ...kept.size, cards: { 1: 328 } } }))
+assert.equal(sizeFor(readFrame(), "wraith", "cards"), undefined, "卡片高度不是一列就不用")
 
 // Storage closed.
 closed = true
