@@ -11,7 +11,6 @@ import { NodeHead, NodeHeadFrame } from "@/components/NodeCard"
 import { NodeList } from "@/components/NodeList"
 import { Regions, RegionsFrame } from "@/components/Regions"
 import { SceneStage } from "@/components/SceneStage"
-import { TipLayer } from "@/components/Tip"
 import { Card } from "@/components/ui/card"
 import { keepWithList, openAdmin, preloadAdmin, readKept, readMeSnapshot, recordMeSnapshot } from "@/lib/admin"
 import { api, useNodes } from "@/lib/api"
@@ -69,6 +68,8 @@ const prefetchDetail = () => {
   // The page asks again itself.
   detailFile.load().catch(() => {})
 }
+// The hover hints, which no one asks for before the page is there to point at.
+const TipLayer = late(chunk(() => import("@/components/Tip").then((m) => m.TipLayer)), null)
 // On the tab the address names, which it does before the page is drawn.
 const DetailPlace = () => <DetailFrame tab={routeOf().tab} />
 const detailPlace = <DetailPlace />
@@ -196,15 +197,18 @@ let settling: ReturnType<typeof setTimeout> | undefined
  * Scrolls a page just drawn to where it was left, and keeps it tall enough for
  * that for a second: a node's charts are still to come, and Safari lays out the
  * cards it first comes to without their rows for a moment. Too short meanwhile,
- * the page was back near its top.
+ * the page was back near its top. Nor does the browser move it for that second:
+ * Safari, which takes such cards and the page's coming in for something that has
+ * grown above, ended up at the foot of the list.
  */
 function returnTo(top: number) {
   const { style } = document.body
-  const settle = () => void (style.minHeight = "")
+  const settle = () => void (style.minHeight = style.overflowAnchor = "")
   clearTimeout(settling)
   settle()
   if (top > 0) {
     style.minHeight = `${Math.max(document.documentElement.scrollHeight, routeOf().id === null ? 0 : top + innerHeight)}px`
+    style.overflowAnchor = "none"
     settling = setTimeout(settle, 1000)
   }
   scrollTo(0, top)

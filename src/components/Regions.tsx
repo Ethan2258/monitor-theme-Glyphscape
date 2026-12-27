@@ -12,8 +12,7 @@ import { cn, focusList } from "@/lib/utils"
  * The globe, and the land it draws, in a file of their own: 25 kB the first
  * paint does not wait on. Fetched as soon as this module runs, alongside the
  * page's own first render, so it is usually there before the summary is; until
- * then its outline holds its place. If it cannot be had, the chips below do its
- * work alone.
+ * then its outline holds its place, and the chips below do its work alone.
  */
 const globeFile = chunk(() => import("@/components/Globe").then((m) => m.Globe))
 globeFile.load().catch(() => {})
@@ -22,7 +21,7 @@ const globePlace = (
     <div className="wait size-full rounded-full border border-foreground/10" />
   </div>
 )
-const Globe = late(globeFile, globePlace, () => null)
+const Globe = late(globeFile, globePlace)
 
 /** How many countries are listed before the rest fold behind a count. */
 const SHOWN = 8

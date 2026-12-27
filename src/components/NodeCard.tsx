@@ -24,12 +24,11 @@ import { cn } from "@/lib/utils"
 /**
  * The distributions' logos, in a file of their own: 7 kB of outlines the first
  * paint does not wait on. Fetched as this module runs, so they are usually there
- * before the nodes are; until then, and without them, their place is kept.
+ * before the nodes are; until then their place is kept.
  */
 const osIcons = chunk(() => import("@/components/OsIcon").then((m) => m.OsIcon))
 osIcons.load().catch(() => {})
-const noIcon = <span className="size-3 shrink-0" aria-hidden />
-const OsIcon = late(osIcons, noIcon, () => noIcon)
+const OsIcon = late(osIcons, <span className="size-3 shrink-0" aria-hidden />)
 
 /**
  * A node's name, as the link to its page: what the keyboard and a screen
