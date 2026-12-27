@@ -1,0 +1,182 @@
+/// <reference types="node" />
+// The live list (useNodes, api.ts) as the page is hidden, returned to and left, and as the hub goes quiet. Run with `npm test`.
+import assert from "node:assert/strict"
+import { registerHooks } from "node:module"
+import { mock } from "node:test"
+
+// The hook runs on a stand-in for React: its states in the order it asks for them, its effect at once.
+let states: unknown[] = []
+let unmount = () => {}
+Object.assign(globalThis, {
+  react: {
+    useState: (first: unknown) => {
+      const mine = states
+      const i = mine.push(typeof first === "function" ? first() : first) - 1
+      return [mine[i], (next: unknown) => void (mine[i] = typeof next === "function" ? next(mine[i]) : next)]
+    },
+    useEffect: (fn: () => () => void) => void (unmount = fn()),
+    startTransition: (fn: () => void) => fn(),
+    useSyncExternalStore: () => 0,
+  },
+})
+registerHooks({
+  resolve: (name, context, next) =>
+    name === "react" ? { url: "data:text/javascript,export const { useState, useEffect, startTransition, useSyncExternalStore } = globalThis.react", shortCircuit: true } : next(name, context),
+})
+
+mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_800_000_000_000 })
+performance.now = () => Date.now()
+/** Lets answers through, and `ms` go by. */
+const pass = async (ms = 0) => {
+  for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r))
+  if (!ms) return
+  mock.timers.tick(ms)
+  await pass()
+}
+
+const kept = new Map<string, string>()
+const store = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) }
+const page = Object.assign(new EventTarget(), { hidden: false, querySelectorAll: () => [] })
+const tab = new EventTarget()
+let stream: { onmessage: (event: { data: string }) => void; readyState: number } | null = null
+Object.assign(globalThis, {
+  sessionStorage: store,
+  localStorage: store,
+  document: page,
+  location: { protocol: "https:", host: "hub" },
+  addEventListener: tab.addEventListener.bind(tab),
+  removeEventListener: tab.removeEventListener.bind(tab),
+  WebSocket: class {
+    static OPEN = 1
+    readyState = 1
+    onmessage = () => {}
+    constructor() {
+      stream = this
+    }
+    close() {
+      this.readyState = 3
+    }
+  },
+})
+
+/** What the hub answers for the list: a status, or nothing at all. */
+let list: number | "nothing" = 200
+let asked = 0
+const nodes = (name: string) => [{ id: 1, name, public: true, online: false, metrics: null, sort: 0 }]
+globalThis.fetch = (async () => {
+  asked++
+  if (list === "nothing") await new Promise(() => {})
+  return { ok: list === 200, status: list, headers: new Headers(), text: async () => "", json: async () => ({ nodes: nodes("首个") }) }
+}) as unknown as typeof fetch
+const push = (name: string) => stream!.onmessage({ data: JSON.stringify({ nodes: nodes(name) }) })
+const hide = (hidden: boolean) => {
+  page.hidden = hidden
+  page.dispatchEvent(new Event("visibilitychange"))
+}
+
+type Api = typeof import("./api.ts")
+let opened = 0
+/** The hook in a page freshly opened; its states: the list, the error, the refusals, and whether the list is live. */
+async function open(): Promise<{ api: Api; now: () => { names: string[]; error: unknown; closed: unknown; fresh: unknown } }> {
+  const api = (await import("./api.ts" + `?nodes${opened++}`)) as Api
+  const mine: unknown[] = (states = [])
+  asked = 0
+  api.useNodes()
+  await pass()
+  return { api, now: () => ({ names: ((mine[0] ?? []) as { name: string }[]).map((n) => n.name), error: mine[1], closed: mine[2], fresh: mine[3] }) }
+}
+const saved = () => (JSON.parse(kept.get("inkpond:nodes") ?? "[]") as { name: string }[]).map((n) => n.name)
+
+// The first list is kept at once, for a handoff straight after; of the rest the last,
+// as the page is hidden, left, or handed over: the next page starts from it.
+{
+  const { now } = await open()
+  assert.deepEqual([now().names, saved()], [["首个"], ["首个"]])
+  push("第二份")
+  await pass(2_000)
+  assert.deepEqual([now().names, saved()], [["第二份"], ["首个"]])
+  tab.dispatchEvent(new Event("pagehide"))
+  assert.deepEqual(saved(), ["第二份"])
+  push("第三份")
+  await pass(2_000)
+  hide(true)
+  assert.deepEqual(saved(), ["第三份"])
+  hide(false)
+  await pass(2_000)
+  push("第四份")
+  await pass(2_000)
+  unmount()
+  assert.deepEqual(saved(), ["第四份"])
+  console.log("离开时留下最后一份列表")
+}
+
+// Every refusal counts: the page asks who it is talking to at each, and only the second is an error.
+{
+  kept.clear()
+  list = 401
+  const { api, now } = await open()
+  assert.deepEqual([now().closed, now().error], [1, null])
+  assert.equal(api.isFilling(), false, "列表取不到，也就没有历史要等")
+  // The stream says nothing either: replaced after ten seconds, with the list asked for again.
+  await pass(10_000)
+  assert.equal(now().closed, 2)
+  assert.notEqual(now().error, null)
+  await pass(5_000)
+  assert.equal(now().closed, 3)
+  list = 200
+  await pass(5_000)
+  assert.deepEqual([now().names, now().error, now().closed, now().fresh], [["首个"], null, 0, true])
+  unmount()
+  console.log("每次 401 都算一次")
+}
+
+// Hidden, the page expects a list and its history again, so that the strips on its cards come
+// with them; opened in the background too, where the list it takes for the title is not that one.
+{
+  const { api } = await open()
+  assert.equal(api.isFilling(), false)
+  hide(true)
+  assert.equal(api.isFilling(), true, "回来后的第一份还没到")
+  hide(false)
+  await pass()
+  assert.equal(api.isFilling(), false)
+  unmount()
+  page.hidden = true
+  const behind = await open()
+  assert.deepEqual([asked, behind.now().names, behind.api.isFilling()], [1, ["首个"], true])
+  hide(false)
+  await pass()
+  assert.deepEqual([asked, behind.api.isFilling()], [2, false])
+  unmount()
+  console.log("回到页面时，延迟条等第一份列表")
+}
+
+// But not for a list that does not come: with neither it nor the stream answering, the
+// strips were those of before the page was hidden for another two minutes.
+{
+  const { api, now } = await open()
+  hide(true)
+  await pass(300_000)
+  assert.equal(api.isFilling(), true, "藏着的时候不算")
+  list = "nothing"
+  hide(false)
+  await pass(1_000)
+  assert.equal(api.isFilling(), true)
+  await pass(5_000)
+  assert.equal(api.isFilling(), false, "等几秒就不等了")
+  // Late, it is taken all the same.
+  push("迟到")
+  await pass()
+  assert.deepEqual(now().names, ["迟到"])
+  // Nor does the wait of one return end the next one's.
+  list = 200
+  hide(true)
+  hide(false)
+  await pass(3_000)
+  hide(true)
+  await pass(4_000)
+  assert.equal(api.isFilling(), true)
+  unmount()
+  console.log("列表不来时，延迟条自己去问")
+}
+mock.timers.reset()

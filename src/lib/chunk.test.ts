@@ -89,6 +89,40 @@ assert.equal(calls, 2)
   await new Promise((r) => setTimeout(r, 30))
   assert.equal(asked, was, "no more once stopped")
 }
+
+// Safari goes on answering for a file the page asked for ahead, and lost, with that
+// loss, and sends nothing, until something else has had it: so it is had, first, by
+// each try after a failure. As the connection was down as the page opened, it had
+// neither globe nor logos, until it was loaded again twice.
+{
+  let down = true
+  const had: string[] = []
+  const links = ["/assets/Globe-1.js", "/assets/OsIcon-1.js"].map((href) => ({ href }))
+  Object.assign(globalThis, {
+    document: { hidden: false, querySelectorAll: (what: string) => (what === "link[rel=modulepreload]" ? links : []) },
+    fetch: async (url: string) => {
+      if (down) throw new TypeError("Failed to fetch")
+      had.push(url)
+      return new Response("")
+    },
+  })
+  let tries = 0
+  const globe = chunk(async () => {
+    tries++
+    if (!had.includes("/assets/Globe-1.js")) throw new TypeError("Importing a module script failed.")
+    return "globe"
+  })
+  await assert.rejects(globe.load())
+  await assert.rejects(globe.load(), "还断着")
+  down = false
+  assert.equal(await globe.load(), "globe")
+  assert.deepEqual([tries, had], [3, links.map((link) => link.href)])
+  // One that comes the first time has nothing else fetched for it.
+  had.length = 0
+  await chunk(async () => "tip").load()
+  assert.deepEqual(had, [])
+  delete (globalThis as { document?: unknown }).document
+}
 console.log("chunk 校验通过")
 
 // Nothing goes through Suspense: once it has shown what stands in for a part, React

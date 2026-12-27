@@ -44,7 +44,7 @@ Object.assign(globalThis, {
   },
 })
 const KEY = "inkpond:frame"
-const page = { name: "我的探针", cards: 9, regions: 5, priced: false, scene: "wraith", view: "cards" }
+const page = { name: "我的探针", cards: 9, regions: 5, priced: false, scene: "wraith", view: "cards", open: () => true }
 
 // A browser that has not been here has something to draw all the same.
 const first = readFrame()
@@ -152,6 +152,9 @@ Object.assign(globalThis, { innerWidth: 1440 })
 assert.deepEqual([readFrame().cards, sizeFor(readFrame(), "wraith", "cards")?.card], [9, 328])
 keepFrame(page)
 assert.equal(headFor(readFrame(), "wraith", 7), 181.5, "离开列表时它还在")
+// Until that node is no longer one that any visitor may see.
+keepFrame({ ...page, open: (id: number) => id !== 7 })
+assert.equal(readFrame().node, undefined)
 delete parts.node
 
 // A page the frame is not of leaves what there is; one closed to the public takes it away.

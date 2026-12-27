@@ -399,17 +399,30 @@ const on = (p: Ping, id: number, hours = 1) => {
   saved.clear()
   const kept = () => (JSON.parse(saved.get("inkpond:clear") ?? "[]") as [number][]).map(([id]) => id)
   const p = await open()
+  recordMeSnapshot({ public_page: true })
+  recordNodesSnapshot([{ id: 32, public: true }, { id: 33, public: false }])
   on(p, 32)
   on(p, 33)
   await settled()
-  assert.deepEqual(kept(), [32, 33], "还没有列表时都先留着")
-  recordMeSnapshot({ public_page: true })
-  recordNodesSnapshot([{ id: 32, public: true }, { id: 33, public: false }])
-  recordKept()
   assert.deepEqual(kept(), [32])
   on(p, 34)
   await settled()
   assert.deepEqual(kept(), [32], "列表里没有的不写")
+  // Signed out in the panel, which this page has made way for, with one still on its way:
+  // it was written after all, whoever may see the node.
+  let release = () => {}
+  gate = new Promise((r) => (release = r))
+  on(p, 36)
+  await settled()
+  clearSnapshots()
+  release()
+  gate = null
+  await settled()
+  assert.deepEqual([shown(p, 36).clear, kept()], [106, []], "退出登录以后，路上的答案不再写进来")
+  recordMeSnapshot({ public_page: true })
+  recordNodesSnapshot([{ id: 32, public: true }, { id: 33, public: false }])
+  recordKept()
+  assert.deepEqual(kept(), [32])
   recordMeSnapshot({ public_page: false })
   assert.equal(saved.has("inkpond:clear"), false)
   recordMeSnapshot({ public_page: true })
@@ -443,6 +456,41 @@ const on = (p: Ping, id: number, hours = 1) => {
   assert.deepEqual(asked, ["35/1"], "接着重试")
   session.clear()
   console.log("刷新失败的延迟条也留着")
+}
+
+// One the hub has no answer for is soon asked for no more often than one it has: every
+// fifteen seconds for as long as the page was open, it was four times as often.
+{
+  saved.clear()
+  const p = await open()
+  on(p, 61)
+  await settled()
+  const minutes = async (n: number) => {
+    asked = []
+    for (let i = 0; i < n * 4; i++) {
+      ahead += p.TICK
+      p.load(61, 1)
+      await settled()
+    }
+    return asked.filter((url) => url === "61/1").length
+  }
+  assert.equal(await minutes(4), 4)
+  broken = "strip"
+  // At the next look, twice as long after that, and then as the others are.
+  assert.equal(await minutes(2), 3)
+  assert.equal(await minutes(8), 8)
+  assert.equal(shown(p, 61).latest, 205, "上一次的还画着")
+  // The line back, it is asked for at once; and one that has come and fails again, at the next look.
+  asked = []
+  hears.at(-1)!()
+  await settled()
+  assert.ok(asked.includes("61/1"))
+  broken = false
+  await minutes(1)
+  broken = "strip"
+  assert.equal(await minutes(1), 2)
+  broken = false
+  console.log("一直读不到的，不比读得到的问得勤")
 }
 
 // While the speed line's minutes are being asked for, the strips come with them.

@@ -94,7 +94,7 @@ console.log("throughput is kept per node")
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     asked.push(`${url} ${init?.mode ?? "平常"} ${init?.credentials ?? "平常"}`)
     if (url === "/api/slow" && ++calls === 1) throw new DOMException("signal timed out", "TimeoutError")
-    return { ok: type === "basic", status: type === "basic" ? 200 : 0, type, json: async () => ({}) }
+    return { ok: type === "basic", status: type === "basic" ? 200 : 0, type, headers: new Headers(), text: async () => "", json: async () => ({}) }
   }) as unknown as typeof fetch
   const page = { querySelectorAll: (what: string) => (what === "link[as=fetch]" ? ["/api/nodes", "/api/slow", "/api/away"].map((href) => ({ getAttribute: () => href })) : []) }
   Object.assign(globalThis, { document: page })
@@ -114,7 +114,7 @@ console.log("throughput is kept per node")
   ])
   // Sent on to another site, as by a wall to sign in at, the usual kind fails; this one answers with nothing.
   type = "opaque"
-  await assert.rejects(api("/away"), { status: 0, message: "网络连接失败，稍后再试" })
+  await assert.rejects(api("/away"), { status: 0, dropped: true, message: "网络连接失败，稍后再试" })
   globalThis.fetch = send
   console.log("what the page asked for ahead is taken up once")
 }
@@ -448,8 +448,17 @@ console.log("throughput is kept per node")
     off()
   }
   // More nodes than it asks for: nothing is on its way.
-  await backfill(Array.from({ length: 60 }, (_, i) => i + 100), now - 600_000, now)
-  assert.equal(isFilling(), false)
+  let asked = 0
+  globalThis.fetch = (async () => {
+    asked++
+    return { ok: true, status: 200, json: async () => ({ step: 60, metrics: [] }) }
+  }) as unknown as typeof fetch
+  for (const [nodes, queries] of [[49, 0], [48, 48]]) {
+    asked = 0
+    speedHistory.length = 0
+    await backfill(Array.from({ length: nodes }, (_, i) => i + 100), now - 600_000, now)
+    assert.deepEqual([isFilling(), asked], [false, queries], `${nodes} 台`)
+  }
   console.log("a fill says when it starts and ends")
 }
 
@@ -549,7 +558,7 @@ console.log("throughput is kept per node")
     const code = id === refused ? 404 : status
     return { ok: code === 200, status: code, headers: new Headers(), text: async () => "", json: async () => ({ step: 60, metrics: Array.from({ length: 11 }, (_, i) => ({ ts: Math.floor(now / 1000) - 60 - i * 60, net_rx: 1, net_tx: 1 })) }) }
   }) as unknown as typeof fetch
-  const { push, speedHistory, isFilling } = (await import("./api.ts" + "?push")) as typeof import("./api.ts")
+  const { packLine, push, speedHistory, isFilling } = (await import("./api.ts" + "?push")) as typeof import("./api.ts")
   const pushed = async (nodes: Node[], gap = false) => {
     asked = []
     push(nodes, gap, now)
@@ -587,8 +596,88 @@ console.log("throughput is kept per node")
   assert.deepEqual(await pushed([a]), [61])
   assert.ok(speedHistory.length > 8)
   assert.deepEqual(await pushed([a]), [])
+
+  // The next page is not told that those were asked for whom the hub refused; answered
+  // since, they are, and their leaving the list is no reason to ask again.
+  type Line = { filled?: { key: string } } | null
+  now += 700_000
+  await pushed([a, b], true)
+  assert.equal((packLine(() => true) as Line)!.filled, undefined)
+  refused = 0
+  now += 700_000
+  assert.deepEqual(await pushed([a, b], true), [61, 62])
+  assert.equal((packLine(() => true) as Line)!.filled!.key, "61,62")
+  assert.deepEqual(await pushed([a]), [], "上次拒绝过的，这次答了就不再算")
+
+  // Pushes that come while the round is being tried again do not have it tried once more as it ends.
+  now += 700_000
+  status = 502
+  await pushed([a, b], true)
+  now += 60_000
+  asked = []
+  for (let i = 0; i < 5; i++) push([a, b], false, (now += 2_000))
+  while (isFilling()) await new Promise((r) => setTimeout(r, 1))
+  assert.deepEqual(asked, [61, 62])
   Date.now = clock
   console.log("a push fills what the line lacks")
+}
+
+// One machine whose history does not come leaves the others' of no use. Asked for in
+// their midst, it had all 47 asked for again each minute; it is asked first, and once.
+// Left unanswered through every try, it is not asked for again until the stream has broken:
+// it held one of the two places for two minutes in three, and a chart opened then waited.
+{
+  const timer = globalThis.setTimeout
+  globalThis.setTimeout = ((fn: () => void, ms = 0) => timer(fn, ms / 100)) as typeof setTimeout
+  const clock = Date.now
+  let now = Date.now()
+  Date.now = () => now
+  let asked: number[] = []
+  let how: 200 | 500 | "断线" | "不回应" = 200
+  globalThis.fetch = (async (url: string) => {
+    const id = Number(/nodes\/(\d+)/.exec(url)![1])
+    asked.push(id)
+    await new Promise((r) => timer(r, 1))
+    if (id === 66 && how === "断线") throw new TypeError("Failed to fetch")
+    if (id === 66 && how === "不回应") throw new DOMException("signal timed out", "TimeoutError")
+    const status = id === 66 ? how : 200
+    return { ok: status === 200, status, headers: new Headers(), text: async () => "", json: async () => ({ step: 60, metrics: Array.from({ length: 11 }, (_, i) => ({ ts: Math.floor(now / 1000) - 60 - i * 60, net_rx: 1, net_tx: 1 })) }) }
+  }) as unknown as typeof fetch
+  const ids = [61, 62, 63, 64, 65, 66]
+  for (const what of [500, "断线", "不回应"] as const) {
+    const { push, isFilling, speedHistory } = (await import("./api.ts" + `?stuck${what}`)) as typeof import("./api.ts")
+    /** A minute of pushes, and what they had asked for. */
+    const minute = async (gap = false) => {
+      asked = []
+      for (let i = 0; i < 31; i++) {
+        push(ids.map((id) => live(id, 1)), gap && !i, now)
+        while (isFilling()) await new Promise((r) => timer(r, 1))
+        now += 2_000
+      }
+      return asked
+    }
+    how = what
+    assert.deepEqual([...new Set(await minute(true))], ids)
+    const again = await minute()
+    if (what === "不回应") assert.deepEqual(again, [], "每一次都没有回应，就不再问")
+    else assert.ok(again[0] === 66 && again.length <= 2, `${what}：${again}`)
+    how = 200
+    assert.deepEqual((await minute(what === "不回应")).sort(), ids, `${what}：好了就都问`)
+    assert.ok(speedHistory.length > 31 * 3 + 5, `${what}`)
+  }
+  // Lost on a poor line only the once, it has all its tries again the next time.
+  const { backfill } = (await import("./api.ts" + "?stuck")) as typeof import("./api.ts")
+  how = 500
+  await backfill(ids, now - 600_000, now)
+  how = 200
+  await backfill(ids, now - 600_000, (now += 60_000))
+  how = "断线"
+  asked = []
+  await backfill(ids, now - 500_000, (now += 100_000))
+  assert.equal(asked.filter((id) => id === 66).length, 5)
+  Date.now = clock
+  globalThis.setTimeout = timer
+  console.log("one that does not answer is asked first, and alone")
 }
 
 // The stream need not break where the time does: a machine asleep for five minutes,
@@ -620,6 +709,58 @@ console.log("throughput is kept per node")
   }
   Date.now = clock
   console.log("a push after a sleep fills the hole")
+}
+
+// Asleep while the line was being filled, it has nothing left on it that is still in the window, and that is a gap as well.
+{
+  const clock = Date.now
+  let now = Date.now()
+  Date.now = () => now
+  let release = () => {}
+  let asked = 0
+  globalThis.fetch = (async () => {
+    asked++
+    const at = now
+    await new Promise<void>((r) => (release = r))
+    return { ok: true, status: 200, json: async () => ({ step: 60, metrics: Array.from({ length: 12 }, (_, i) => ({ ts: Math.floor(at / 1000) - 60 - i * 60, net_rx: 1, net_tx: 1 })) }) }
+  }) as unknown as typeof fetch
+  const { push, speedHistory, isFilling } = (await import("./api.ts" + "?fillasleep")) as typeof import("./api.ts")
+  push([live(71, 1)], true, now)
+  await new Promise((r) => setTimeout(r, 5))
+  now += 15 * 60_000
+  release()
+  while (isFilling()) await new Promise((r) => setTimeout(r, 1))
+  assert.deepEqual([asked, speedHistory.length], [1, 0])
+  push([live(71, 1)], false, now)
+  await new Promise((r) => setTimeout(r, 5))
+  release()
+  while (isFilling()) await new Promise((r) => setTimeout(r, 1))
+  assert.equal(asked, 2)
+  assert.ok(speedHistory.length > 8)
+  Date.now = clock
+  console.log("a sleep in the middle of a fill is a gap too")
+}
+
+// Away for two minutes and some, at any second of the minute: the hub's last minute is
+// up to a minute and a half old, and the one before it began before the page was left.
+// Left out for being near the last push, it had a dashed stretch stand there for ten minutes.
+{
+  let hub = 0
+  globalThis.fetch = (async () => ({ ok: true, status: 200, json: async () => ({ step: 60, metrics: Array.from({ length: 13 }, (_, i) => ({ ts: (Math.floor((hub - 30_000) / 60_000) - 1 - i) * 60, net_rx: 1, net_tx: 1 })) }) })) as unknown as typeof fetch
+  const { backfill, sample, speedHistory, widestGap } = (await import("./api.ts" + "?away")) as typeof import("./api.ts")
+  let t0 = Math.floor(Date.now() / 60_000) * 60_000 - 200 * 3_600_000
+  for (const away of [121, 125, 130, 140]) for (let s = 0; s < 60; s += 3) {
+    t0 += 20 * 60_000
+    speedHistory.length = 0
+    const left = t0 + s * 1000
+    for (let at = left - 600_000; at <= left; at += 2_000) sample([live(1, 1)], at)
+    hub = left + away * 1000
+    sample([live(1, 1)], hub)
+    await backfill([1], hub - SPEED_KEPT, hub)
+    // As far apart as wake.ts draws a line.
+    assert.ok(widestGap(left - 1_000, hub + 1) < 120_000, `离开 ${away} 秒，第 ${s} 秒走的：空 ${widestGap(left - 1_000, hub + 1) / 1000} 秒`)
+  }
+  console.log("two minutes away leave no hole")
 }
 
 // The hub's stamps are placed on the browser's clock.

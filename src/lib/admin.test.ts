@@ -17,7 +17,7 @@ Object.assign(globalThis, {
     removeItem: (k: string) => void lasting.delete(k),
   },
 })
-const { clearSnapshots, keepWithList, leaveAtOnce, mayKeep, readKept, readMeSnapshot, readNodesSnapshot, recordKept, recordMeSnapshot, recordNodesSnapshot } = await import("./admin.ts")
+const { clearSnapshots, installFetchSnapshot, keepWithList, leaveAtOnce, mayKeep, readKept, readMeSnapshot, readNodesSnapshot, recordKept, recordMeSnapshot, recordNodesSnapshot } = await import("./admin.ts")
 
 // What outlives the page in this tab is what any visitor may see: an operator
 // who signs out by way of a full page load would otherwise leave the rest.
@@ -40,10 +40,12 @@ recordKept()
 assert.deepEqual(readKept("inkpond:extra"), [1], "没有公开的节点不留")
 clearSnapshots(true)
 assert.equal(readKept("inkpond:extra"), null, "节点改动后和列表一起清掉")
+assert.equal(mayKeep(1), false, "清掉以后，路上的答案不再写进来")
 assert.ok(kept.has("inkpond:me"))
 recordKept()
 assert.equal(readKept("inkpond:extra"), null, "没有列表时不单独留")
 recordNodesSnapshot(nodes, true)
+assert.equal(mayKeep(1), true)
 recordKept()
 // Unreadable, it counts as none.
 kept.set("inkpond:extra", "{")
@@ -68,6 +70,12 @@ recordKept()
 assert.equal(kept.size, 0)
 assert.equal(lasting.size, 0)
 
+// How far down the page was says nothing of any node, and is kept all the same.
+keepWithList("inkpond:left", () => 700, "always")
+recordKept()
+assert.deepEqual([...kept], [["inkpond:left", "700"]])
+assert.equal(lasting.size, 0)
+
 // Only what this page itself would have left there is taken up: of anything else,
 // a visitor was sent off to sign in, or the page did not come up at all.
 for (const odd of ['{"authed":false,"public_page":false}', '{"authed":true}', "{}", "[]", "7", '"x"', "{", "null"]) {
@@ -86,6 +94,42 @@ recordNodesSnapshot(nodes)
 {
   const { readMeSnapshot, readNodesSnapshot } = (await import("./admin.ts" + "?next")) as typeof import("./admin.ts")
   assert.deepEqual([readMeSnapshot<{ site_name: string }>()?.site_name, readNodesSnapshot<{ id: number }>()?.map((n) => n.id)], ["x", [1]])
+}
+
+// The panel mounted in the page signs out, or changes what the list is made of:
+// what is kept here goes with it, and only then.
+{
+  const real = async () => new Response("{}")
+  Object.assign(globalThis, { window: { fetch: real }, location: { href: "https://example.com/admin/nodes" } })
+  const left = async (method: string, path: string) => {
+    recordMeSnapshot({ authed: true, public_page: true })
+    recordNodesSnapshot(nodes, true)
+    recordKept()
+    const off = installFetchSnapshot()
+    await window.fetch(path, { method })
+    off()
+    return [kept.has("inkpond:me"), kept.has("inkpond:nodes"), lasting.has("inkpond:days"), mayKeep(1)]
+  }
+  for (const [method, path, stays] of [
+    ["GET", "/api/audit", [true, true, true, true]],
+    ["POST", "/api/audit", [true, true, true, true]],
+    ["POST", "/api/auth/logout", [false, false, false, false]],
+    ["POST", "/api/logout", [false, false, false, false]],
+    ["POST", "/api/auth/login", [false, false, false, false]],
+    ["PUT", "/api/settings", [false, false, false, false]],
+    ["POST", "/api/db/restore", [false, false, false, false]],
+    ["POST", "/api/nodes", [true, false, false, false]],
+    ["PATCH", "/api/nodes/1", [true, false, false, false]],
+  ] as const) assert.deepEqual(await left(method, path), stays, `${method} ${path}`)
+  assert.equal(window.fetch === real, false)
+  // Its first look at both is what the page had; from then on it asks for itself.
+  recordMeSnapshot({ authed: true, public_page: true, site_name: "x" })
+  recordNodesSnapshot(nodes, true)
+  const off = installFetchSnapshot()
+  const answers = []
+  for (const path of ["/api/me", "/api/nodes", "/api/me", "/api/nodes"]) answers.push(await (await window.fetch(path)).json())
+  off()
+  assert.deepEqual(answers, [{ authed: true, public_page: true, site_name: "x" }, { nodes, admin: true }, {}, {}])
 }
 
 // On its way to the panel, which has no fade between pages, the page calls its
