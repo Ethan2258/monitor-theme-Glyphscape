@@ -2,7 +2,7 @@
 // What the page keeps of itself to be drawn with next time (frame.ts). Run with `npm test`.
 import assert from "node:assert/strict"
 
-import { keepFrame, readFrame, sizeFor } from "./frame.ts"
+import { cardRoom, headFor, keepFrame, noteCards, readFrame, sizeFor } from "./frame.ts"
 
 const saved = new Map<string, string>()
 let closed = false
@@ -13,8 +13,14 @@ const open = <T>(value: T): T => {
 /** Height of each part on the page, by its `data-frame`. */
 const parts: Record<string, number> = { head: 500, lead: 28, stats: 64.5, chips: 28, bar: 34, title: 34, card: 328 }
 let probes: number | null = 2
+/** Whether the hub has said of a node that nothing probes it. */
+let none = false
+/** The cards of the list, where the page has more to say of them than the one above. */
+let cards: { id: number; top: number; height: number }[] | null = null
+const card = ({ id, top, height }: { id: number; top: number; height: number }) => ({ dataset: { node: `${id}` }, getBoundingClientRect: () => ({ top, bottom: top + height, height }) })
 Object.assign(globalThis, {
   innerWidth: 1440,
+  innerHeight: 900,
   localStorage: {
     getItem: (k: string) => open(saved.get(k) ?? null),
     setItem: (k: string, v: string) => open(void saved.set(k, v)),
@@ -23,9 +29,11 @@ Object.assign(globalThis, {
   document: {
     querySelector: (selector: string) => {
       if (selector.includes("data-ping-open")) return probes === null ? null : { childElementCount: probes }
+      if (selector.includes("data-ping-none")) return none ? {} : null
       const height = parts[/data-frame=(\w+)/.exec(selector)![1]]
       return height === undefined ? null : { getBoundingClientRect: () => ({ height }) }
     },
+    querySelectorAll: () => (cards ?? [{ id: 1, top: 600, height: parts.card }]).map(card),
   },
 })
 const KEY = "inkpond:frame"
@@ -55,6 +63,63 @@ Object.assign(globalThis, { innerWidth: 1440 })
 probes = null
 keepFrame(page)
 assert.equal(readFrame().strips, 2)
+
+// Of a site that has no probes there are none to keep a place for, from its second visit on.
+none = true
+keepFrame(page)
+assert.equal(readFrame().strips, 0)
+// One machine without is not the site.
+probes = 3
+keepFrame(page)
+assert.equal(readFrame().strips, 3)
+none = false
+probes = 2
+keepFrame(page)
+
+// A card's height is that of one on screen: one out of sight may never have been
+// drawn, and stands at what it was taken for. With none on screen, the last stands.
+cards = [{ id: 1, top: -3000, height: 328 }, { id: 2, top: -200, height: 328 }, { id: 3, top: 100, height: 254 }, { id: 4, top: 370, height: 254 }]
+keepFrame(page)
+assert.equal(readFrame().size!.card, 254)
+cards = [{ id: 1, top: -3000, height: 328 }, { id: 2, top: 2000, height: 328 }]
+keepFrame(page)
+assert.equal(readFrame().size!.card, 254)
+cards = []
+keepFrame({ ...page, scene: "pond" })
+assert.equal(readFrame().size!.card, 0, "另一种场景下没有量过")
+cards = null
+keepFrame(page)
+
+// Back on the list, each card is taken to be as tall as it was left until it is drawn; one not seen, as the others.
+assert.equal(cardRoom(1), 328)
+cards = [{ id: 1, top: -400, height: 110.5 }, { id: 2, top: 20, height: 254 }]
+noteCards()
+assert.deepEqual([cardRoom(1), cardRoom(2), cardRoom(9)], [110.5, 254, 254])
+cards = null
+
+// The table's height with rows in it that only the operator sees is no one else's.
+parts.list = 695
+keepFrame({ ...page, view: "table" })
+assert.equal(readFrame().size!.list, 695)
+keepFrame({ ...page, view: "table", unlisted: true })
+assert.equal(readFrame().size!.list, 0)
+assert.deepEqual(Object.keys(readFrame()).sort(), ["cards", "name", "priced", "regions", "size", "strips"])
+delete parts.list
+
+// The head of a node's page, as tall as its name and its remark make it, is kept
+// beside the list's: of that node, window and scene alone.
+keepFrame(page)
+parts.node = 181.5
+keepFrame({ node: 7, scene: "wraith" })
+assert.equal(headFor(readFrame(), "wraith", 7), 181.5)
+assert.deepEqual([headFor(readFrame(), "wraith", 8), headFor(readFrame(), "pond", 7), headFor(readFrame(), "wraith", null)], [undefined, undefined, undefined])
+Object.assign(globalThis, { innerWidth: 390 })
+assert.equal(headFor(readFrame(), "wraith", 7), undefined)
+Object.assign(globalThis, { innerWidth: 1440 })
+assert.deepEqual([readFrame().cards, sizeFor(readFrame(), "wraith", "cards")?.card], [9, 328])
+keepFrame(page)
+assert.equal(headFor(readFrame(), "wraith", 7), 181.5, "离开列表时它还在")
+delete parts.node
 
 // A page the frame is not of leaves what there is; one closed to the public takes it away.
 keepFrame(null)

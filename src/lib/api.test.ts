@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import assert from "node:assert/strict"
-import { api, backfill, groupsOf, history, fillTurn, hurry, isFilling, joinFill, lineFrom, noList, onFill, packLine, reuseNodes, safeNodes, sample, sampleCached, shareFill, SPEED_KEPT, SPEED_WINDOW, speedHistory, throughput, Unwanted, widestGap, type Node } from "./api.ts"
+import { api, backfill, expectFill, groupsOf, history, fillTurn, hurry, isFilling, joinFill, leaveFill, lineFrom, noList, onFill, packLine, push, reuseNodes, safeNodes, sample, sampleCached, shareFill, SPEED_KEPT, SPEED_WINDOW, speedHistory, throughput, Unwanted, widestGap, type Node } from "./api.ts"
 import { learnClock } from "./clock.ts"
 
 // Before the first list, history is expected; a hub that cannot be reached ends that.
@@ -270,6 +270,17 @@ console.log("throughput is kept per node")
   // And the first push takes the place of that list, as without it.
   sample([live(71, 4)])
   assert.deepEqual([speedHistory.length, throughput([71]).at(-1)!.rx, throughput([71]).at(-2)!.rx], [301, 4, 1])
+  // A machine that list had not -- the operator's unlisted one, one made public
+  // since -- would come on the line as a step up: it starts anew, to be filled with it.
+  speedHistory.length = 0
+  sampleCached([live(71, 9)], kept)
+  sample([live(71, 4), live(73, 8)])
+  assert.deepEqual(throughput([71, 73]).map((e) => e.rx), [12])
+  // One that was in it, and has only come online, is no such thing.
+  speedHistory.length = 0
+  sampleCached([live(71, 9), { ...live(73, 8), online: false }], kept)
+  sample([live(71, 4), live(73, 8)])
+  assert.equal(speedHistory.length, 301)
 
   // Too old, of a clock since set back, or not a line at all: left out.
   speedHistory.length = 0
@@ -337,6 +348,35 @@ console.log("throughput is kept per node")
   assert.deepEqual(got.sort(([a], [b]) => a - b), [[86, hour], [87, null]])
   assert.equal(speedHistory.length, 0)
 
+  // Scrolled past, a card waits for its strip no longer: its query goes back
+  // among the line's own, or those of the cards now in view come after it.
+  started.length = 0
+  refused = ""
+  const past = backfill([91, 92, 93, 94], now - 600_000, now)
+  joinFill(94)
+  leaveFill(94)
+  joinFill(93)
+  leaveFill(99)
+  for (let i = 0; i < 2; i++) await release(2)
+  await past
+  assert.deepEqual(started, ["91", "92", "93", "94"])
+
+  // Once one has failed the line has no use for the rest: of those only the
+  // strips some card waits for are still asked for. And while they are, no other
+  // fill starts, which asked for the same all over again.
+  speedHistory.length = started.length = 0
+  refused = "/95/"
+  const broke = backfill([95, 96, 97, 98], now - 600_000, now)
+  joinFill(98)
+  await release(2)
+  const after = backfill([96, 97, 98], now - 600_000, now)
+  await release(1)
+  assert.deepEqual(started.slice(0, 3), ["95", "96", "98"])
+  await release(2)
+  await release(1)
+  await Promise.all([broke, after])
+  assert.deepEqual(started.slice(3), ["96", "97", "98"])
+
   // Of a longer stretch the strips are not, and without strips there is nothing to share.
   refused = ""
   for (const [share, from] of [[true, now - 2 * 3_600_000 + 60_000], [false, now - 600_000]] as const) {
@@ -382,6 +422,31 @@ console.log("throughput is kept per node")
   assert.equal(told.length, 4)
   // Counted, for a watcher that comes after one has ended.
   assert.equal(fillTurn(), turn + 6)
+  {
+    // Back on the page, the strips due wait for the list, and come with the line's
+    // minutes: apart, each card near the screen asked for its hour twice.
+    const joined: [boolean, boolean][] = []
+    const off = onFill(() => joined.push([isFilling(), joinFill(44)]))
+    globalThis.fetch = (async () => ({ ok: true, status: 200, json: async () => ({ step: 60, metrics: [] }) })) as unknown as typeof fetch
+    expectFill()
+    assert.equal(joinFill(44), false, "没有延迟条要问，不用等")
+    shareFill({ due: () => true, take: () => {} })
+    assert.deepEqual([isFilling(), joinFill(44)], [true, true])
+    await backfill([44], now - 600_000, now)
+    assert.deepEqual(joined, [[true, true], [false, false]], "一开始问就能搭上，问完了就不用再等")
+    // Where the line lacks nothing, they are told so, and ask for themselves.
+    joined.length = 0
+    expectFill()
+    await backfill([44], now - 600_000, now + 1_000)
+    assert.deepEqual(joined, [[false, false]])
+    // Nor do they wait for a list that is not to be had.
+    joined.length = 0
+    expectFill()
+    noList()
+    assert.deepEqual(joined, [[false, false]])
+    shareFill(null)
+    off()
+  }
   // More nodes than it asks for: nothing is on its way.
   await backfill(Array.from({ length: 60 }, (_, i) => i + 100), now - 600_000, now)
   assert.equal(isFilling(), false)
@@ -419,6 +484,111 @@ console.log("throughput is kept per node")
   await backfill([11, 12], t0 - 500_000, t0 + 100_000)
   assert.equal(asked, 4)
   console.log("an unfillable gap is asked for once")
+}
+
+// What one page has asked for the next one in the tab does not: the hub's newest
+// minute is up to a minute and a half old as a page opens, and that gap was asked
+// after again, on all the machines, by every other reload.
+{
+  const asked: string[] = []
+  const t0 = Date.now()
+  globalThis.fetch = (async (url: string) => {
+    asked.push(url)
+    return { ok: true, status: 200, json: async () => ({ step: 60, metrics: Array.from({ length: 11 }, (_, i) => ({ ts: Math.floor(t0 / 1000) - 110 - i * 60, net_rx: 1, net_tx: 1 })) }) }
+  }) as unknown as typeof fetch
+  const page = async (n: number) => (await import("./api.ts" + `?page${n}`)) as typeof import("./api.ts")
+  const nodes = [live(75, 1), live(76, 1)]
+  const one = await page(1)
+  one.push(nodes, true, t0)
+  while (one.isFilling()) await new Promise((r) => setTimeout(r, 1))
+  assert.equal(asked.length, 2)
+  assert.ok(one.widestGap(t0 - SPEED_WINDOW, t0) > 60_000)
+  type Line = { of: [id: number][]; filled?: { key: string } }
+  const line = (open: (id: number) => boolean): Line => JSON.parse(JSON.stringify(one.packLine(open)))
+  const two = await page(2)
+  two.sampleCached(nodes, line(() => true))
+  two.push(nodes, true, t0 + 3_000)
+  await new Promise((r) => setTimeout(r, 5))
+  assert.equal(asked.length, 2, "上一页问过的不再问")
+  // Which it keeps for the one after it. With a machine that is not public among
+  // them nothing is said of what was asked, nor of that one.
+  assert.equal((two.packLine(() => true) as unknown as Line).filled!.key, "75,76")
+  const without = line((id) => id !== 76)
+  assert.deepEqual([without.of.map(([id]) => id), without.filled], [[75], undefined])
+  // Another machine, or a time still to come, and it is asked for after all.
+  const three = await page(3)
+  three.sampleCached([...nodes, live(77, 1)], line(() => true))
+  three.push([...nodes, live(77, 1)], true, t0 + 3_000)
+  while (three.isFilling()) await new Promise((r) => setTimeout(r, 1))
+  assert.equal(asked.length, 5)
+  const four = await page(4)
+  four.sampleCached(nodes, { at: [], of: [], filled: { key: "75,76", to: t0 + 3_600_000 } })
+  four.push(nodes, true, t0)
+  while (four.isFilling()) await new Promise((r) => setTimeout(r, 1))
+  assert.equal(asked.length, 7)
+  for (const filled of [7, null, {}, { key: 7, to: 1 }, { key: "75,76" }]) {
+    four.speedHistory.length = 0
+    four.sampleCached(nodes, { at: [], of: [], filled })
+  }
+  console.log("the next page asks for nothing again")
+}
+
+// A push fills the line where it lacks minutes that can now be had: after a gap,
+// and where a clock set back took them away, a minute after a failure that may
+// pass, and once a machine whose history was refused has gone from the list.
+{
+  let status = 200
+  let refused = 0
+  let asked: number[] = []
+  let now = Date.now()
+  const clock = Date.now
+  Date.now = () => now
+  globalThis.fetch = (async (url: string) => {
+    const id = Number(/nodes\/(\d+)/.exec(url)![1])
+    asked.push(id)
+    const code = id === refused ? 404 : status
+    return { ok: code === 200, status: code, headers: new Headers(), text: async () => "", json: async () => ({ step: 60, metrics: Array.from({ length: 11 }, (_, i) => ({ ts: Math.floor(now / 1000) - 60 - i * 60, net_rx: 1, net_tx: 1 })) }) }
+  }) as unknown as typeof fetch
+  const { push, speedHistory, isFilling } = (await import("./api.ts" + "?push")) as typeof import("./api.ts")
+  const pushed = async (nodes: Node[], gap = false) => {
+    asked = []
+    push(nodes, gap, now)
+    while (isFilling()) await new Promise((r) => setTimeout(r, 1))
+    now += 2_000
+    return asked.sort()
+  }
+  const [a, b] = [live(61, 1), live(62, 1)]
+  assert.deepEqual(await pushed([a, b], true), [61, 62])
+  assert.ok(speedHistory.length > 10)
+  assert.deepEqual(await pushed([a, b]), [], "没有断过，不问")
+  now -= 3_600_000
+  assert.deepEqual(await pushed([a, b]), [61, 62], "时钟拨回一小时")
+  assert.ok(speedHistory.length > 10 && speedHistory.every((e) => e.at <= now))
+
+  // The hub out for a moment as the page opened: the line stayed empty for as long as the stream held.
+  speedHistory.length = 0
+  status = 502
+  now += 700_000
+  assert.ok((await pushed([a, b], true)).length > 0)
+  status = 200
+  assert.deepEqual(await pushed([a, b]), [], "一分钟后再试")
+  now += 60_000
+  assert.deepEqual(await pushed([a, b]), [61, 62])
+  assert.ok(speedHistory.length > 10)
+
+  // One deleted between the list and the query for it.
+  speedHistory.length = 0
+  now += 700_000
+  refused = 62
+  assert.deepEqual(await pushed([a, b], true), [61, 62])
+  assert.equal(speedHistory.length, 1)
+  now += 120_000
+  assert.deepEqual(await pushed([a, b]), [], "还在列表里，再问也一样")
+  assert.deepEqual(await pushed([a]), [61])
+  assert.ok(speedHistory.length > 8)
+  assert.deepEqual(await pushed([a]), [])
+  Date.now = clock
+  console.log("a push fills what the line lacks")
 }
 
 // The hub's stamps are placed on the browser's clock.

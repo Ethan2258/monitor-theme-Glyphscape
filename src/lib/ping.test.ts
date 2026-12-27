@@ -24,7 +24,7 @@ const probes = { 1: "北京电信", 2: "北京联通" }
 const answers = (n: number, ms: number, task_id = 1) =>
   Array.from({ length: n }, (_, i) => ({ task_id, ts: Math.floor(now() / 1000) - (n - 1 - i) * 60, latency: ms }))
 let asked: string[] = []
-type Answer = { ping: { task_id: number; ts: number; latency: number | null }[]; probes: Record<string, string>; loss: Record<string, number>; step?: number }
+type Answer = { ping: { task_id: number; ts: number; latency: number | null }[]; probes: Record<string, string>; loss: Record<string, number>; step?: number; metrics?: unknown[] }
 let strip = (): Answer => ({ ping: answers(60, 205), probes, loss: {} })
 let day = (): Answer => ({ ping: answers(61, 106), probes: {}, loss: {}, step: 1440 })
 /** Holds back what is asked for of a whole day, or of less. */
@@ -391,9 +391,63 @@ const on = (p: Ping, id: number, hours = 1) => {
   console.log("重新打开时延迟条已经在了")
 }
 
+// What is clear outlasts the tab, and is of the nodes any visitor may see, like the
+// list that goes with it: an operator's own, on a shared machine, were left there.
+{
+  const { clearSnapshots, recordKept, recordMeSnapshot, recordNodesSnapshot } = await import("./admin.ts")
+  clearSnapshots()
+  saved.clear()
+  const kept = () => (JSON.parse(saved.get("inkpond:clear") ?? "[]") as [number][]).map(([id]) => id)
+  const p = await open()
+  on(p, 32)
+  on(p, 33)
+  await settled()
+  assert.deepEqual(kept(), [32, 33], "还没有列表时都先留着")
+  recordMeSnapshot({ public_page: true })
+  recordNodesSnapshot([{ id: 32, public: true }, { id: 33, public: false }])
+  recordKept()
+  assert.deepEqual(kept(), [32])
+  on(p, 34)
+  await settled()
+  assert.deepEqual(kept(), [32], "列表里没有的不写")
+  recordMeSnapshot({ public_page: false })
+  assert.equal(saved.has("inkpond:clear"), false)
+  recordMeSnapshot({ public_page: true })
+  console.log("顺畅时的延迟只留公开的节点")
+}
+
+// A strip whose last refresh failed is on screen all the same, and is kept with
+// the others; of the hub's answer only what a strip is drawn from.
+{
+  const { recordKept, recordNodesSnapshot } = await import("./admin.ts")
+  saved.clear()
+  session.clear()
+  strip = () => ({ ping: answers(60, 205), probes, loss: {}, step: 60, metrics: [{ ts: 1, net_rx: 1 }] })
+  const p = await open()
+  on(p, 35)
+  await settled()
+  ahead += 61_000
+  broken = "both"
+  p.load(35, 1)
+  await settled()
+  broken = false
+  recordNodesSnapshot([{ id: 35, public: true }])
+  recordKept()
+  assert.doesNotMatch(session.get("inkpond:ping")!, /metrics|net_rx/)
+  const next = await open()
+  assert.equal(shown(next, 35).latest, 205)
+  asked = []
+  ahead += next.TICK
+  on(next, 35)
+  await settled()
+  assert.deepEqual(asked, ["35/1"], "接着重试")
+  session.clear()
+  console.log("刷新失败的延迟条也留着")
+}
+
 // While the speed line's minutes are being asked for, the strips come with them.
 {
-  const { backfill, speedHistory } = await import("./api.ts")
+  const { backfill, expectFill, speedHistory } = await import("./api.ts")
   saved.clear()
   asked = []
   speedHistory.length = 0
@@ -433,6 +487,35 @@ const on = (p: Ping, id: number, hours = 1) => {
   asked = []
   await backfill([40, 45], now() - 600_000, now())
   assert.deepEqual(asked, [`40${both}&series=metrics`, `45${both}`])
+  // Back on the page before the list is: they wait for it, and are in the line's
+  // answers, or ask for themselves where it lacks nothing.
+  speedHistory.length = 0
+  asked = []
+  expectFill()
+  on(p, 47)
+  on(p, 48)()
+  await settled()
+  assert.deepEqual(asked, [])
+  await backfill([47], now() - 600_000, now())
+  await settled()
+  assert.deepEqual(asked, [`47${both}`, "47/24"])
+  asked = []
+  expectFill()
+  on(p, 49)
+  await backfill([], now() - 600_000, now())
+  await settled()
+  assert.deepEqual(asked, ["49/1", "49/24"])
+  // A card scrolled past lets go of its place at the front.
+  speedHistory.length = 0
+  asked = []
+  stripGate = new Promise((r) => (release = r))
+  const passing = backfill([50, 51, 52, 53], now() - 600_000, now())
+  on(p, 53)()
+  on(p, 52)
+  release()
+  stripGate = null
+  await passing
+  assert.deepEqual(asked.filter((url) => url.endsWith(both)), [50, 51, 52, 53].map((id) => `${id}${both}`))
   // Nor any where the operator shows none, or others than the last hour's.
   p.withFill(false)
   speedHistory.length = 0
