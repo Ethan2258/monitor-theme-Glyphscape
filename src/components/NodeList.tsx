@@ -42,7 +42,7 @@ function useRows(grid: RefObject<HTMLElement | null>, opening: boolean, total: n
     // Before anything is painted, all the rows that would be seen, at once: one by
     // one, React gave up after fifty. And all of them where the page opens with the
     // table, which they later take the place of.
-    const bottom = grid.current?.getBoundingClientRect().bottom ?? -Infinity
+    const bottom = grid.current?.lastElementChild?.getBoundingClientRect().bottom ?? -Infinity
     const rows = Math.ceil((innerHeight - bottom) / rowRoom())
     // oxlint-disable-next-line react/set-state-in-effect
     if (rows > 0) return setDrawn(drawn + across() * rows)
@@ -242,7 +242,7 @@ export function NodeList({ waiting, opening, nodes, authed, groups, ungrouped, g
           <div className={GRID} aria-hidden>
             {/* No more of them than fill the window. */}
             {Array.from({ length: Math.min(waiting.frame.cards, across() * Math.ceil(innerHeight / 400)) }, (_, i) => (
-              <CardFrame key={i} height={waiting.size?.card} strips={ping ? waiting.frame.strips : 0} price={price && waiting.frame.priced} />
+              <CardFrame key={i} height={waiting.size?.cards?.[i] || waiting.size?.card} usual={Math.max(0, ...(waiting.size?.cards ?? []))} strips={ping ? waiting.frame.strips : 0} price={price && waiting.frame.priced} />
             ))}
           </div>
         )
@@ -278,7 +278,7 @@ export function NodeList({ waiting, opening, nodes, authed, groups, ungrouped, g
           />
         </div>
       ) : (
-        <div ref={grid} className={GRID} style={room ? { marginBottom: room } : undefined} onPointerEnter={onPrefetch} onFocus={onPrefetch}>
+        <div ref={grid} className={GRID} style={{ paddingBottom: room }} onPointerEnter={onPrefetch} onFocus={onPrefetch}>
           {shown.slice(0, drawn).map((n) => (
             <NodeCard key={n.id} node={n} authed={authed} price={priced} rates={rates} primary={primary} onOpen={onOpen} />
           ))}

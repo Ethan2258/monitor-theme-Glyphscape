@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react"
 
+import { keepWithList, readKept } from "./admin.ts"
+
 /**
  * What the list page was made of when this browser last left it. The page draws
  * itself with this at once, blanks where the figures go, and only fills them in
@@ -16,7 +18,13 @@ type Head = { id: number; width: number; scene: string; height: number }
 
 /** What takes its height from what is in it, by its `data-frame`. */
 const PARTS = ["head", "lead", "stats", "chips", "bar", "title", "card", "list"] as const
-export type Size = { width: number; scene: string; view: string } & Record<(typeof PARTS)[number], number>
+export type Size = {
+  width: number
+  scene: string
+  view: string
+  /** Of the first cards each: one to a row, that of a machine without probes is shorter. */
+  cards?: number[]
+} & Record<(typeof PARTS)[number], number>
 
 /** The frame to draw, while there is nothing yet to draw the page with; `failed` once the hub has answered with an error. */
 export type Waiting = { frame: Frame; size?: Size; failed: boolean }
@@ -44,7 +52,7 @@ export function readFrame(): Frame {
 /** Its heights, where they are of a window and a page like this one. */
 export function sizeFor({ size }: Frame, scene: string, view: string): Size | undefined {
   const same = size?.width === innerWidth && size.scene === scene && size.view === view
-  return same && like(size, sizeOf(scene, view, () => 0)) ? size : undefined
+  return same && like(size, sizeOf(scene, view, () => 0)) && Array.isArray(size.cards ?? []) ? size : undefined
 }
 
 /** How tall the head of the page of node `id` was, where it was of a window and a scene like these. */
@@ -66,14 +74,21 @@ const cardHeight = () => cardsOf(false).find(({ top }) => top >= 0 && top < inne
 /**
  * How tall each card was as the list was last left, by node, and how tall they are
  * otherwise: what one is taken to be until the browser has drawn it. All taken for
- * the same, a list left half-way down came back with other cards on screen.
+ * the same, a list left half-way down came back with other cards on screen. Kept
+ * with the list, for when the page is loaded again.
  */
-let rooms = new Map<number, number>()
+const KEPT = readKept("inkpond:rooms")
+let rooms = new Map((Array.isArray(KEPT) ? KEPT : []).filter(Array.isArray) as [number, number][])
 let room = 0
 export function noteCards() {
   rooms = new Map(cardsOf(true).map(({ id, height }) => [id, height]))
   room = cardHeight() ?? room
 }
+keepWithList("inkpond:rooms", (open) => {
+  // None on a node's page, which the list was noted down for.
+  if (cardsOf(true).length) noteCards()
+  return [...rooms].filter(([id]) => open(id))
+})
 /** With three probes and a price, a card is this tall. */
 const USUAL = 328
 export function cardRoom(id = 0): number {
@@ -106,6 +121,7 @@ export function keepFrame(page: Page) {
     const size = sizeOf(scene, view, heightOf)
     size.card = cardHeight() ?? sizeFor(last, scene, view)?.card ?? 0
     if (unlisted) size.list = 0
+    else size.cards = cardsOf(true).slice(0, 12).map(({ height }) => height)
     // Of the first card that has any: how many probes a node has only its history says.
     // None where it has said so of one and of no other.
     const strips = document.querySelector("[data-frame=card] [data-ping-open]")?.childElementCount

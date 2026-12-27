@@ -429,8 +429,11 @@ export const NodeCard = memo(function NodeCard({ node, authed, price, rates, pri
   )
 })
 
-/** A card until there is a node to put on it, as tall as the last ones were: each of its rows, as blanks. */
-export function CardFrame({ height, strips, price }: { height?: number; strips: number; price: boolean }) {
+/**
+ * A card until there is a node to put on it, as tall as the last one there was: each of
+ * its rows, as blanks. Shorter than `usual`, it is one without probes, or never set up.
+ */
+export function CardFrame({ height = 0, usual = 0, strips, price }: { height?: number; usual?: number; strips: number; price: boolean }) {
   const inOut = <div className="flex h-4 items-center justify-between"><span className="blank h-2.5 w-14" /><span className="blank h-2.5 w-14" /></div>
   const name = <span className="blank block h-2.5 w-6" />
   return (
@@ -441,11 +444,11 @@ export function CardFrame({ height, strips, price }: { height?: number; strips: 
           <span className="blank h-2.5 w-10" />
         </div>
         <div className="mt-1 flex h-4 items-center"><span className="blank h-2.5 w-20" /></div>
-        <div className={cn(LEDGER, "mt-3.5")}>
+        <div className={cn(LEDGER, "mt-3.5", height && height < usual / 2 && "invisible")}>
           {[0, 1, 2, 3].map((i) => <LedgerLine key={i} name={name}><div className="flex h-4 items-center gap-2"><span className="blank h-1 flex-1" /><span className="blank ml-3 h-2.5 w-20" /></div></LedgerLine>)}
           <LedgerLine name={name} className="mt-2">{inOut}</LedgerLine>
           <LedgerLine name={name}>{inOut}</LedgerLine>
-          {strips > 0 && <div className="mt-2"><PingFrame rows={strips} /></div>}
+          {strips > 0 && height >= usual && <div className="mt-2"><PingFrame rows={strips} /></div>}
           {price && <LedgerLine name={name} className="mt-2">{inOut}</LedgerLine>}
         </div>
       </div>
