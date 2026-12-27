@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import assert from "node:assert/strict"
-import { api, backfill, expectFill, groupsOf, history, fillTurn, hurry, isFilling, joinFill, leaveFill, lineFrom, noList, onFill, packLine, push, reuseNodes, safeNodes, sample, sampleCached, shareFill, SPEED_KEPT, SPEED_WINDOW, speedHistory, throughput, Unwanted, widestGap, type Node } from "./api.ts"
+import { api, backfill, expectFill, groupsOf, history, fillTurn, hurry, isFilling, joinFill, leaveFill, lineFrom, noList, onFill, packLine, reuseNodes, safeNodes, sample, sampleCached, shareFill, SPEED_KEPT, SPEED_WINDOW, speedHistory, throughput, Unwanted, widestGap, type Node } from "./api.ts"
 import { learnClock } from "./clock.ts"
 
 // Before the first list, history is expected; a hub that cannot be reached ends that.

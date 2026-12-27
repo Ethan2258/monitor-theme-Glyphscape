@@ -1,5 +1,5 @@
-import { keepWithList, readKept } from "./admin.ts"
-import { history, joinFill, shareFill, Unwanted } from "./api.ts"
+import { keepWithList, mayKeep, readKept } from "./admin.ts"
+import { history, joinFill, leaveFill, onFill, shareFill, Unwanted } from "./api.ts"
 import { pickProbes, recent, usual } from "./latency.ts"
 
 /**
@@ -73,8 +73,14 @@ const wanting = holders<string>()
 // And the nodes whose strip is near the screen: only those are coloured, and a
 // sort by latency, which reads every node's figure, has no use for the day.
 const watching = holders<number>()
-export const want = wanting.hold
 export const watch = watching.hold
+export function want(key: string) {
+  const letGo = wanting.hold(key)
+  return () => {
+    letGo()
+    if (key.endsWith(":1") && !wanting.has(key)) leaveFill(parseInt(key))
+  }
+}
 
 /**
  * The days, kept from visit to visit: asked anew on each, the strips came up
@@ -88,6 +94,8 @@ const days = new Map<number, Day>()
 const stoodIn = (day: Day) => !day.usual || day.tried !== day.at
 /** An hour for one that was had, a minute for one that was not. */
 const goodFor = (day: Day) => (stoodIn(day) ? 1 : 60) * FRESH
+const keptDays = (open: (id: number) => boolean) => [...days].filter(([id]) => open(id))
+keepWithList(DAYS_KEY, keptDays, true)
 try {
   for (const [id, day] of JSON.parse(localStorage.getItem(DAYS_KEY) ?? "[]")) if (younger(day.at, DAY)) days.set(id, day)
 } catch {
@@ -110,10 +118,10 @@ function answered() {
   if (rankTimer) return
   rankTimer = setTimeout(() => {
     rankTimer = null
-    rankedAt = Date.now()
+    rankedAt = performance.now()
     version++
     anyListeners.forEach((fn) => fn())
-  }, Math.max(0, rankedAt + 1000 - Date.now()))
+  }, Math.max(0, rankedAt + 1000 - performance.now()))
 }
 
 /** The strips on screen, for a page opened again in the tab: its first look has them, and asks for no more than they lack. */
@@ -121,8 +129,8 @@ const KEPT_KEY = "inkpond:ping"
 type Kept = Omit<PingData, "ping"> & { at: number; ping: [task: number, ts: number, latency: number | null][] }
 keepWithList(KEPT_KEY, (open) => {
   const kept: Record<string, Kept> = {}
-  for (const [key, { data, at, failed }] of cache) {
-    if (!data?.ping || failed || !open(parseInt(key))) continue
+  for (const [key, { data, at }] of cache) {
+    if (!data?.ping || !open(parseInt(key))) continue
     kept[key] = { ...data, at, ping: data.ping.map((p) => [p.task_id, p.ts, p.latency === null ? null : Math.round(p.latency * 100) / 100]) }
   }
   return kept
@@ -142,7 +150,9 @@ function usualOf(id: number, hours: number) {
 }
 
 /** What came of asking for the last `hours` of node `id`: null for nothing. */
-function settle(id: number, hours: number, data: PingData | null) {
+function settle(id: number, hours: number, answer: PingData | null) {
+  // Not the line's minutes that came with it, four times as much.
+  const data = answer && { ping: answer.ping, probes: answer.probes, loss: answer.loss, step: answer.step }
   const key = keyOf(id, hours)
   // Of the day as it now is, which may have come in while this was asked for.
   const usual = usualOf(id, hours)
@@ -167,7 +177,7 @@ export function load(id: number, hours: number) {
   const have = cache.get(key)
   if (inflight.has(key)) return
   if (have && younger(have.at, FRESH)) return thenDay(id, hours, have.data)
-  if (hours === 1 && joinFill(id)) return
+  if (hours === 1 && joinFill(id)) return void joined.add(id)
   inflight.add(key)
   history<PingData>(`/nodes/${id}/metrics?series=ping&hours=${hours}&points=${SLOTS * 2}`, { wanted: () => wanting.has(key) })
     .then((data) => settle(id, hours, data))
@@ -176,6 +186,14 @@ export function load(id: number, hours: number) {
     })
     .finally(() => inflight.delete(key))
 }
+
+/** The nodes whose strip is to come with the speed line's minutes, or by itself where it did not. */
+const joined = new Set<number>()
+onFill(() => {
+  const ids = [...joined]
+  joined.clear()
+  for (const id of ids) if (wanting.has(keyOf(id, 1))) load(id, 1)
+})
 
 /** Has the strips come with the speed line's minutes (`shareFill`), or not: only where there are any, of the last hour. */
 export function withFill(on: boolean) {
@@ -203,7 +221,7 @@ function loadDay(id: number) {
     const day = found || !have || !younger(have.at, DAY) ? { at: now, tried: now, usual: found } : { ...have, tried: now }
     days.set(id, day)
     try {
-      localStorage.setItem(DAYS_KEY, JSON.stringify([...days]))
+      localStorage.setItem(DAYS_KEY, JSON.stringify(keptDays(mayKeep)))
     } catch {
       // Full, or closed: it holds for this visit.
     }

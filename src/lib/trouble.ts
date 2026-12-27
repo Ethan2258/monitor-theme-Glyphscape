@@ -1,6 +1,6 @@
 import type { Node } from "./api.ts"
 import { HOT, hasStatus, sortNodes } from "./filter.ts"
-import { briefly, daysUntil, expiryText, pct, percent, sinceSeen } from "./format.ts"
+import { briefly, daysUntil, expiryText, percent, share, sinceSeen } from "./format.ts"
 import { monthUsage } from "./traffic.ts"
 
 export type Trouble = { text: string; tone: "hot" | "warn" }
@@ -17,8 +17,8 @@ export function trouble(n: Node): Trouble[] {
     found.push({ text: gone >= 60 ? `离线 ${briefly(gone)}` : "离线", tone: "hot" })
   }
   if (hasStatus(n, "traffic")) {
-    const share = percent(monthUsage(n), n.traffic_limit)
-    found.push({ text: `流量已用 ${pct(share.toFixed(0))}`, tone: share >= HOT ? "hot" : "warn" })
+    const used = percent(monthUsage(n), n.traffic_limit)
+    found.push({ text: `流量已用 ${share(used)}`, tone: used >= HOT ? "hot" : "warn" })
   }
   if (hasStatus(n, "expiring")) {
     const days = n.expires_in !== undefined ? n.expires_in! : daysUntil(n.expires_at)!

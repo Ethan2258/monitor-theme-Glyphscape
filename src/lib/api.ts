@@ -194,8 +194,10 @@ function trimSpeeds(now: number) {
   while (speedHistory.length && speedHistory[0].at < now - SPEED_KEPT) speedHistory.shift()
 }
 
-/** The entry of a list kept from an earlier page, until this one has its own. */
+/** The entry of a list kept from an earlier page, until this one has its own, */
 let cachedEntry: (typeof speedHistory)[number] | null = null
+/** and the nodes on it. */
+let cachedIds = new Set<number>()
 /**
  * Figures to show at once, of the list an earlier page kept, and the line it kept
  * with it (`packLine`). The list is no push: it says nothing of when, or of a node it lacks.
@@ -205,10 +207,14 @@ export function sampleCached(nodes: Node[], line?: unknown) {
   speedHistory.push(...unpackLine(line))
   sample(nodes)
   cachedEntry = speedHistory[speedHistory.length - 1]
+  cachedIds = new Set(nodes.map((n) => n.id))
 }
 
-/** The line as one page keeps it for the next: when each entry was, and by node what it had in each, null for none. */
-type PackedLine = { at: number[]; of: [id: number, rx: (number | null)[], tx: (number | null)[]][] }
+/**
+ * The line as one page keeps it for the next: when each entry was, and by node what
+ * it had in each, null for none. `filled`: what the hub has been asked for already.
+ */
+type PackedLine = { at: number[]; of: [id: number, rx: (number | null)[], tx: (number | null)[]][]; filled?: { key: string; to: number } }
 const LINE_KEY = "inkpond:line"
 /** Past this many nodes it is not kept: a megabyte, written as the page is left. */
 const PACK_MAX = 200
@@ -222,16 +228,19 @@ export function packLine(open: (id: number) => boolean): PackedLine | null {
     const speed = speeds.get(id)
     return speed ? Math.round(speed[key]) : null
   })
-  return { at: own.map((entry) => entry.at), of: ids.map((id) => [id, row(id, "rx"), row(id, "tx")]) }
+  const { key, to, settled } = asked
+  const filled = settled && !refusing.size && key.split(",").every((id) => open(+id)) ? { key, to } : undefined
+  return { at: own.map((entry) => entry.at), of: ids.map((id) => [id, row(id, "rx"), row(id, "tx")]), filled }
 }
 keepWithList(LINE_KEY, packLine)
 
 /** What of it is still in the window. None of a line that is not one, nor of a clock since set back. */
 function unpackLine(line: unknown): typeof speedHistory {
-  const { at, of } = (line ?? {}) as Partial<PackedLine>
+  const { at, of, filled } = (line ?? {}) as Partial<PackedLine>
   if (!Array.isArray(at) || !Array.isArray(of)) return []
   const rows = of.filter((row) => Array.isArray(row?.[1]) && Array.isArray(row[2]))
   const now = Date.now()
+  if (typeof filled?.key === "string" && filled.to <= now) asked = { ...filled, settled: true }
   return at.flatMap((when, i) => {
     if (!(when >= now - SPEED_KEPT && when <= now)) return []
     const speeds: Speeds = new Map()
@@ -242,18 +251,40 @@ function unpackLine(line: unknown): typeof speedHistory {
   })
 }
 
-export function sample(nodes: Node[], at = Date.now()) {
-  if (cachedEntry && speedHistory.includes(cachedEntry)) speedHistory.splice(speedHistory.indexOf(cachedEntry), 1)
-  cachedEntry = null
-  // A clock set back leaves entries from its future: at the front of the line,
-  // they kept everything after them from being trimmed.
-  while (speedHistory.length && speedHistory[speedHistory.length - 1].at > at) speedHistory.pop()
+/** Adds an entry; true where some of the line went with a clock set back. */
+export function sample(nodes: Node[], at = Date.now()): boolean {
   const speeds: Speeds = new Map()
   for (const n of nodes) {
     if (n.online && n.metrics) speeds.set(n.id, { rx: n.metrics.net_rx, tx: n.metrics.net_tx })
   }
+  if (cachedEntry) {
+    const i = speedHistory.indexOf(cachedEntry)
+    if (i >= 0) speedHistory.splice(i, 1)
+    // The kept line says nothing of a node its list had not, as an operator's
+    // unlisted one, which would come on it as a step up: none of it, then.
+    if ([...speeds.keys()].some((id) => !cachedIds.has(id))) speedHistory.length = 0
+    cachedEntry = null
+  }
+  // Entries of a clock's future: at the front of the line, they kept everything
+  // after them from being trimmed.
+  let lost = false
+  while (speedHistory.length && speedHistory[speedHistory.length - 1].at > at) lost = !!speedHistory.pop()
   speedHistory.push({ at, speeds })
   trimSpeeds(at)
+  return lost
+}
+
+/**
+ * Takes a push, and has the hub's minutes fill in what the line then lacks: after
+ * a `gap` in the pushes, or a clock set back. A minute after a fill was lost to a
+ * failure that may pass, too, and once the nodes whose history was refused, as of
+ * one just deleted, have left the list: with the stream holding, no gap came to
+ * have either asked for again.
+ */
+export function push(nodes: Node[], gap: boolean, at = Date.now()) {
+  const lost = sample(nodes, at)
+  const again = !filling && (asked.settled ? refusing.size > 0 && !nodes.some((n) => refusing.has(n.id)) : at - asked.to >= 60_000)
+  if (gap || lost || again) void backfill(nodes.filter((n) => n.online && n.metrics).map((n) => n.id), at - SPEED_KEPT, at)
 }
 
 /** The throughput line of the nodes `ids`: their sum in each entry kept, with its time; `silent` where none of them had a reading. */
@@ -345,8 +376,8 @@ function enqueue(job: HistoryJob) {
   const behind = historyQueue.findIndex((other) => rankOf(other) < rankOf(job))
   historyQueue.splice(behind < 0 ? historyQueue.length : behind, 0, job)
 }
-/** Moves the query of `opts` up to those of `rank`, now that someone is waiting on it. */
-function promote(opts: HistoryOpts, rank: HistoryRank) {
+/** Moves the query of `opts` in among those of `rank`, as someone comes to wait on it or no longer does. */
+function rerank(opts: HistoryOpts, rank: HistoryRank) {
   if (opts.rank === rank) return
   opts.rank = rank
   const at = historyQueue.findIndex((job) => job.opts === opts)
@@ -429,8 +460,13 @@ const BACKFILL_MAX = 48
  * the history, or one that keeps it from anonymous visitors, simply adds none.
  */
 export async function backfill(ids: number[], from: number, to: number) {
+  // Those waiting for it (`joinFill`) are told as well where there is nothing to ask for.
+  const awaited = expected
   expected = false
-  if (!ids.length || ids.length > BACKFILL_MAX || to - from < 60_000) return
+  const none = () => {
+    if (awaited) tellFill()
+  }
+  if (!ids.length || ids.length > BACKFILL_MAX || to - from < 60_000) return none()
   // Only where a minute is missing, which a tab hidden for a few seconds
   // leaves none of: each return to the page asked for every node's history,
   // to add nothing. And one fill at a time.
@@ -446,25 +482,27 @@ export async function backfill(ids: number[], from: number, to: number) {
   // every poll came back to it: 390 requests in a minute on 30 nodes. A round
   // lost to a failure that may pass is asked again, a minute later.
   const key = ids.join()
-  const since = asked.key === key && (asked.settled || to - asked.to < 60_000) ? Math.min(to, Math.max(from, asked.to)) : from
-  if (widestGap(since, to) <= 60_000) return
+  // Nothing asked for in a time still to come, as before a clock was set back, counts.
+  const since = asked.key === key && asked.to <= to && (asked.settled || to - asked.to < 60_000) ? Math.max(from, asked.to) : from
+  if (widestGap(since, to) <= 60_000) return none()
   filling = true
+  const filled = fill(ids, from, to)
   tellFill()
-  let settled = false
-  try {
-    settled = await fill(ids, from, to)
-  } finally {
-    filling = false
-    asked = { key, to, settled }
-    tellFill()
-    const next = again
-    again = null
-    if (next) await backfill(...next)
-  }
+  const settled = await filled.catch(() => false)
+  filling = false
+  asked = { key, to, settled }
+  const next = again
+  again = null
+  const more = next && backfill(...next)
+  tellFill()
+  await more
 }
 let filling = false
-/** Until the first list has come, whose arrival starts the first fill. */
+/** Until the first list has come, whose arrival starts the first fill, and the first after a return to the page. */
 let expected = true
+export function expectFill() {
+  expected = true
+}
 /** Whether the line's history is on its way. */
 export const isFilling = () => filling || expected
 const fillWatchers = new Set<() => void>()
@@ -487,6 +525,8 @@ export function noList() {
   tellFill()
 }
 let asked = { key: "", to: 0, settled: true }
+/** The nodes whose history the hub refused in the last fill. */
+const refusing = new Set<number>()
 let again: [number[], number, number] | null = null
 
 /** The longest stretch of the line between `from` and `to` (ms) with no entry on it. */
@@ -518,11 +558,20 @@ export function shareFill(strips: Sharing | null) {
 }
 /** The nodes whose strip is on its way with the line's minutes: how to ask for it. */
 const shared = new Map<number, HistoryOpts>()
-/** Whether the strip of node `id` is; its query then goes ahead with the cards' own. */
+/**
+ * Whether the strip of node `id` is, or may be once the list has come, as `onFill`
+ * tells: asked for meanwhile, that hour was asked for twice. Its query then goes
+ * ahead with the cards' own, until `leaveFill`.
+ */
 export function joinFill(id: number): boolean {
   const opts = shared.get(id)
-  if (opts) promote(opts, "normal")
-  return !!opts
+  if (opts) rerank(opts, "normal")
+  return !!opts || (expected && !!sharing)
+}
+/** No card waits for that strip any more: behind those of the cards now in view. */
+export function leaveFill(id: number) {
+  const opts = shared.get(id)
+  if (opts) rerank(opts, "low")
 }
 
 /** False when a failure that may pass, the network's or the hub's own, left the stretch unanswered. */
@@ -531,26 +580,32 @@ async function fill(ids: number[], from: number, to: number): Promise<boolean> {
   const hours = Math.min(24, Math.max(1, Math.ceil((Date.now() - from) / 3_600_000)))
   const minutes = Math.ceil((Date.now() - from) / 60_000) + 2
   const strips = hours === 1 ? sharing : null
-  let answers: { id: number; metrics: Bucket[]; step: number }[]
-  try {
-    // Queued with every other history query (`history`).
-    answers = await Promise.all(ids.map((id) => {
-      const opts: HistoryOpts = { rank: "low" }
-      const both = strips?.due(id)
-      const answer = history<{ metrics?: Bucket[]; step?: number }>(`/nodes/${id}/metrics?hours=${hours}&points=${Math.min(1440, hours * 60)}${both ? "" : "&series=metrics"}`, opts)
-      if (strips && both) {
-        shared.set(id, opts)
-        const hand = (whole: unknown) => {
-          shared.delete(id)
-          strips.take(id, whole)
-        }
-        answer.then(hand, () => hand(null))
-      }
-      return answer.then((h) => ({ id, metrics: (h?.metrics ?? []).slice(-minutes), step: h?.step ?? 60 }))
-    }))
-  } catch (e) {
-    return e instanceof ApiError && e.status >= 400 && e.status < 500
-  }
+  refusing.clear()
+  // One that fails leaves the line no use for the others: of those still to be
+  // asked for, only the strips a card waits for are. All are awaited all the same,
+  // or the next fill asked for some that were still in the queue.
+  let failed = false
+  let settled = true
+  const answers = await Promise.all(ids.map(async (id) => {
+    const opts: HistoryOpts = { rank: "low", wanted: () => !failed || opts.rank !== "low" }
+    const both = !!strips?.due(id)
+    if (both) shared.set(id, opts)
+    let answer: { metrics?: Bucket[]; step?: number } | null = null
+    try {
+      // Queued with every other history query (`history`).
+      answer = (await history<typeof answer>(`/nodes/${id}/metrics?hours=${hours}&points=${Math.min(1440, hours * 60)}${both ? "" : "&series=metrics"}`, opts)) ?? {}
+    } catch (e) {
+      failed = true
+      if (e instanceof ApiError && e.status >= 400 && e.status < 500) refusing.add(id)
+      else if (!(e instanceof Unwanted)) settled = false
+    }
+    if (both) {
+      shared.delete(id)
+      strips!.take(id, answer)
+    }
+    return { id, metrics: (answer?.metrics ?? []).slice(-minutes), step: answer?.step ?? 60 }
+  }))
+  if (failed) return settled
   const filled = new Map<number, Speeds>()
   for (const { id, metrics, step } of answers) {
     for (const b of metrics) {
@@ -643,11 +698,11 @@ export function useNodes() {
     return safe
   })
   const [error, setError] = useState<string | null>(null)
-  // Set when the hub answers 401: the status page has been closed to anonymous
-  // callers since this tab loaded. The hub also ends the stream, so this surfaces
-  // on the fallback fetch the reconnect starts; a close allows a client to
-  // re-query its state but cannot compel it.
-  const [closed, setClosed] = useState(false)
+  // How often the hub has answered 401 since the last list: the status page has
+  // been closed to anonymous callers since this tab loaded. The hub also ends the
+  // stream, so this surfaces on the fallback fetch the reconnect starts; a close
+  // allows a client to re-query its state but cannot compel it.
+  const [closed, setClosed] = useState(0)
   // False while the list is still the snapshot of an earlier page, which lacks
   // the nodes only an operator sees: one missing from it may yet arrive.
   const [fresh, setFresh] = useState(false)
@@ -662,18 +717,16 @@ export function useNodes() {
     // stream silent -- is time with no pushes. The first arrival on load, and
     // the first after a return, fill it from the hub's minute history.
     let gap = true
-    // When the last list arrived, by either path.
+    // When the last list arrived, by either path: by a clock nobody can set.
     let lastReceived = 0
     let previous = new Map<number, Node>()
     const receive = (list: Node[]) => {
       learnClock(list)
       const safe = reuseNodes(previous, safeNodes(list))
       previous = new Map(safe.map((n) => [n.id, n]))
-      const now = Date.now()
-      lastReceived = now
-      if (gap) void backfill(safe.filter((n) => n.online && n.metrics).map((n) => n.id), now - SPEED_KEPT, now)
-      gap = false
-      sample(safe, now)
+      lastReceived = performance.now()
+      push(safe, gap)
+      gap = refused = false
       // Not mid-way through a palette change, where a full re-render would stall it.
       whenStill("nodes", () => {
         // In a transition, so the list is rendered in slices between the
@@ -685,7 +738,7 @@ export function useNodes() {
           setFresh(true)
         })
         setError(null)
-        setClosed(false)
+        setClosed(0)
       })
     }
 
@@ -705,7 +758,11 @@ export function useNodes() {
       saved = true
       recordNodesSnapshot(nodes, admin)
     }
+    let savedAt = -Infinity
     const save = () => {
+      // A page that is left is hidden first: the same twice, and some of it is large.
+      if (performance.now() - savedAt < 100) return
+      savedAt = performance.now()
       if (unsaved) recordNodesSnapshot(unsaved.nodes, unsaved.admin)
       unsaved = null
       recordKept()
@@ -723,13 +780,14 @@ export function useNodes() {
     const fetchOnce = () => {
       if (fetching === epoch) return
       const started = (fetching = epoch)
-      const asked = Date.now()
+      const asked = performance.now()
       return api<{ nodes: Node[]; admin?: boolean }>("/nodes")
         .then((d) => {
           // Nor does a late answer replace a list that arrived after it was asked for.
           if (started !== epoch || lastReceived > asked) return
           record(d.nodes, d.admin)
           receive(d.nodes)
+          if (document.hidden) expectFill()
         })
         .catch((e: Error) => {
           if (started !== epoch) return
@@ -737,10 +795,10 @@ export function useNodes() {
           // A request lost on a dead pooled connection says nothing of an open
           // stream, whose own watchdog reports it going quiet.
           if (e instanceof ApiError && e.status === 0 && socket?.readyState === WebSocket.OPEN) return
-          // The reader is on the way to the panel (App.tsx): an error only if they are still here at the next.
-          if (e instanceof ApiError && e.status === 401 && !refused) {
-            refused = true
-            return setClosed(true)
+          if (e instanceof ApiError && e.status === 401) {
+            setClosed((n) => n + 1)
+            // The reader is on the way to the panel (App.tsx): an error only if they are still here at the next.
+            if (!refused) return void (refused = true)
           }
           setError(e.message)
         })
@@ -777,7 +835,7 @@ export function useNodes() {
           // The notice only if nothing has come by the poll either: a stream
           // that never sends, behind a proxy that accepts it, is replaced every
           // ten seconds while the poll keeps the figures current.
-          if (Date.now() - lastReceived >= 10_000) setError("实时数据中断，正在重新连接")
+          if (performance.now() - lastReceived >= 10_000) setError("实时数据中断，正在重新连接")
           replace()
         }, 10_000)
       }
@@ -858,6 +916,7 @@ export function useNodes() {
       if (!document.hidden) return resume()
       save()
       pause()
+      expectFill()
     }
     document.addEventListener("visibilitychange", visibility)
     // A reload or a link away does not always hide the page first.
