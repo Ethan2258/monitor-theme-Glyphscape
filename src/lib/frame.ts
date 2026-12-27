@@ -6,10 +6,13 @@ import { useEffect, useRef } from "react"
  * when the hub has answered: it used to say 加载中 in the middle of an empty
  * page and then be drawn a second time, whole.
  *
- * Counts and the site's name, nothing of any node. The heights are of one
- * window, `width` wide, and one scene; without them the frame stands at its own.
+ * Counts and the site's name, and of a node only how tall the head of its page
+ * was. The heights are of one window, `width` wide, and one scene; without them
+ * the frame stands at its own.
  */
-export type Frame = { name: string; cards: number; strips: number; regions: number; priced: boolean; size?: Size }
+export type Frame = { name: string; cards: number; strips: number; regions: number; priced: boolean; size?: Size; node?: Head }
+/** The head of the last node's page to be left: by its name and its remark, it is one line or six. */
+type Head = { id: number; width: number; scene: string; height: number }
 
 /** What takes its height from what is in it, by its `data-frame`. */
 const PARTS = ["head", "lead", "stats", "chips", "bar", "title", "card", "list"] as const
@@ -44,19 +47,70 @@ export function sizeFor({ size }: Frame, scene: string, view: string): Size | un
   return same && like(size, sizeOf(scene, view, () => 0)) ? size : undefined
 }
 
+/** How tall the head of the page of node `id` was, where it was of a window and a scene like these. */
+export const headFor = ({ node }: Frame, scene: string, id: number | null) =>
+  node && node.id === id && node.width === innerWidth && node.scene === scene ? node.height : undefined
+
 const heightOf = (part: string) => document.querySelector(`[data-frame=${part}]`)?.getBoundingClientRect().height ?? 0
 
-/** The page on show: null for one the frame is not of, and false for one nothing may be kept of, nor of an earlier look at it. */
-type Page = (Omit<Frame, "size" | "strips"> & Pick<Size, "scene" | "view">) | null | false
+/** The cards of the list, those of machines never set up ("new"), much shorter, among them if `all`. */
+const cardsOf = (all: boolean) =>
+  Array.from(document.querySelectorAll<HTMLElement>(`[data-frame=card]${all ? ",[data-frame=new]" : ""}`), (el) => ({ id: Number(el.dataset.node), ...rectOf(el) }))
+const rectOf = (el: Element) => {
+  const { top, height } = el.getBoundingClientRect()
+  return { top, height }
+}
+/** How tall a card is, by one that starts on screen: one further off may never have been drawn, and stands at what it was taken for. */
+const cardHeight = () => cardsOf(false).find(({ top }) => top >= 0 && top < innerHeight)?.height
+
+/**
+ * How tall each card was as the list was last left, by node, and how tall they are
+ * otherwise: what one is taken to be until the browser has drawn it. All taken for
+ * the same, a list left half-way down came back with other cards on screen.
+ */
+let rooms = new Map<number, number>()
+let room = 0
+export function noteCards() {
+  rooms = new Map(cardsOf(true).map(({ id, height }) => [id, height]))
+  room = cardHeight() ?? room
+}
+/** With three probes and a price, a card is this tall. */
+const USUAL = 328
+export function cardRoom(id = 0): number {
+  if (!room) {
+    const { size } = readFrame()
+    room = (size?.width === innerWidth && size.card) || USUAL
+  }
+  return rooms.get(id) ?? room
+}
+
+/**
+ * The page on show: the list, `unlisted` with rows in it that only its operator
+ * sees, or a node's; null for one the frame is not of, and false for one nothing
+ * may be kept of, nor of an earlier look at it.
+ */
+type Page =
+  | (Omit<Frame, "size" | "strips" | "node"> & Pick<Size, "scene" | "view"> & { unlisted?: boolean })
+  | { node: number; scene: string }
+  | null
+  | false
 
 export function keepFrame(page: Page) {
   if (page === null) return
   try {
     if (!page) return localStorage.removeItem(KEY)
-    const { scene, view, ...counts } = page
+    const last = readFrame()
+    const keep = (frame: Frame) => localStorage.setItem(KEY, JSON.stringify(frame))
+    if ("node" in page) return keep({ ...last, node: { id: page.node, width: innerWidth, scene: page.scene, height: heightOf("node") } })
+    const { scene, view, unlisted, ...counts } = page
+    const size = sizeOf(scene, view, heightOf)
+    size.card = cardHeight() ?? sizeFor(last, scene, view)?.card ?? 0
+    if (unlisted) size.list = 0
     // Of the first card that has any: how many probes a node has only its history says.
-    const strips = document.querySelector("[data-frame=card] [data-ping-open]")?.childElementCount ?? readFrame().strips
-    localStorage.setItem(KEY, JSON.stringify({ ...counts, strips, size: sizeOf(scene, view, heightOf) } satisfies Frame))
+    // None where it has said so of one and of no other.
+    const strips = document.querySelector("[data-frame=card] [data-ping-open]")?.childElementCount
+      ?? (document.querySelector("[data-ping-none]") ? 0 : last.strips)
+    keep({ ...counts, strips, size, node: last.node })
   } catch {
     // Then the next visit starts as the first one did.
   }

@@ -15,6 +15,8 @@ import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { gunzipSync, gzipSync } from "node:zlib"
 
+import { wrongRefs } from "./page-refs.mjs"
+
 const root = join(import.meta.dirname, "..")
 const MiB = 1024 * 1024
 // The hub's limits, from the theme development guide.
@@ -70,18 +72,8 @@ try {
   fail("没有 dist/index.html，先运行 npm run build")
 }
 walk("dist")
-// What the page names in its head must be there, and a script or a part of one under
-// assets/, which a hub lets the browser keep for good: at any other address it is
-// asked after on every visit, and the page waits for the answer.
-const page = readFileSync(join(root, "dist/index.html"), "utf8")
-for (const [tag, , href] of page.matchAll(/<(?:script|link)\b[^>]*\s(src|href)="(\/[^"]*)"[^>]*>/g)) {
-  if (href.startsWith("/api/")) {
-    if (/crossorigin/.test(tag)) fail(`dist/index.html 里预取 ${href} 时带了 crossorigin，Safari 接不上，会问两次`)
-    continue
-  }
-  if (!files.includes(`dist${href}`)) fail(`dist/index.html 里的 ${href} 不在包里`)
-  if (!/rel="(?:icon|apple-touch-icon)"/.test(tag) && !href.startsWith("/assets/")) fail(`dist/index.html 里的 ${href} 不在 assets/ 下，每次打开都要重新问`)
-}
+const wrong = wrongRefs(readFileSync(join(root, "dist/index.html"), "utf8"), files)
+if (wrong.length) fail(`dist/index.html 里：${wrong.join("；")}`)
 files.push("theme.json", "preview.png")
 
 let unpacked = 0

@@ -20,7 +20,7 @@ import { chunk } from "@/lib/chunk"
 import { cachedConfig, DEFAULTS, loadConfig, type Config } from "@/lib/config"
 import { prefetchDetailHistory } from "@/lib/detail-cache"
 import { chooseFilters, isSortKey, narrow, NO_FILTERS, searchNodes, type FilterChoice, type Filters } from "@/lib/filter"
-import { readFrame, sizeFor, useFrame } from "@/lib/frame"
+import { headFor, noteCards, readFrame, sizeFor, useFrame } from "@/lib/frame"
 import { applyPalette, applyScene, canCrossFade, transitionPalette, transitionScene } from "@/lib/palette"
 import { withFill } from "@/lib/ping"
 import { loadPondEngine, preloadPond, syncPond } from "@/lib/pond"
@@ -29,7 +29,7 @@ import { hush } from "@/lib/still"
 import { useRates } from "@/lib/rates"
 import { PingConfig, usePingRanks } from "@/components/CardPing"
 import { useMedia } from "@/lib/media"
-import { cn, showList } from "@/lib/utils"
+import { cn, listHead, showList } from "@/lib/utils"
 import KOI_ICON from "../public/favicon.svg?inline"
 
 // ascii-ghost's own favicon.svg (cba6be9), with every # escaped for the URL.
@@ -69,7 +69,9 @@ const prefetchDetail = () => {
   // The page asks again itself.
   detailFile.load().catch(() => {})
 }
-const detailPlace = <DetailFrame />
+// On the tab the address names, which it does before the page is drawn.
+const DetailPlace = () => <DetailFrame tab={routeOf().tab} />
+const detailPlace = <DetailPlace />
 const Detail = late(detailFile, detailPlace, (retry) => (
   <EmptyState
     alert
@@ -217,6 +219,7 @@ function useNodeRoute() {
   const scrolls = useRef(new Map<string, number>())
   const entry = useRef("")
   const leaveList = (scroll: number) => {
+    noteCards()
     scrolls.current.set(entry.current, scroll)
     listScroll.current = scroll
   }
@@ -261,11 +264,11 @@ function useNodeRoute() {
             ? null
             // The card's link, its keyboard way in (NodeLink).
             // Or the list, where a filter leaves that card out.
-            : document.querySelector<HTMLElement>(`[data-node="${next.focus}"] a[href]`) ?? document.getElementById("nodes")
+            : document.querySelector<HTMLElement>(`[data-node="${next.focus}"] a[href]`) ?? listHead()
       if (target) {
         // Guard against `content-visibility: auto` intrinsic-height drift when
         // returning to a card far down the list.
-        if (next.focus !== "title" && target.id !== "nodes") {
+        if (next.focus !== "title" && target !== listHead()) {
           const r = target.getBoundingClientRect()
           if (r.bottom < 0 || r.top > innerHeight) target.scrollIntoView({ block: "center", behavior: "instant" })
         }
@@ -278,11 +281,7 @@ function useNodeRoute() {
     // snapshot (zero squished frames, zero blank frames).
     syncPond()
     syncRealm()
-    if (landed) {
-      const done = landed
-      landed = null
-      queueMicrotask(done)
-    }
+    land("page")
   }, [route.id])
   // Stable, so the list and its cards can skip re-rendering.
   const go = useCallback((next: number | null, tab: DetailTab = "resources") => {
@@ -340,33 +339,41 @@ function useNodeRoute() {
   return [route.id, route.tab, route.navigated, go, setTab] as const
 }
 
+/** Told as the change under way is on the page: of the page itself, or of cards and table. */
+const landing: { page?: () => void; view?: () => void } = {}
+function land(part: keyof typeof landing) {
+  const done = landing[part]
+  delete landing[part]
+  if (done) queueMicrotask(done)
+}
+
 /**
- * Moving between the list and a node page. Where the browser has view
- * transitions, the page in view is held as a picture while the next one
- * renders, then fades out as the next fades and rises in (`.route-swap`,
+ * Moving between the list and a node page, or between cards and table. Where the
+ * browser has view transitions, the page in view is held as a picture while the
+ * next one renders, then fades out as the next fades and rises in (`.route-swap`,
  * index.css): opacity and a transform only, on the compositor. Elsewhere, and
  * with reduced motion, in a React transition, so the page in view stays until
  * the next can render, with no fallback flashing in between.
  */
 const MOTION = matchMedia("(prefers-reduced-motion: reduce)")
 let routeSwapSeq = 0
-function swapPage(change: () => void) {
+function swapPage(change: () => void, part: keyof typeof landing = "page") {
   if (typeof document.startViewTransition !== "function" || MOTION.matches || document.hidden) {
     startTransition(change)
     return
   }
-  hush(280)
+  hush(part === "page" ? 280 : 200)
   const seq = ++routeSwapSeq
   const root = document.documentElement
   root.classList.add("route-swap")
   // The picture of the page in view stays up while React renders the next one
-  // in a transition, in slices that leave the main thread free. The route
-  // commit resolves the wait (`landed`, in useNodeRoute) after scrolling and
-  // synchronously repainting the header scene canvas; a second at most.
+  // in a transition, in slices that leave the main thread free. Its commit
+  // ends the wait (`land`), a page's after scrolling and synchronously
+  // repainting the header scene canvas; a second at most.
   const swap = document.startViewTransition(
     () =>
       new Promise<void>((resolve) => {
-        landed = resolve
+        landing[part] = resolve
         startTransition(change)
         setTimeout(resolve, 1000)
       }),
@@ -379,34 +386,16 @@ function swapPage(change: () => void) {
     })
     .catch(() => {})
 }
-let landed: (() => void) | null = null
-let viewLanded: (() => void) | null = null
 
-/** Smoothly cross-fade between cards and table layouts on the compositor. */
-function swapView(change: () => void) {
-  if (typeof document.startViewTransition !== "function" || MOTION.matches || document.hidden) {
-    startTransition(change)
-    return
-  }
-  hush(200)
-  const seq = ++routeSwapSeq
-  const root = document.documentElement
-  root.classList.add("route-swap")
-  const swap = document.startViewTransition(
-    () =>
-      new Promise<void>((resolve) => {
-        viewLanded = resolve
-        startTransition(change)
-        setTimeout(resolve, 1000)
-      }),
-  )
-  void swap.ready.catch(() => {})
-  void swap.updateCallbackDone.catch(() => {})
-  void swap.finished
-    .finally(() => {
-      if (routeSwapSeq === seq) root.classList.remove("route-swap")
-    })
-    .catch(() => {})
+/** Whether `waiting` has gone on for three seconds, which is as long as the page waits. */
+function useOverdue(waiting: boolean): boolean {
+  const [over, setOver] = useState(false)
+  useEffect(() => {
+    if (!waiting) return
+    const timer = setTimeout(() => setOver(true), 3000)
+    return () => clearTimeout(timer)
+  }, [waiting])
+  return waiting && over
 }
 
 /** Below Tailwind's `lg`, where the head of the page is one column. */
@@ -567,8 +556,13 @@ export default function App() {
   const { nodes: listed, fresh, error, closed } = useNodes()
   // An empty snapshot says only that no node is public. And none until the hub
   // has said who is reading and how the page is set up as well: the page is then
-  // drawn at once, not a chip or two of it among the blanks.
-  const nodes = me && config && (fresh || listed?.length) ? listed : null
+  // drawn at once, not a chip or two of it among the blanks. But for an answer
+  // that is not to be had: by the live list alone, all there is to see is here.
+  const unanswered = useOverdue(fresh && !(me && config)) || (fresh && !!config && !!meError)
+  const nodes = ((me && config) || unanswered) && (fresh || listed?.length) ? listed : null
+  // A first visit knows nothing of the notice, the overview or the globe, and drew
+  // them where they then were not.
+  const unset = !(useOverdue(!config) || config)
   // What the list is narrowed to, held here so it survives a visit to a node's
   // page. The order is the visitor's preference and outlives the tab.
   const [filters, setFilters] = useState<Filters>(() => {
@@ -579,27 +573,32 @@ export default function App() {
   // Cards or a table: the visitor's own preference.
   const [layout, setLayout] = useState<"cards" | "table">(() => (stored("inkpond:view") === "table" ? "table" : "cards"))
   useEffect(() => store("inkpond:view", layout), [layout])
-  useLayoutEffect(() => {
-    if (viewLanded) {
-      const done = viewLanded
-      viewLanded = null
-      queueMicrotask(done)
-    }
-  }, [layout])
+  useLayoutEffect(() => land("view"), [layout])
   const onView = useCallback((next: "cards" | "table") => {
     if (next === layout) return
-    swapView(() => setLayout(next))
+    swapPage(() => setLayout(next), "view")
   }, [layout])
 
+  const asking = useRef(false)
   const loadMe = useCallback(() => {
-    return api<Me>("/me")
+    if (asking.current) return
+    asking.current = true
+    api<Me>("/me")
       .then((next) => {
         recordMeSnapshot(next)
         setMe(next)
         setMeError("")
       })
       .catch((e: Error) => setMeError(e.message))
+      .finally(() => (asking.current = false))
   }, [])
+  // Not to be had as the page opened, it is asked for until it is.
+  const lost = !me && !!meError
+  useEffect(() => {
+    if (!lost) return
+    const timer = setInterval(() => document.hidden || loadMe(), 5000)
+    return () => clearInterval(timer)
+  }, [lost, loadMe])
 
   const headRef = useRef<HTMLDivElement>(null)
 
@@ -623,10 +622,10 @@ export default function App() {
     return () => clearTimeout(timer)
   }, [loadMe])
 
-  // The status page was closed while this tab was open: re-query, and the
-  // effect below sends an anonymous visitor to the panel.
+  // The status page was closed while this tab was open: re-query, at each refusal,
+  // and the effect below sends an anonymous visitor to the panel.
   useEffect(() => {
-    if (closed) void loadMe()
+    if (closed) loadMe()
   }, [closed, loadMe])
   useEffect(() => {
     if (me && !me.public_page && !me.authed) location.href = "/admin/"
@@ -684,16 +683,26 @@ export default function App() {
     () => (blank ? { frame, size: sizeFor(frame, activeScene, layout), failed: !!error } : null),
     [blank, frame, activeScene, layout, error],
   )
-  const siteName = me ? me.site_name || "Monitor" : frame.name
+  // Without its heights, those of another window or none at all, what stands below
+  // something of unknown height is left out till then: it would only move.
+  const headHeight = headFor(frame, activeScene, open)
+  const bare = open === null ? !waiting?.size : !headHeight
+  const siteName = me ? me.site_name || "Monitor" : frame.name || (unanswered ? "Monitor" : "")
   const priced = settings.show_price && (waiting ? frame.priced : sorted.some((n) => n.price > 0))
+  // Of what any visitor sees: an operator's own nodes are not for the next one to count.
+  const listedForAll = sorted.filter((n) => n.public !== false)
   useFrame(
-    me?.public_page === false ? false : waiting || open !== null || scoped.shown.length < sorted.length ? null : {
+    me?.public_page === false ? false
+    : waiting || !me ? null
+    : open !== null ? (selected && selected.public !== false ? { node: open, scene: activeScene } : null)
+    : view.shown.length < sorted.length ? null : {
       name: siteName,
-      cards: sorted.length,
-      regions: new Set(sorted.flatMap((n) => (n.country ? [n.country.toUpperCase()] : []))).size,
+      cards: listedForAll.length,
+      regions: new Set(listedForAll.flatMap((n) => (n.country ? [n.country.toUpperCase()] : []))).size,
       priced,
       scene: activeScene,
       view: layout,
+      unlisted: listedForAll.length < sorted.length,
     },
   )
 
@@ -704,7 +713,7 @@ export default function App() {
 
   useEffect(() => syncTitle(selected?.name, siteName), [selected?.name, siteName])
 
-  if (!me && meError) return (
+  if (lost && !fresh) return (
     <div className="grid min-h-svh place-items-center p-6">
       <EmptyState alert title="状态页加载失败" action={{ label: "重试", onClick: loadMe }}>{meError}</EmptyState>
     </div>
@@ -732,7 +741,7 @@ export default function App() {
           shown at the top left over everything. */}
       {open === null && (
         <a
-          href="#nodes"
+          href="#list"
           onClick={(e) => {
             // Focus, not only the scroll a fragment gives.
             e.preventDefault()
@@ -760,7 +769,7 @@ export default function App() {
             onClick={() => go(null)}
           >
             {/* The koi from the page itself: from its address, which the hub has asked after on every visit, it came last of all. */}
-            <img src={known ? (iconHref === INITIAL_ICON && !HAS_SITE_ICON ? KOI_ICON : iconHref) : undefined} alt="" className="size-5 shrink-0" />
+            {known ? <img src={iconHref === INITIAL_ICON && !HAS_SITE_ICON ? KOI_ICON : iconHref} alt="" className="size-5 shrink-0" /> : <span className="size-5 shrink-0" />}
             <span className="truncate text-[15px]">{siteName}</span>
           </button>
           <div data-pond-avoid="" data-pond-dim="box" data-sky-dim="" className="flex shrink-0 items-center gap-1">
@@ -797,8 +806,8 @@ export default function App() {
           </div>
         )}
 
-        {open !== null ? (
-          seeking ? <NodeHeadFrame onBack={() => go(null)} /> : selected ? <NodeHead node={selected} onBack={() => go(null)} /> : <div className="h-28" />
+        {unset ? null : open !== null ? (
+          seeking ? <NodeHeadFrame height={headHeight} onBack={() => go(null)} /> : selected ? <NodeHead node={selected} onBack={() => go(null)} /> : <div className="h-28" />
         ) : (
           <Hero
             waiting={waiting}
@@ -828,7 +837,7 @@ export default function App() {
 
         {open !== null ? (
           seeking ? (
-            <Card className="flex-col bg-card p-4 sm:p-6">{detailPlace}</Card>
+            !bare && <Card className="flex-col bg-card p-4 sm:p-6">{detailPlace}</Card>
           ) : selected ? (
             <Card className="flex-col bg-card p-4 sm:p-6">
               <Detail
@@ -848,7 +857,7 @@ export default function App() {
               </EmptyState>
             </div>
           )
-        ) : (
+        ) : waiting && bare ? null : (
           <>
           {stacked && placed && (waiting
             ? <RegionsFrame count={frame.regions} height={waiting.size?.chips} globe={false} />

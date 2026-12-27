@@ -12,9 +12,9 @@ import type { Node } from "@/lib/api"
 import { countryName } from "@/lib/countries"
 import type { Rates } from "@/lib/cost"
 import { NO_FILTERS, STATUSES, type FilterChoice, type Filters, type Status } from "@/lib/filter"
-import type { Waiting } from "@/lib/frame"
+import { cardRoom, type Waiting } from "@/lib/frame"
 import { useMedia } from "@/lib/media"
-import { cn } from "@/lib/utils"
+import { cn, focusList } from "@/lib/utils"
 
 // The table is 68 rem wide; below 80 rem it was cut off at its right edge, so
 // there the table view falls back to cards. Tailwind's `xl`, at which the
@@ -26,8 +26,8 @@ const WIDE = matchMedia("(min-width: 80rem)")
 const GRID = "grid items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
 const WIDER = [40, 64, 80].map((rem) => matchMedia(`(min-width: ${rem}rem)`))
 const across = () => WIDER.filter((wide) => wide.matches).length + 1
-/** What a row of them usually takes, with the gap after it. */
-const ROW = 344
+/** What a row of them takes, with the gap after it. */
+const rowRoom = () => cardRoom() + 16
 
 /**
  * How many of `total` cards to draw in `grid`, and the room to keep for the
@@ -39,19 +39,18 @@ function useRows(grid: RefObject<HTMLElement | null>, opening: boolean, total: n
   const [drawn, setDrawn] = useState(() => (opening ? across() : Infinity))
   useLayoutEffect(() => {
     if (drawn >= total) return
-    // Before anything is painted, as long as the next row would be seen; and all of
-    // them where the page opens with the table, which they later take the place of.
+    // Before anything is painted, all the rows that would be seen, at once: one by
+    // one, React gave up after fifty. And all of them where the page opens with the
+    // table, which they later take the place of.
     const bottom = grid.current?.getBoundingClientRect().bottom ?? -Infinity
+    const rows = Math.ceil((innerHeight - bottom) / rowRoom())
     // oxlint-disable-next-line react/set-state-in-effect
-    if (bottom < innerHeight) return setDrawn(grid.current ? drawn + across() : Infinity)
+    if (rows > 0) return setDrawn(drawn + across() * rows)
     const frame = requestAnimationFrame(() => startTransition(() => setDrawn(Infinity)))
     return () => cancelAnimationFrame(frame)
   }, [grid, drawn, total])
-  return [drawn, drawn < total ? Math.ceil((total - drawn) / across()) * ROW : 0]
+  return [drawn, drawn < total ? Math.ceil((total - drawn) / across()) * rowRoom() : 0]
 }
-
-/** Focus to the list, for a control about to remove itself: with it, focus fell to the top of the document. */
-const focusList = () => document.getElementById("nodes")?.focus({ preventScroll: true })
 
 /**
  * The nodes, on the paper below the pond: a heading row -- the count, the group
@@ -132,9 +131,11 @@ export function NodeList({ waiting, opening, nodes, authed, groups, ungrouped, g
         {/* As tall as its line, and that as a chip is before there are any: with
             the first machine in trouble the list moved down by the difference. */}
         <h2
+          id="list"
+          tabIndex={-1}
           data-frame={waiting ? undefined : "title"}
           style={{ minHeight: waiting?.size?.title }}
-          className="flex min-h-7 items-center self-stretch text-base font-medium touch:min-h-9"
+          className="flex min-h-7 scroll-mt-4 items-center self-stretch text-base font-medium outline-none touch:min-h-9"
         >
           <span>
             节点

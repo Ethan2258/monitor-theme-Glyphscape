@@ -238,6 +238,9 @@
   /* Reserve the scrollbar's width on every page: without it, leaving a route
      whose content exceeds the fold widens the page. */
   html {
+    /* The reader's own size, up to where fifteen of it fill the window: at twice the
+       usual one, on a phone, the header and the cards ran out of the page. */
+    font-size: min(100%, 100vw / 15);
     scrollbar-gutter: stable;
     /* In the palette's own colours: the system's was a white strip down the side
        of the grey sky. The thumb at 55 %, 3.2:1 and up against the page. */
@@ -408,6 +411,17 @@
   }
   /* A border kept transparent until its tab is chosen is drawn here as well. */
   [role="tab"][aria-selected="false"] { border-color: Canvas !important; }
+  /* What keeps its colours has them from a palette, of which the forced one may be
+     the reverse: a meter's used part stood dark on black, and the rest of it white. */
+  .keep-colors {
+    --foreground: CanvasText;
+    --ink: CanvasText;
+    --primary: CanvasText;
+    --muted-foreground: CanvasText;
+    --primary-foreground: Canvas;
+    --card: Canvas;
+    --muted: color-mix(in srgb, CanvasText 25%, Canvas);
+  }
 }
 
 /* Text over a scene -- the overview, a node's name -- carries a halo of the
@@ -427,6 +441,24 @@
   --line: 1px;
   --each: calc((100% + var(--line)) / 30);
   mask: repeating-linear-gradient(to right, #000 0 calc(var(--each) - var(--line)), transparent 0 var(--each));
+}
+@media (max-resolution: 0.95dppx) {
+  .strip { --line: calc(1px / 0.9); }
+}
+@media (max-resolution: 0.85dppx) {
+  .strip { --line: calc(1px / 0.8); }
+}
+@media (max-resolution: 0.77dppx) {
+  .strip { --line: calc(1px / 0.75); }
+}
+@media (max-resolution: 0.7dppx) {
+  .strip { --line: calc(1px / 0.67); }
+}
+@media (max-resolution: 0.6dppx) {
+  .strip { --line: 2px; }
+}
+@media (max-resolution: 0.4dppx) {
+  .strip { --line: 3px; }
 }
 @media (min-resolution: 1.2dppx) {
   .strip { --line: calc(1px / 1.25); }
@@ -583,11 +615,12 @@
 }
 
 /* The palette / scene change (lib/palette.ts): the new page dissolves cleanly
-   over the old snapshot in the blend's own time and ease. */
+   over the old snapshot in the blend's own time and ease; not where the page
+   itself changes meanwhile, which goes at its own pace as ever. */
 :root.palette-swap::view-transition-old(root) {
   animation: none;
 }
-:root.palette-swap::view-transition-new(root) {
+:root.palette-swap:not(.route-swap)::view-transition-new(root) {
   animation: vt-fade-in 560ms cubic-bezier(0.37, 0, 0.63, 1) both;
 }
 

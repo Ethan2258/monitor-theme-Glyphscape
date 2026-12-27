@@ -1,6 +1,6 @@
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react"
 
-import { Fact, GAUGES, PanelsFrame, PlotFrame, TABS, TODAY } from "@/components/DetailFrame"
+import { Fact, GAUGES, LATENCY_HEIGHT, LatencyFrame, PanelsFrame, TABS, TODAY } from "@/components/DetailFrame"
 import { daysLeft, deployed, Meters } from "@/components/NodeCard"
 import { LatencyChart, type PingRow } from "@/components/detail/LatencyChart"
 import { ResourceCharts } from "@/components/detail/ResourceCharts"
@@ -41,12 +41,6 @@ const EMPTY_PING_ROWS: PingRow[] = []
 /** How many slices the availability strip is drawn in, at most: half on a phone, where 96 read as a barcode. */
 const UPTIME_SLICES = 96
 const UPTIME_SLICES_NARROW = 48
-
-// The latency chart's height: tall enough to read on a laptop and to keep the
-// probe chips beneath it within a 900 px window, and bounded on a tall screen.
-// Fixed rather than measured from where the chart starts, which left it 288 px
-// high at 1440 x 900 and pushed the chips below the fold.
-const LATENCY_HEIGHT = "h-[clamp(18rem,45svh,28rem)]"
 
 /**
  * The span of time the charts cover: the window asked for, ending where the
@@ -750,16 +744,7 @@ const NodeCharts = memo(function NodeCharts({
         <div ref={content}>
           <div key={tab} className={tabSwitched ? "tab-panel-enter" : undefined}>
             {!data ? (
-              tab === "latency" ? (
-                // The chart's height and a row of chips, so the chart lands in the
-                // space it held.
-                <div className="space-y-3" aria-busy>
-                  <PlotFrame className={LATENCY_HEIGHT} />
-                  <div className="blank mx-auto h-7 w-64 max-w-full rounded-full!" />
-                </div>
-              ) : (
-                <PanelsFrame />
-              )
+              tab === "latency" ? <LatencyFrame /> : <PanelsFrame />
             ) : (
               // The last answer stays on screen while the next is in flight and
               // being drawn, dimmed so the reader can tell it is about to change.
@@ -938,7 +923,7 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
   const pingNow = pingLines.length
     ? <PingSummaryLines lines={pingLines} onClick={openLatencyTab} onIntent={warmLatencyTab} />
     // On a phone it is two lines, which the charts below moved down by.
-    : pingSettings.show && !pingEntry ? <PingSummaryFrame /> : null
+    : pingSettings.show && pingSettings.rows > 0 && !pingEntry ? <PingSummaryFrame /> : null
   const expired = days !== null && days < 0
   // The renewal line in parts, each kept whole on a line of its own: wrapped
   // anywhere, "到期" broke across two lines. A part after full-width

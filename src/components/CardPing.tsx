@@ -1,4 +1,4 @@
-import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent } from "react"
+import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject } from "react"
 
 import { useArrival } from "@/lib/arrive"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter } from "@/lib/detail-cache"
@@ -183,13 +183,22 @@ export function PingFrame({ rows }: { rows: number }) {
 
 /** A probe's row: name, strip, latest, loss. */
 function ProbeRow({ line, hours }: { line: ProbeLine; hours: number }) {
-  // Of the block under the pointer, set where the page's hint reads it (Tip.tsx).
-  const aim = ({ currentTarget: strip, clientX }: PointerEvent<HTMLElement>) => {
-    const { left, width } = strip.getBoundingClientRect()
-    const i = Math.min(SLOTS - 1, Math.max(0, Math.floor(((clientX - left) / width) * SLOTS)))
+  // Of the block under the pointer, set where the page's hint reads it (Tip.tsx),
+  // and anew as the strip moves on beneath a pointer that rests.
+  const strip = useRef<HTMLSpanElement>(null)
+  const under = useRef(-1)
+  const tell = () => {
+    const i = under.current
+    if (i < 0 || !strip.current) return
     const v = line.slots[i]
-    strip.dataset.tipAt = `${(i + 0.5) / SLOTS}`
-    strip.dataset.tip = `${hhmm(line.start + (i * hours * 3600) / SLOTS)} · ${v === undefined ? "无数据" : ms(v)}`
+    strip.current.dataset.tipAt = `${(i + 0.5) / SLOTS}`
+    strip.current.dataset.tip = `${hhmm(line.start + (i * hours * 3600) / SLOTS)} · ${v === undefined ? "无数据" : ms(v)}`
+  }
+  useEffect(tell)
+  const aim = ({ currentTarget, clientX }: PointerEvent<HTMLElement>) => {
+    const { left, width } = currentTarget.getBoundingClientRect()
+    under.current = Math.min(SLOTS - 1, Math.max(0, Math.floor(((clientX - left) / width) * SLOTS)))
+    tell()
   }
   const summary = `最近 ${hours} 小时${line.loss > 0 ? ` · 丢包 ${line.loss.toFixed(1)} %` : ""}${line.clear != null ? `\n顺畅时 ${ms(line.clear)}（近 ${line.clearOf} 小时最快的一成）` : line.clear === null && line.slots.some((v) => typeof v === "number") ? "\n灰：数据还少，暂不比较快慢" : ""}\n绿：和顺畅时差不多 · 黄：明显变慢 · 红：慢很多或超时`
   return (
@@ -197,6 +206,7 @@ function ProbeRow({ line, hours }: { line: ProbeLine; hours: number }) {
       {/* Cut off only where it could be too long: see Ledger.tsx. */}
       <span className={cn("max-w-22 text-muted-foreground transition-colors group-hover/ping:text-foreground", line.name.length > 5 ? "truncate" : "whitespace-nowrap")} data-tip={`${line.name} · ${summary}`}>{line.name}</span>
       <span
+        ref={strip}
         className="strip keep-colors h-2.5 min-w-0"
         style={{ backgroundImage: blocks(line) }}
         role="img"
@@ -235,19 +245,14 @@ function observeNear(el: Element, onChange: (near: boolean) => void): () => void
   }
 }
 
-/**
- * The card's latency block: asks once the card nears the screen, draws
- * nothing for a node without probes, and keeps its height while it loads so
- * the card does not grow under the reader. Clicking opens the latency tab.
- */
-export const CardPing = memo(function CardPing({ id, onOpen }: { id: number; onOpen?: OpenNode }) {
-  const { show, probes, hours, rows } = useContext(PingConfig)
-  const box = useRef<HTMLDivElement>(null)
+/** The lines of node `id`, asked for once `box`, which shows them, nears the screen. */
+function useLines(id: number, box: RefObject<HTMLElement | null>) {
+  const { show, probes, hours } = useContext(PingConfig)
   const [near, setNear] = useState(false)
   useEffect(() => {
     if (!show || !box.current) return
     return observeNear(box.current, setNear)
-  }, [show])
+  }, [show, box])
   const entry = useNodePing(id, hours, show && near)
   const offset = useHubOffset()
   // Of the entry, not its data alone: after a failed refresh the data is the
@@ -256,6 +261,45 @@ export const CardPing = memo(function CardPing({ id, onOpen }: { id: number; onO
     () => (show ? probeLines(entry, probes, hours, offset) : []),
     [show, entry, probes, hours, offset],
   )
+  return [entry, lines] as const
+}
+
+/** What makes `lines` the way to the latency tab, for a pointer, the keyboard and a screen reader; null where there are none, or nowhere to go. */
+const wayIn = (id: number, lines: ProbeLine[], onOpen?: OpenNode) => onOpen && lines.length ? {
+  role: "button",
+  tabIndex: 0,
+  "data-ping-open": "",
+  "aria-label": `网络延迟：${spoken(lines)}。查看延迟图表`,
+  onPointerEnter: (e: PointerEvent) => {
+    e.stopPropagation()
+    onIntentEnter(e.pointerType, id, "latency")
+  },
+  onPointerLeave: () => cancelIntentPrefetch(id, "latency"),
+  onPointerDown: (e: PointerEvent) => {
+    e.stopPropagation()
+    onIntentDown(e.pointerType, e.button, id, "latency")
+  },
+  onClick: (e: MouseEvent) => {
+    e.stopPropagation()
+    onOpen(id, "latency")
+  },
+  onKeyDown: (e: KeyboardEvent) => {
+    if (e.key !== "Enter" && e.key !== " ") return
+    e.preventDefault()
+    e.stopPropagation()
+    onOpen(id, "latency")
+  },
+} : null
+
+/**
+ * The card's latency block: asks once the card nears the screen, draws
+ * nothing for a node without probes, and keeps its height while it loads so
+ * the card does not grow under the reader. Clicking opens the latency tab.
+ */
+export const CardPing = memo(function CardPing({ id, onOpen }: { id: number; onOpen?: OpenNode }) {
+  const { show, hours, rows } = useContext(PingConfig)
+  const box = useRef<HTMLDivElement>(null)
+  const [entry, lines] = useLines(id, box)
   // From the strength of the grey rows that stood there, which they take the place of.
   useArrival(box, lines.length > 0, 0.3)
   if (!show) return null
@@ -263,37 +307,25 @@ export const CardPing = memo(function CardPing({ id, onOpen }: { id: number; onO
   // refresh that failed included.
   // Out of the rows' flow, not out of the page: hidden, it was never seen to be
   // near, and a probe set up later was not asked after until the page was loaded again.
-  if (entry && (!entry.failed || entry.data) && lines.length === 0) return <div ref={box} className="absolute" />
-  const clickable = !!onOpen && lines.length > 0
+  // Nor is any kept until it has answered, where none had any the last time (lib/frame.ts).
+  const none = !!entry && (!entry.failed || !!entry.data) && !lines.length
+  if (none || (!entry && !rows)) return <div ref={box} data-ping-none={none ? "" : undefined} className="absolute" />
+  const way = wayIn(id, lines, onOpen)
   return (
     <div ref={box} className="mt-2">
       <div
-        role={clickable ? "button" : undefined}
-        tabIndex={clickable ? 0 : undefined}
-        data-ping-open={clickable ? "" : undefined}
-        aria-label={clickable ? `网络延迟：${spoken(lines)}。查看延迟图表` : undefined}
-        onPointerEnter={clickable ? (e) => { e.stopPropagation(); onIntentEnter(e.pointerType, id, "latency") } : undefined}
-        onPointerLeave={clickable ? () => cancelIntentPrefetch(id, "latency") : undefined}
-        onPointerDown={clickable ? (e) => { e.stopPropagation(); onIntentDown(e.pointerType, e.button, id, "latency") } : undefined}
-        onClick={clickable ? (e) => { e.stopPropagation(); onOpen(id, "latency") } : undefined}
-        onKeyDown={clickable ? (e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault()
-            e.stopPropagation()
-            onOpen(id, "latency")
-          }
-        } : undefined}
+        {...way}
         className={cn(
           PING_GRID,
           "rounded-md",
-          clickable && "group/ping -mx-1.5 -my-1 cursor-pointer px-1.5 py-1 transition-colors outline-none hover:bg-secondary/50 focus-visible:ring-2 focus-visible:ring-focus",
+          way && "group/ping -mx-1.5 -my-1 cursor-pointer px-1.5 py-1 transition-colors outline-none hover:bg-secondary/50 focus-visible:ring-2 focus-visible:ring-focus",
         )}
       >
         {lines.length
           ? lines.map((l) => <ProbeRow key={l.id} line={l} hours={hours} />)
           : entry?.failed
           // At the height of the rows it stands for.
-          ? <p className="col-span-3 flex items-center text-xs text-muted-foreground" style={{ height: `${rows * 1.375 - 0.375}rem` }}>延迟暂时读取不到，稍后自动重试</p>
+          ? <p className="col-span-3 flex items-center text-xs text-muted-foreground" style={{ height: `${Math.max(1, rows) * 1.375 - 0.375}rem` }}>延迟暂时读取不到，稍后自动重试</p>
           : <div className="col-span-3"><PingFrame rows={rows} /></div>}
       </div>
     </div>
@@ -307,49 +339,20 @@ export const CardPing = memo(function CardPing({ id, onOpen }: { id: number; onO
  * screen.
  */
 export const PingCell = memo(function PingCell({ id, onOpen }: { id: number; onOpen?: OpenNode }) {
-  const { show, probes, hours } = useContext(PingConfig)
+  const { show } = useContext(PingConfig)
   const box = useRef<HTMLDivElement>(null)
-  const [near, setNear] = useState(false)
-  useEffect(() => {
-    if (!show || !box.current) return
-    return observeNear(box.current, setNear)
-  }, [show])
-  const entry = useNodePing(id, hours, show && near)
-  const offset = useHubOffset()
-  // Of the entry, not its data alone: after a failed refresh the data is the
-  // same, but its last reading may by now be too old to stand as the current one.
-  const lines = useMemo(
-    () => (show ? probeLines(entry, probes, hours, offset) : []),
-    [show, entry, probes, hours, offset],
-  )
+  const [entry, lines] = useLines(id, box)
   const first = lines.slice(0, 3)
   const names = shortNames(first.map((l) => l.name))
-  const clickable = !!onOpen && lines.length > 0
-  const cellTip = lines.length
-    ? `${hinted(lines)}${clickable ? "\n点击查看延迟图表" : ""}`
-    : undefined
+  const way = wayIn(id, lines, onOpen)
   return (
     <div
       ref={box}
-      role={clickable ? "button" : undefined}
-      tabIndex={clickable ? 0 : undefined}
-      data-ping-open={clickable ? "" : undefined}
-      aria-label={clickable ? `网络延迟：${spoken(lines)}。查看延迟图表` : undefined}
-      data-tip={cellTip}
-      onPointerEnter={clickable ? (e) => { e.stopPropagation(); onIntentEnter(e.pointerType, id, "latency") } : undefined}
-      onPointerLeave={clickable ? () => cancelIntentPrefetch(id, "latency") : undefined}
-      onPointerDown={clickable ? (e) => { e.stopPropagation(); onIntentDown(e.pointerType, e.button, id, "latency") } : undefined}
-      onClick={clickable ? (e) => { e.stopPropagation(); onOpen(id, "latency") } : undefined}
-      onKeyDown={clickable ? (e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault()
-          e.stopPropagation()
-          onOpen(id, "latency")
-        }
-      } : undefined}
+      {...way}
+      data-tip={lines.length ? `${hinted(lines)}${way ? "\n点击查看延迟图表" : ""}` : undefined}
       className={cn(
         "tnum min-w-0 text-xs",
-        clickable && "group/ping -mx-1.5 cursor-pointer rounded-md px-1.5 py-1 transition-colors outline-none hover:bg-card hover:ring-1 hover:ring-border dark:hover:bg-secondary focus-visible:ring-2 focus-visible:ring-focus",
+        way && "group/ping -mx-1.5 cursor-pointer rounded-md px-1.5 py-1 transition-colors outline-none hover:bg-card hover:ring-1 hover:ring-border dark:hover:bg-secondary focus-visible:ring-2 focus-visible:ring-focus",
       )}
     >
       {!show ? null : lines.length ? (

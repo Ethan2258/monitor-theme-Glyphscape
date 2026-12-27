@@ -13,6 +13,7 @@ import type { Node } from "@/lib/api"
 import { chunk } from "@/lib/chunk"
 import { convert, remaining, type Rates } from "@/lib/cost"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter } from "@/lib/detail-cache"
+import { cardRoom } from "@/lib/frame"
 import { briefly, bytes, cycle, daysUntil, expiryText, expiryTone, FOREVER, loads, money, pair, percent, price as priced, rate, sinceSeen, trafficBytes, uptime } from "@/lib/format"
 import { readings } from "@/lib/ledger"
 import { room, type Room } from "@/lib/room"
@@ -105,7 +106,7 @@ const StatusBadge = memo(function StatusBadge({ word, label, full, tone, bare = 
       aria-label={[word, label, full !== word && full].filter(Boolean).join("，")}
       // On a card, without the outline: nine of them down a page looked like
       // buttons, and nothing happens to one that is pressed.
-      className={cn("tnum shrink-0 gap-1.5 font-normal", bare && "border-transparent! px-0!", tone === "online" ? "text-foreground" : "text-muted-foreground")}
+      className={cn("tnum shrink-0 gap-1.5 font-normal", bare && "h-5.5 border-0! px-px!", tone === "online" ? "text-foreground" : "text-muted-foreground")}
     >
       <span
         className={cn(
@@ -312,7 +313,8 @@ export function Meters({ node, className }: { node: Node; className: string }) {
 function InOut({ name, rx, tx, className }: { name: string; rx: string; tx: string; className?: string }) {
   return (
     <LedgerLine name={name} className={className}>
-      <div className="tnum flex justify-between gap-2 whitespace-nowrap" role="img" aria-label={`下行 ${rx}，上行 ${tx}`}>
+      {/* On two lines where the reader's own size of type leaves no room for one. */}
+      <div className="tnum flex flex-wrap justify-between gap-x-2 whitespace-nowrap" role="img" aria-label={`下行 ${rx}，上行 ${tx}`}>
         <span><span className="text-muted-foreground">↓</span> {rx}</span>
         <span><span className="text-muted-foreground">↑</span> {tx}</span>
       </div>
@@ -356,7 +358,7 @@ export const NodeCard = memo(function NodeCard({ node, authed, price, rates, pri
       onClick={() => onOpen(node.id)}
       // Where the page returns focus on coming back from this node's page.
       data-node={node.id}
-      data-frame="card"
+      data-frame={deployed(node) ? "card" : "new"}
       // min-w-0: a grid item sizes to its content unless told otherwise, and the
       // OS line below does not wrap, so on a phone the card would grow past its
       // column and scroll the page sideways. The truncate inside only takes effect
@@ -366,19 +368,20 @@ export const NodeCard = memo(function NodeCard({ node, authed, price, rates, pri
       // and on a phone styling and laying out the thirty cards below the fold
       // took most of each push's frame. Off screen the browser now skips them,
       // holding each at its last measured height, so the scrollbar does not jump
-      // as they come into view; until it has one at 294px and its padding, which
-      // is what one with three probes and a price comes to.
+      // as they come into view; until it has one, at what it is taken for, less its
+      // padding (lib/frame.ts).
       //
       // The link's focus is drawn as a ring round the whole card rather than
       // the 1px outline every element gets, which was lost against the card's
       // own border.
       className={cn(
         "@container min-w-0 cursor-pointer flex-col p-4 transition-colors hover:border-ring has-[a:focus-visible]:border-ring has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-focus",
-        "[content-visibility:auto] [contain-intrinsic-block-size:auto_294px]",
+        "[content-visibility:auto]",
         // Gone quiet: a red edge and a faint red wash, so it is found at a glance
         // in a grid of live ones.
         !node.online && deployed(node) ? "border-hot/40 bg-[color-mix(in_srgb,var(--hot)_5%,var(--card))]" : "bg-card",
       )}
+      style={{ containIntrinsicBlockSize: `auto ${cardRoom(node.id) - 34}px` }}
     >
       <CardHead
         node={node}
@@ -463,10 +466,10 @@ function Back({ onBack }: { onBack: () => void }) {
   )
 }
 
-/** The head of a node's page until it is known which. */
-export function NodeHeadFrame({ onBack }: { onBack: () => void }) {
+/** The head of a node's page until it is known which, `height` tall where it was that as the page was last left. */
+export function NodeHeadFrame({ height, onBack }: { height?: number; onBack: () => void }) {
   return (
-    <section data-pond-avoid="" data-pond-dim="box" data-sky-dim="" className={HEAD}>
+    <section data-pond-avoid="" data-pond-dim="box" data-sky-dim="" className={cn(HEAD, "overflow-clip")} style={{ height }}>
       <Back onBack={onBack} />
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2" aria-hidden>
         <div className={NAME}><span className="wait blank my-[0.24lh] block h-[0.52lh] w-56 max-w-full" /></div>
@@ -486,7 +489,7 @@ export function NodeHeadFrame({ onBack }: { onBack: () => void }) {
 export function NodeHead({ node, onBack }: { node: Node; onBack: () => void }) {
   return (
     // Deeper under the realm, whose graves otherwise stand behind the badges.
-    <section data-pond-avoid="" data-pond-dim="box" data-sky-dim="" className={HEAD}>
+    <section data-pond-avoid="" data-pond-dim="box" data-sky-dim="" data-frame="node" className={HEAD}>
       <Back onBack={onBack} />
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {/* Top-aligned, the flag set on the first line's middle: centred, it

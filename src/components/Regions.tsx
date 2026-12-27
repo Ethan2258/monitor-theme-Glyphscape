@@ -6,7 +6,7 @@ import type { Node } from "@/lib/api"
 import { chunk } from "@/lib/chunk"
 import { countryName } from "@/lib/countries"
 import { useMedia } from "@/lib/media"
-import { cn } from "@/lib/utils"
+import { cn, focusList } from "@/lib/utils"
 
 /**
  * The globe, and the land it draws, in a file of their own: 25 kB the first
@@ -35,9 +35,10 @@ const CHIPS = "flex flex-wrap gap-1.5 touch:gap-y-2"
 const UNDER_GLOBE = "justify-center"
 // Below sm, one row that scrolls sideways (bleeding to the screen's edges, so a
 // chip cut off there says there are more), rather than three or four wrapped
-// rows pushing the first card further down.
+// rows pushing the first card further down. Clear of the head of the page, which
+// lies over what is below it and took a chip's upper touches and dimmed its ring.
 const OVER_LIST =
-  "mb-4 max-sm:-mx-4 max-sm:-mt-1 max-sm:mb-2 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:px-4 max-sm:py-1 max-sm:[scrollbar-width:none] max-sm:[&::-webkit-scrollbar]:hidden"
+  "mb-3 pt-1 max-sm:-mx-4 max-sm:mb-1 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:px-4 max-sm:pb-1 max-sm:[scrollbar-width:none] max-sm:[&::-webkit-scrollbar]:hidden"
 
 /** Their place until the nodes are in, with `count` chips in it. */
 export function RegionsFrame({ count, height, globe }: { count: number; height?: number; globe: boolean }) {
@@ -105,7 +106,7 @@ export function Regions({ nodes, selected, onPick, globe = true, chips = true }:
                 data-tip={`${name} · ${r.count} 台${r.online < r.count ? `，${r.online} 在线` : ""}`}
                 onClick={() => {
                   // Listed past the fold only while picked, it goes with the pick.
-                  if (on && !phone && fold && i >= SHOWN) document.getElementById("nodes")?.focus({ preventScroll: true })
+                  if (on && !phone && fold && i >= SHOWN) focusList()
                   onPick(on ? null : r.code)
                 }}
                 className={cn(chip, "shrink-0", on && "border-foreground/60 bg-secondary")}

@@ -165,12 +165,15 @@ const Wake = memo(function Wake({ series, filling }: { series: ReturnType<typeof
   )
 })
 
+/** The least room a figure of the row beneath is given. */
+const LEAST = "sm:min-w-[7.5rem] lg:min-w-[8rem]"
+
 /** One figure of the row beneath: a label, the figure, and a quieter line under it. */
-function Stat({ label, tip, children, foot, share = "sm:flex-1" }: { label: string; tip?: string; children: React.ReactNode; foot?: React.ReactNode; share?: string }) {
+function Stat({ label, tip, children, foot, share = `${LEAST} sm:flex-1` }: { label: string; tip?: string; children: React.ReactNode; foot?: React.ReactNode; share?: string }) {
   return (
     // Two to a row on a phone; above it all in one row, a hairline between each.
     // `share`: more of the row for a figure that is two figures, or a name.
-    <div className={cn("min-w-0 sm:min-w-[7.5rem] lg:min-w-[8rem] sm:border-l sm:pl-5 sm:first:border-l-0 sm:first:pl-0", share)}>
+    <div className={cn("min-w-0 sm:border-l sm:pl-5 sm:first:border-l-0 sm:first:pl-0", share)}>
       <dt className="text-xs text-muted-foreground" data-tip={tip}>{label}</dt>
       {/* The figures' own font sits a pixel off the text's and made its line that
           much taller: held to the line's height, so the lines beneath line up. */}
@@ -214,7 +217,7 @@ const STATS =
  * or two by the hour, the list below moved with them.
  */
 const TRAFFIC_SHARE = "sm:min-w-[10.75rem] sm:flex-[1.5]"
-const EXPIRY_SHARE = "sm:flex-[1.3]"
+const EXPIRY_SHARE = `${LEAST} sm:flex-[1.3]`
 
 /** What went in and what came out, each whole on a line of its own where a column is too narrow for both, and apart where it has the room. */
 function InOut({ rx, tx, quiet }: { rx: string; tx: string; quiet?: string }) {

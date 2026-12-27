@@ -26,8 +26,14 @@ export function Fact({ label, value }: { label: string; value?: ReactNode }) {
   )
 }
 
+// The latency chart's height: tall enough to read on a laptop and to keep the
+// probe chips beneath it within a 900 px window, and bounded on a tall screen.
+// Fixed rather than measured from where the chart starts, which left it 288 px
+// high at 1440 x 900 and pushed the chips below the fold.
+export const LATENCY_HEIGHT = "h-[clamp(18rem,45svh,28rem)]"
+
 /** A chart as tall as `className` says before there is a line on it: its grid, where the chart draws it (Plot.tsx). */
-export function PlotFrame({ className }: { className: string }) {
+function PlotFrame({ className }: { className: string }) {
   return (
     <div className={cn("relative", className)}>
       <div className="rules absolute top-[3.5px] right-4 bottom-[29.5px] left-13 sm:left-17" />
@@ -49,8 +55,21 @@ export function PanelsFrame() {
   )
 }
 
-export function DetailFrame() {
-  const { show } = useContext(PingConfig)
+/** And the latency chart, with a row of chips, so that the chart lands in the space it held. */
+export function LatencyFrame() {
+  return (
+    <div className="space-y-3" aria-busy>
+      <PlotFrame className={LATENCY_HEIGHT} />
+      <div className="blank mx-auto h-9 w-64 max-w-full rounded-full! sm:h-7 touch:h-9" />
+    </div>
+  )
+}
+
+/** The row over the charts likewise: over how long, and on a phone what else there is beneath it. */
+const RANGES = "flex min-h-9 items-center sm:min-h-6 touch:min-h-9"
+
+export function DetailFrame({ tab }: { tab: (typeof TABS)[number]["key"] }) {
+  const { show, rows } = useContext(PingConfig)
   const blank = (width: string) => <span className={cn("wait blank inline-block h-[0.72em] max-w-full", width)} />
   return (
     <div className="space-y-4" aria-hidden>
@@ -60,16 +79,19 @@ export function DetailFrame() {
         </div>
         <dl className={TODAY}>
           <Fact label="今日流量" value={blank("w-32")} />
-          {show && <Fact label="延迟" value={<PingSummaryFrame />} />}
+          {show && rows > 0 && <Fact label="延迟" value={<PingSummaryFrame />} />}
         </dl>
       </div>
       <div className="space-y-3 border-t pt-3">
         <div className="flex gap-5 border-b text-sm text-muted-foreground">
           {TABS.map(({ key, label }) => <span key={key} className="-mb-px flex min-h-9 items-center px-0.5 sm:min-h-8">{label}</span>)}
         </div>
-        <div className="flex min-h-9 items-center sm:min-h-6 touch:min-h-9">{blank("w-80")}</div>
+        <div className="flex flex-wrap gap-x-4 gap-y-2">
+          <div className={cn(RANGES, "w-full sm:w-auto")}>{blank("w-80")}</div>
+          {tab === "latency" && <div className={RANGES}>{blank("w-14")}</div>}
+        </div>
       </div>
-      <PanelsFrame />
+      {tab === "latency" ? <LatencyFrame /> : <PanelsFrame />}
     </div>
   )
 }
