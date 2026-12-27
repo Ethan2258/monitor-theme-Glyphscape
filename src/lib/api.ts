@@ -276,13 +276,15 @@ export function sample(nodes: Node[], at = Date.now()): boolean {
 
 /**
  * Takes a push, and has the hub's minutes fill in what the line then lacks: after
- * a `gap` in the pushes, or a clock set back. A minute after a fill was lost to a
+ * a `gap` in the pushes, a clock set back, or a minute and more without one though
+ * the stream held, as on a machine asleep. A minute after a fill was lost to a
  * failure that may pass, too, and once the nodes whose history was refused, as of
  * one just deleted, have left the list: with the stream holding, no gap came to
  * have either asked for again.
  */
 export function push(nodes: Node[], gap: boolean, at = Date.now()) {
-  const lost = sample(nodes, at)
+  const last = speedHistory.at(-1)?.at ?? at
+  const lost = sample(nodes, at) || (at - last > 60_000 && !refusing.size)
   const again = !filling && (asked.settled ? refusing.size > 0 && !nodes.some((n) => refusing.has(n.id)) : at - asked.to >= 60_000)
   if (gap || lost || again) void backfill(nodes.filter((n) => n.online && n.metrics).map((n) => n.id), at - SPEED_KEPT, at)
 }

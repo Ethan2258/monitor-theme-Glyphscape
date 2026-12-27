@@ -591,6 +591,37 @@ console.log("throughput is kept per node")
   console.log("a push fills what the line lacks")
 }
 
+// The stream need not break where the time does: a machine asleep for five minutes,
+// or its clock set ahead, goes on with the next push, and the line had a hole.
+{
+  let asked = 0
+  let now = Date.now()
+  const clock = Date.now
+  Date.now = () => now
+  globalThis.fetch = (async () => {
+    asked++
+    return { ok: true, status: 200, json: async () => ({ step: 60, metrics: Array.from({ length: 12 }, (_, i) => ({ ts: Math.floor(now / 1000) - 60 - i * 60, net_rx: 1, net_tx: 1 })) }) }
+  }) as unknown as typeof fetch
+  const { push, widestGap, isFilling } = (await import("./api.ts" + "?asleep")) as typeof import("./api.ts")
+  const pushed = async (gap = false) => {
+    asked = 0
+    push([live(71, 1)], gap, now)
+    while (isFilling()) await new Promise((r) => setTimeout(r, 1))
+    return asked
+  }
+  assert.equal(await pushed(true), 1)
+  for (const [ahead, why] of [[300_000, "睡了五分钟"], [3_600_000, "时钟拨快一小时"]] as const) {
+    now += ahead
+    assert.equal(await pushed(), 1, why)
+    // A bucket within half a minute of a push is left out: a minute and a half apart at most.
+    assert.ok(widestGap(now - SPEED_WINDOW, now) <= 90_000, why)
+    now += 2_000
+    assert.equal(await pushed(), 0)
+  }
+  Date.now = clock
+  console.log("a push after a sleep fills the hole")
+}
+
 // The hub's stamps are placed on the browser's clock.
 {
   speedHistory.length = 0
