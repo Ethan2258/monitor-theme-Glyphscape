@@ -99,7 +99,7 @@ assert.equal(calls, 2)
   const had: string[] = []
   const links = ["/assets/Globe-1.js", "/assets/OsIcon-1.js"].map((href) => ({ href }))
   Object.assign(globalThis, {
-    document: { hidden: false, querySelectorAll: (what: string) => (what === "link[rel=modulepreload]" ? links : []) },
+    document: { hidden: false, querySelectorAll: (what: string) => (what.startsWith("link[rel=modulepreload]") ? links : []) },
     fetch: async (url: string) => {
       if (down) throw new TypeError("Failed to fetch")
       had.push(url)

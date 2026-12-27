@@ -54,7 +54,7 @@ recordKept()
 assert.deepEqual(readKept("inkpond:extra"), [1])
 
 // Some of it outlasts the tab, and is of the same nodes and gone with the list all the same.
-keepWithList("inkpond:days", (open) => nodes.map((n) => n.id).filter(open), true)
+keepWithList("inkpond:days", (open) => nodes.map((n) => n.id).filter(open), "lasting")
 recordKept()
 assert.equal(lasting.get("inkpond:days"), "[1]")
 assert.deepEqual([readKept("inkpond:days"), kept.has("inkpond:days")], [[1], false])

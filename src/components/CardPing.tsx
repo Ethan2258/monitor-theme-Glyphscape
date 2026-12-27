@@ -113,7 +113,7 @@ const TONES: Record<Tone, [faint: string, deep?: string]> = {
   warn: [faded("var(--warn)", 80), faded(between("warn", 55, "hot"), 85)],
   hot: [HOT],
   timeout: ["var(--hot)"],
-  plain: [faded("var(--foreground)", 25)],
+  plain: ["color-mix(in srgb, var(--foreground) var(--plain, 25%), transparent)"],
   none: [faded("var(--foreground)", 10)],
 }
 

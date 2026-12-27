@@ -38,7 +38,7 @@ const kept = new Map<string, string>()
 const store = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) }
 const page = Object.assign(new EventTarget(), { hidden: false, querySelectorAll: () => [] })
 const tab = new EventTarget()
-let stream: { onmessage: (event: { data: string }) => void; readyState: number } | null = null
+const streams: { onmessage: (event: { data: string }) => void; readyState: number }[] = []
 Object.assign(globalThis, {
   sessionStorage: store,
   localStorage: store,
@@ -51,7 +51,7 @@ Object.assign(globalThis, {
     readyState = 1
     onmessage = () => {}
     constructor() {
-      stream = this
+      streams.push(this)
     }
     close() {
       this.readyState = 3
@@ -68,7 +68,7 @@ globalThis.fetch = (async () => {
   if (list === "nothing") await new Promise(() => {})
   return { ok: list === 200, status: list, headers: new Headers(), text: async () => "", json: async () => ({ nodes: nodes("首个") }) }
 }) as unknown as typeof fetch
-const push = (name: string) => stream!.onmessage({ data: JSON.stringify({ nodes: nodes(name) }) })
+const push = (name: string) => streams.at(-1)!.onmessage({ data: JSON.stringify({ nodes: nodes(name) }) })
 const hide = (hidden: boolean) => {
   page.hidden = hidden
   page.dispatchEvent(new Event("visibilitychange"))

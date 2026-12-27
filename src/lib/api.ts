@@ -240,7 +240,7 @@ function unpackLine(line: unknown): typeof speedHistory {
   if (!Array.isArray(at) || !Array.isArray(of)) return []
   const rows = of.filter((row) => Array.isArray(row?.[1]) && Array.isArray(row[2]))
   const now = Date.now()
-  if (typeof filled?.key === "string" && filled.to <= now) asked = { ...filled, settled: true }
+  if (typeof filled?.key === "string") asked = { ...filled, settled: true }
   return at.flatMap((when, i) => {
     if (!(when >= now - SPEED_KEPT && when <= now)) return []
     const speeds: Speeds = new Map()
@@ -279,13 +279,14 @@ export function sample(nodes: Node[], at = Date.now()): boolean {
  * a `gap` in the pushes, a clock set back, or a minute and more without one though
  * the stream held, as on a machine asleep. A minute after a fill was lost to a
  * failure that may pass, too, and once the nodes whose history was refused, as of
- * one just deleted, have left the list: with the stream holding, no gap came to
- * have either asked for again.
+ * one just deleted, or never answered have left the list: with the stream holding,
+ * no gap came to have either asked for again.
  */
 export function push(nodes: Node[], gap: boolean, at = Date.now()) {
-  const last = speedHistory.at(-1)?.at ?? at
+  // None left, by a sleep in the middle of a fill, is as long without.
+  const last = speedHistory.at(-1)?.at ?? 0
   const lost = sample(nodes, at) || (at - last > 60_000 && !refusing.size)
-  const again = !filling && (asked.settled ? refusing.size > 0 && !nodes.some((n) => refusing.has(n.id)) : at - asked.to >= 60_000)
+  const again = !filling && (refusing.size ? !nodes.some((n) => refusing.has(n.id)) : !asked.settled && at - asked.to >= 60_000)
   if (gap || lost || again) void backfill(nodes.filter((n) => n.online && n.metrics).map((n) => n.id), at - SPEED_KEPT, at)
 }
 
@@ -455,9 +456,9 @@ const BACKFILL_MAX = 48
 
 /**
  * Fills the line between `from` and `to` (ms) from the hub's minute buckets of
- * every node in `ids`, each placed at its bucket's middle, wherever no entry
- * already lies within half a minute of it: the start of the window and any
- * gap, whatever else the line holds. All or nothing: if
+ * every node in `ids`, each placed at its bucket's middle, wherever there is not
+ * an entry within half a minute of it on either side: the start of the window and
+ * any gap, whatever else the line holds. All or nothing: if
  * any node's history fails, nothing is added, for the same reason. A hub without
  * the history, or one that keeps it from anonymous visitors, simply adds none.
  */
@@ -527,8 +528,10 @@ export function noList() {
   tellFill()
 }
 let asked = { key: "", to: 0, settled: true }
-/** The nodes whose history the hub refused in the last fill. */
+/** The nodes whose history the hub refused in the last fill, or left unanswered through every try (`api`): two minutes, each time. */
 const refusing = new Set<number>()
+/** The node the last fill failed on: the next asks for it first, and once, as the others are of no use to the line without it. */
+let stuck = 0
 let again: [number[], number, number] | null = null
 
 /** The longest stretch of the line between `from` and `to` (ms) with no entry on it. */
@@ -583,23 +586,29 @@ async function fill(ids: number[], from: number, to: number): Promise<boolean> {
   const minutes = Math.ceil((Date.now() - from) / 60_000) + 2
   const strips = hours === 1 ? sharing : null
   refusing.clear()
+  const first = stuck
+  stuck = 0
   // One that fails leaves the line no use for the others: of those still to be
   // asked for, only the strips a card waits for are. All are awaited all the same,
   // or the next fill asked for some that were still in the queue.
   let failed = false
   let settled = true
-  const answers = await Promise.all(ids.map(async (id) => {
+  const answers = await Promise.all([...ids].sort((a, b) => +(b === first) - +(a === first)).map(async (id) => {
     const opts: HistoryOpts = { rank: "low", wanted: () => !failed || opts.rank !== "low" }
     const both = !!strips?.due(id)
     if (both) shared.set(id, opts)
     let answer: { metrics?: Bucket[]; step?: number } | null = null
     try {
       // Queued with every other history query (`history`).
-      answer = (await history<typeof answer>(`/nodes/${id}/metrics?hours=${hours}&points=${Math.min(1440, hours * 60)}${both ? "" : "&series=metrics"}`, opts)) ?? {}
+      answer = (await history<typeof answer>(`/nodes/${id}/metrics?hours=${hours}&points=${Math.min(1440, hours * 60)}${both ? "" : "&series=metrics"}`, opts, id === first ? AGAIN.length : 0)) ?? {}
     } catch (e) {
       failed = true
-      if (e instanceof ApiError && e.status >= 400 && e.status < 500) refusing.add(id)
-      else if (!(e instanceof Unwanted)) settled = false
+      if (!(e instanceof Unwanted)) {
+        stuck = id
+        const { status, dropped } = e as ApiError
+        if (!dropped && status < 500) refusing.add(id)
+        if (!(status >= 400 && status < 500)) settled = false
+      }
     }
     if (both) {
       shared.delete(id)
@@ -614,7 +623,9 @@ async function fill(ids: number[], from: number, to: number): Promise<boolean> {
       // The hub's stamp, on the browser's clock as the rest of the line is.
       const at = b.ts * 1000 + (step * 1000) / 2 - hubOffset()
       if (at < from || at >= to) continue
-      if (speedHistory.some((e) => Math.abs(e.at - at) < 30_000)) continue
+      const near = (from: number, to: number) => speedHistory.some((e) => e.at - at > from && e.at - at < to)
+      // Beside a push, two readings of the same moment.
+      if (near(-2_000, 2_000) || (near(-30_000, 0) && near(0, 30_000))) continue
       let speeds = filled.get(at)
       if (!speeds) filled.set(at, (speeds = new Map()))
       speeds.set(id, { rx: b.net_rx, tx: b.net_tx })
@@ -714,6 +725,7 @@ export function useNodes() {
     let poll: ReturnType<typeof setInterval> | null = null
     let retry: ReturnType<typeof setTimeout> | null = null
     let silent: ReturnType<typeof setTimeout> | null = null
+    let late: ReturnType<typeof setTimeout> | null = null
 
     // The throughput line is on a time axis, so a gap -- the page hidden, the
     // stream silent -- is time with no pushes. The first arrival on load, and
@@ -906,13 +918,16 @@ export function useNodes() {
       if (poll) clearInterval(poll)
       if (retry) clearTimeout(retry)
       if (silent) clearTimeout(silent)
-      poll = retry = silent = null
+      if (late) clearTimeout(late)
+      poll = retry = silent = late = null
     }
     const resume = () => {
       pause()
       gap = true
       fetchOnce()
       connect()
+      // The strips wait for the list no longer than that: one that hung held them for as long as its tries.
+      late = setTimeout(noList, 5000)
     }
     const visibility = () => {
       if (!document.hidden) return resume()

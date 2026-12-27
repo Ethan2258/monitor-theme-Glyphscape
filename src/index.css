@@ -421,6 +421,9 @@
     --primary-foreground: Canvas;
     --card: Canvas;
     --muted: color-mix(in srgb, CanvasText 25%, Canvas);
+    /* A strip's usual green, faint on a card's near-white, 2.4:1 on white. */
+    --online: color-mix(in srgb, var(--chart-4) 75%, CanvasText);
+    --plain: 50%;
   }
 }
 

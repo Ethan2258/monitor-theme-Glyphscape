@@ -479,16 +479,19 @@ const on = (p: Ping, id: number, hours = 1) => {
   // At the next look, twice as long after that, and then as the others are.
   assert.equal(await minutes(2), 3)
   assert.equal(await minutes(8), 8)
-  assert.equal(shown(p, 61).latest, 205, "上一次的还画着")
+  assert.equal(shown(p, 61).name, "北京电信", "上一次的还画着")
   // The line back, it is asked for at once; and one that has come and fails again, at the next look.
   asked = []
   hears.at(-1)!()
   await settled()
   assert.ok(asked.includes("61/1"))
   broken = false
-  await minutes(1)
+  assert.equal(await minutes(2), 2)
   broken = "strip"
-  assert.equal(await minutes(1), 2)
+  ahead += 61_000
+  p.load(61, 1)
+  await settled()
+  assert.equal(await minutes(1 / 4), 1)
   broken = false
   console.log("一直读不到的，不比读得到的问得勤")
 }

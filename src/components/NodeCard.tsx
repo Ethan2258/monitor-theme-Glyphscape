@@ -312,8 +312,9 @@ export function Meters({ node, className }: { node: Node; className: string }) {
 function InOut({ name, rx, tx, className }: { name: string; rx: string; tx: string; className?: string }) {
   return (
     <LedgerLine name={name} className={className}>
-      {/* On two lines where the reader's own size of type leaves no room for one. */}
-      <div className="tnum flex flex-wrap justify-between gap-x-2 whitespace-nowrap" role="img" aria-label={`下行 ${rx}，上行 ${tx}`}>
+      {/* On two lines where the reader's own size of type leaves no room for one: by
+          the card's width, not the figures', or its height came and went with them. */}
+      <div className="tnum flex justify-between gap-x-2 whitespace-nowrap @max-[15rem]:flex-col" role="img" aria-label={`下行 ${rx}，上行 ${tx}`}>
         <span><span className="text-muted-foreground">↓</span> {rx}</span>
         <span><span className="text-muted-foreground">↑</span> {tx}</span>
       </div>
@@ -380,7 +381,7 @@ export const NodeCard = memo(function NodeCard({ node, authed, price, rates, pri
         // in a grid of live ones.
         !node.online && deployed(node) ? "border-hot/40 bg-[color-mix(in_srgb,var(--hot)_5%,var(--card))]" : "bg-card",
       )}
-      style={{ containIntrinsicBlockSize: `auto ${cardRoom(node.id) - 34}px` }}
+      style={{ containIntrinsicBlockSize: `auto calc(${cardRoom(node.id)}px - 2rem - 2px)` }}
     >
       <CardHead
         node={node}

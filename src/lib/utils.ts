@@ -12,8 +12,8 @@ export function cn(...inputs: ClassValue[]) {
   return clsx(inputs)
 }
 
-/** The list's heading (NodeList), past the countries where those stand over it. */
-export const listHead = () => document.getElementById("list")
+/** The list's heading (NodeList), past the countries where those stand over it; where the list goes, until there is one. */
+export const listHead = () => document.getElementById("list") ?? document.getElementById("nodes")
 /** Focus there: for a control about to remove itself, with which it fell to the top of the document. */
 export const focusList = () => listHead()?.focus({ preventScroll: true })
 /** To the list of nodes, focus with it: the next Tab goes on from there. */

@@ -11,18 +11,29 @@ export type Chunk<T> = {
   arrival: (fn: (part: T) => void) => () => void
 }
 
+/**
+ * Fetches again what the page asks for in its head (vite.config.ts). For a file
+ * lost there Safari goes on answering `import` with that loss, and sends nothing,
+ * until something else has had it: neither the globe nor the logos came until the
+ * page had been loaded again twice.
+ */
+const refetch = () =>
+  Promise.allSettled(Array.from(globalThis.document?.querySelectorAll<HTMLLinkElement>('link[rel=modulepreload][href^="/assets"]') ?? [], ({ href }) => fetch(href, { signal: AbortSignal.timeout(20_000) })))
+
 export function chunk<T>(fetchFile: () => Promise<T>): Chunk<T> {
   let ready: T | null = null
   let request: Promise<T> | null = null
+  let lost = false
   const waiting = new Set<(part: T) => void>()
   return {
     ready: () => ready,
     load: () => {
       if (request) return request
-      const asked = fetchFile().then(
+      const asked = (lost ? refetch().then(fetchFile) : fetchFile()).then(
         (part) => (ready = part),
         (e: unknown) => {
           request = null
+          lost = true
           throw e
         },
       )

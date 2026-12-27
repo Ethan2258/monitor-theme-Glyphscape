@@ -40,13 +40,15 @@ let shell: AdminShell | null = null
 let meSnapshot: unknown = null
 let nodesSnapshot: { nodes: unknown[]; admin?: boolean } | null = null
 type Pack = (open: (id: number) => boolean) => unknown
+/** `tab` for a page opened again in the same tab, `lasting` for the next visit too; `always`, in the tab, whatever comes of the list. */
+type Keep = "tab" | "lasting" | "always"
 /** What else is kept beside the list (`keepWithList`), by its key. */
-const besides = new Map<string, { pack: Pack; lasting: boolean }>()
+const besides = new Map<string, { pack: Pack; how: Keep }>()
 let unmountHome: (() => void) | null = null
 let transitioning = false
 
 // Where there is no storage, or it is disabled for the site, naming it throws as well.
-const storeOf = (key: string) => (besides.get(key)?.lasting ? localStorage : sessionStorage)
+const storeOf = (key: string) => (besides.get(key)?.how === "lasting" ? localStorage : sessionStorage)
 
 function readKeptAt<T>(key: string): T | null {
   try {
@@ -83,7 +85,10 @@ function removeList() {
 /** Whether the status page is known to be closed, when nothing of it is kept. */
 const isClosed = () => (meSnapshot as { public_page?: boolean } | null)?.public_page === false
 
+/** Since then no list has come: nor is an answer on its way at the time to be kept, whoever may see its node. */
+let cleared = false
 export function clearSnapshots(nodesOnly = false) {
+  cleared = true
   nodesSnapshot = null
   removeList()
   if (!nodesOnly) {
@@ -120,6 +125,7 @@ export function readMeSnapshot<T>(): T | null {
  * private remarks and unlisted nodes, was otherwise still there afterwards.
  */
 export function recordNodesSnapshot(nodes: unknown[], admin?: boolean) {
+  cleared = false
   nodesSnapshot = { nodes, admin }
   if (isClosed()) return
   keepAt(NODES_KEY, (nodes as Node[]).filter(isOpen).map((n) => Object.fromEntries(PUBLIC_FIELDS.map((key) => [key, n[key]]))))
@@ -133,25 +139,25 @@ export function readNodesSnapshot<T>(): T[] | null {
 }
 
 /**
- * Has what `pack` returns kept beside the list, for a page opened again in the
- * same tab to start from, or for the next visit too where it is `lasting`. Of the
- * nodes `open` says any visitor may see, as the list is, and gone when the list is;
- * null for nothing worth keeping.
+ * Has what `pack` returns kept beside the list, for the next page to start from.
+ * Of the nodes `open` says any visitor may see, as the list is, and gone when the
+ * list is; null for nothing worth keeping. What says nothing of any node is kept
+ * without a list too, and of a closed page: `always`.
  */
-export function keepWithList(key: string, pack: Pack, lasting = false) {
-  besides.set(key, { pack, lasting })
+export function keepWithList(key: string, pack: Pack, how: Keep = "tab") {
+  besides.set(key, { pack, how })
 }
 
 /** Keeps it, as the page is left. */
 export function recordKept() {
-  if (!nodesSnapshot || isClosed()) return
-  const open = new Set((nodesSnapshot.nodes as Node[]).filter(isOpen).map((n) => n.id))
-  for (const [key, { pack }] of besides) keepAt(key, pack((id) => open.has(id)))
+  const nodes = isClosed() ? undefined : (nodesSnapshot?.nodes as Node[] | undefined)
+  const open = new Set(nodes?.filter(isOpen).map((n) => n.id))
+  for (const [key, { pack, how }] of besides) if (nodes || how === "always") keepAt(key, pack((id) => open.has(id)))
 }
 
 /** Whether anything of node `id` may be kept: until there is a list to say so, it may, and goes with the page if not. */
 export const mayKeep = (id: number) =>
-  !isClosed() && (!nodesSnapshot || (nodesSnapshot.nodes as Node[]).some((n) => n.id === id && isOpen(n)))
+  !isClosed() && !cleared && (!nodesSnapshot || (nodesSnapshot.nodes as Node[]).some((n) => n.id === id && isOpen(n)))
 
 /** What an earlier page kept under `key`. Whoever reads it checks its shape: another version may have written it. */
 export const readKept = (key: string) => readKeptAt<unknown>(key)
@@ -223,7 +229,8 @@ function loadAdminCss(target: AdminShell): Promise<HTMLElement> {
   })
 }
 
-function installFetchSnapshot(): () => void {
+/** While the panel mounts in the page: its first look at both is what the page had, and what it changes is no longer kept here. */
+export function installFetchSnapshot(): () => void {
   const realFetch = window.fetch.bind(window)
   let usedMe = !meSnapshot
   // A hub whose list does not say whose it is: the panel asks for its own.

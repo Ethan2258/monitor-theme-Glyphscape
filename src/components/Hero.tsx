@@ -165,15 +165,24 @@ const Wake = memo(function Wake({ series, filling }: { series: ReturnType<typeof
   )
 })
 
-/** The least room a figure of the row beneath is given. */
-const LEAST = "sm:min-w-[7.5rem] lg:min-w-[8rem]"
+/**
+ * The columns both rows of figures stand in, the two speeds and what matters
+ * beneath them, whatever the figures are: as wide as what was in them, the second
+ * speed moved sideways with every digit the first gained or lost. Two on a phone,
+ * and below 1280 where the globe stands beside; else as many as there are of what
+ * matters, more of the row for one that is two figures, or a name.
+ */
+const COLUMNS = "grid grid-cols-2 gap-x-4 sm:gap-x-0 sm:max-md:gap-x-3 lg:max-xl:gap-x-8"
+/** The first holds both figures of the traffic at their longest, "↓89.8 GB ↑92.2 GB": where they took one line or two by the hour, the list below moved with them. */
+const columns = (cost: boolean) => cn(COLUMNS, cost ? "sm:grid-cols-[minmax(10.75rem,1.5fr)_1.3fr_1fr_1fr]" : "sm:grid-cols-[1.5fr_1.3fr]", "lg:max-xl:grid-cols-2")
+/** One of them, and what sets the lower row's apart: a hairline before each but the first, just outside, so that both rows begin where the column does. */
+const COLUMN = "min-w-0 sm:not-first:pl-5 lg:max-xl:not-first:pl-0"
+const RULED = "sm:not-first:-ml-px sm:not-first:border-l lg:max-xl:not-first:ml-0 lg:max-xl:not-first:border-l-0"
 
 /** One figure of the row beneath: a label, the figure, and a quieter line under it. */
-function Stat({ label, tip, children, foot, share = `${LEAST} sm:flex-1` }: { label: string; tip?: string; children: React.ReactNode; foot?: React.ReactNode; share?: string }) {
+function Stat({ label, tip, children, foot }: { label: string; tip?: string; children: React.ReactNode; foot?: React.ReactNode }) {
   return (
-    // Two to a row on a phone; above it all in one row, a hairline between each.
-    // `share`: more of the row for a figure that is two figures, or a name.
-    <div className={cn("min-w-0 sm:border-l sm:pl-5 sm:first:border-l-0 sm:first:pl-0", share)}>
+    <div className={cn(COLUMN, RULED)}>
       <dt className="text-xs text-muted-foreground" data-tip={tip}>{label}</dt>
       {/* The figures' own font sits a pixel off the text's and made its line that
           much taller: held to the line's height, so the lines beneath line up. */}
@@ -184,20 +193,22 @@ function Stat({ label, tip, children, foot, share = `${LEAST} sm:flex-1` }: { la
 }
 
 /** How fast the fleet is moving data right now, each way; null until that is known. */
-function Speeds({ now }: { now: { rx: number; tx: number } | null }) {
+function Speeds({ now, cost }: { now: { rx: number; tx: number } | null; cost: boolean }) {
   return (
-    <div className="mt-5 flex flex-wrap gap-x-12 gap-y-4 sm:mt-7">
+    // One above the other by the room there is for the longest: by that of the
+    // moment, the list below moved with them.
+    <div className={cn(columns(cost), "mt-5 gap-y-4 max-[18rem]:grid-cols-1 sm:mt-7")}>
       {[
         { label: "下行", value: now?.rx, Icon: InIcon, tone: "text-rx" },
         { label: "上行", value: now?.tx, Icon: OutIcon, tone: "text-tx" },
       ].map(({ label, value, Icon, tone }) => (
-        <div key={label}>
+        <div key={label} className={COLUMN}>
           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
             {/* Also the key to the line beneath: its colour, and the side of the water it is on. */}
             <Icon className={cn("size-3.5", tone)} />
             实时{label}
           </div>
-          <div className="mt-1.5 text-3xl/none sm:text-5xl/none">
+          <div className="mt-1.5 text-3xl/none sm:text-4xl/none md:text-5xl/none">
             {value === undefined
               ? <span className="flex h-[1em] items-center"><span className="wait blank h-[0.72em] w-[5.4ch]" /></span>
               : <RollingFigure value={value} format={rate} className="block font-medium tracking-tight" />}
@@ -209,15 +220,7 @@ function Speeds({ now }: { now: { rx: number; tx: number } | null }) {
 }
 
 /** What matters beneath, a figure a column. Tighter on a phone, where the overview and the chips all come before the first card. */
-const STATS =
-  "mt-5 grid grid-cols-2 gap-x-4 gap-y-3 sm:mt-8 sm:flex sm:flex-wrap sm:gap-y-6 sm:max-md:gap-x-3 lg:max-xl:grid lg:max-xl:grid-cols-2 lg:max-xl:gap-x-8 [&>*]:lg:max-xl:border-l-0 [&>*]:lg:max-xl:pl-0"
-/**
- * The room the first two of them take in the row, as shares. The traffic's holds
- * both its figures at their longest, "↓89.8 GB ↑92.2 GB": where they took one line
- * or two by the hour, the list below moved with them.
- */
-const TRAFFIC_SHARE = "sm:min-w-[10.75rem] sm:flex-[1.5]"
-const EXPIRY_SHARE = `${LEAST} sm:flex-[1.3]`
+const stats = (cost: boolean) => cn(columns(cost), "mt-5 gap-y-3 sm:mt-8 sm:gap-y-6")
 
 /** What went in and what came out, each whole on a line of its own where a column is too narrow for both, and apart where it has the room. */
 function InOut({ rx, tx, quiet }: { rx: string; tx: string; quiet?: string }) {
@@ -234,20 +237,19 @@ const amountOf = (label: string, rates: Rates, count: number) => (rates.live || 
 
 /** The overview until the hub has answered: all of it that is known ahead, and blanks for what is not. */
 function OverviewFrame({ size, failed, cost, rates }: Omit<Waiting, "frame"> & { cost: boolean; rates: Rates }) {
-  const stats: { label: string; share?: string; tip?: string }[] = [
-    { label: "今日流量", share: TRAFFIC_SHARE },
-    { label: "最近到期", share: EXPIRY_SHARE },
+  const names: { label: string; tip?: string }[] = [
+    { label: "今日流量" },
+    { label: "最近到期" },
     ...(cost ? [amountOf("月均支出", rates, 1), amountOf("剩余价值", rates, 1)] : []),
   ]
   return (
     <div data-pond-avoid="" data-pond-dim="box" data-sky-dim="" className="min-w-0" aria-hidden>
-      {/* On a phone what follows the count takes a line of its own. */}
-      <div className="min-h-7 max-sm:min-h-15" style={{ minHeight: size?.lead }}><span className="wait blank block h-7 w-30 rounded-full!" /></div>
-      <Speeds now={null} />
+      <div className="min-h-7 max-sm:min-h-14 max-sm:touch:min-h-15" style={{ minHeight: size?.lead }}><span className="wait blank block h-7 w-30 rounded-full!" /></div>
+      <Speeds now={null} cost={cost} />
       <Wake series={NO_LINE} filling={failed ? null : true} />
-      <dl className={cn(STATS, "content-start")} style={{ minHeight: size?.stats }}>
-        {stats.map((stat) => (
-          <Stat key={stat.label} {...stat} foot={<span className="wait blank inline-block h-[0.7em] w-20 max-w-full" />}>
+      <dl className={cn(stats(cost), "content-start")} style={{ minHeight: size?.stats }}>
+        {names.map((name) => (
+          <Stat key={name.label} {...name} foot={<span className="wait blank inline-block h-[0.7em] w-20 max-w-full" />}>
             <span className="wait blank inline-block h-[0.72em] w-24 max-w-full" />
           </Stat>
         ))}
@@ -365,7 +367,9 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
   const missing = [...new Set([...spend.missing, ...left.missing])]
   return (
     <div data-pond-avoid="" data-pond-dim="box" data-sky-dim="" className="min-w-0">
-      <p data-frame="lead" className="flex flex-wrap items-center gap-x-4 gap-y-2 touch:gap-y-3 text-sm text-muted-foreground">
+      {/* On a phone each on a line of its own: on that of the count where its name
+          was short enough, the list below moved as another machine became the busiest. */}
+      <p data-frame="lead" className="flex flex-wrap items-center gap-x-4 gap-y-2 touch:gap-y-3 text-sm text-muted-foreground max-sm:flex-col max-sm:items-start">
         <span className="inline-flex h-7 items-center gap-2 rounded-full border bg-card/80 px-3 shadow-xs">
           <span className={cn("keep-colors size-2 rounded-full", offline.length ? "bg-hot" : "bg-online")} />
           <span>
@@ -401,11 +405,11 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
         )}
       </p>
 
-      <Speeds now={now} />
+      <Speeds now={now} cost={cost} />
       <Wake series={history} filling={filling} />
 
-      <dl data-frame="stats" className={STATS}>
-        <Stat share={TRAFFIC_SHARE} label="今日流量" foot={
+      <dl data-frame="stats" className={stats(cost)}>
+        <Stat label="今日流量" foot={
           <span>累计 <InOut rx={trafficBytes(add((n) => n.total_rx), trafficBase)} tx={trafficBytes(add((n) => n.total_tx), trafficBase)} /></span>
         }>
           <span className="tnum max-sm:text-base/none">
@@ -414,7 +418,6 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
         </Stat>
         <Stat
           label="最近到期"
-          share={EXPIRY_SHARE}
           // How soon, as the figure it is, with whose beneath: a name here set
           // a word among three amounts.
           foot={next ? <span className="relative -top-px block font-sans [word-spacing:normal]"><NodeName node={next.node} {...link} block /></span> : "都没有到期日"}

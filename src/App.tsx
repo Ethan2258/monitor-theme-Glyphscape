@@ -1,4 +1,4 @@
-import { startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { EmptyState } from "@/components/EmptyState"
 import { BackIcon, DoorIcon, RippleIcon, SearchIcon } from "@/components/icons"
@@ -19,7 +19,7 @@ import { chunk } from "@/lib/chunk"
 import { cachedConfig, DEFAULTS, loadConfig, type Config } from "@/lib/config"
 import { prefetchDetailHistory } from "@/lib/detail-cache"
 import { chooseFilters, isSortKey, narrow, NO_FILTERS, searchNodes, type FilterChoice, type Filters } from "@/lib/filter"
-import { headFor, noteCards, readFrame, sizeFor, useFrame } from "@/lib/frame"
+import { headFor, noteList, readFrame, sizeFor, useFrame } from "@/lib/frame"
 import { applyPalette, applyScene, canCrossFade, transitionPalette, transitionScene } from "@/lib/palette"
 import { withFill } from "@/lib/ping"
 import { loadPondEngine, preloadPond, syncPond } from "@/lib/pond"
@@ -181,16 +181,25 @@ function entryKey() {
 // had been scrolled, and only then made way for it.
 history.scrollRestoration = "manual"
 // Where a page was when the tab was reloaded, or left for another site and come
-// back to.
+// back to; else, as of the one before that, where a click left it.
 const LEFT_KEY = "inkpond:left"
-keepWithList(LEFT_KEY, () => {
-  const k = (history.state as EntryState)?.k
-  return k && scrollY > 0 ? { k, top: scrollY } : null
-})
+keepWithList(LEFT_KEY, () => ({ k: (history.state as EntryState)?.k, top: scrollY }), "always")
 const resumed = (() => {
+  const state = history.state as EntryState
   const left = readKept(LEFT_KEY) as { k?: string; top?: number } | null
-  return left?.k && left.k === (history.state as EntryState)?.k ? Number(left.top) || 0 : 0
+  return Number(state?.k && left?.k === state.k ? left.top : state?.scroll) || 0
 })()
+try {
+  void sessionStorage.length
+} catch {
+  // A browser that keeps nothing for the site has it in the entry itself, a moment
+  // after each scroll: as the page is left is too late, in Chrome.
+  let moment: ReturnType<typeof setTimeout> | undefined
+  addEventListener("scroll", () => {
+    clearTimeout(moment)
+    moment = setTimeout(() => history.replaceState({ ...(history.state as EntryState), scroll: scrollY }, ""), 200)
+  })
+}
 
 let settling: ReturnType<typeof setTimeout> | undefined
 /**
@@ -214,23 +223,26 @@ function returnTo(top: number) {
   scrollTo(0, top)
 }
 
+/** Where to scroll and what to focus once the page gone to is on screen: applied in the commit that shows it, so neither page is ever seen at the other's scroll position. */
+type Arrival = { top: number; focus: number | null | "title"; charts: boolean }
+
 function useNodeRoute() {
-  const [route, setRoute] = useState(() => ({ ...routeOf(), navigated: false }))
+  const [route, setRoute] = useState(() => ({ ...routeOf(), arrival: null as Arrival | null }))
+  // The page gone to last, and the one on screen, which for a moment is another.
   const current = useRef(route)
+  const onShow = useRef(route.id)
   // Where the list was scrolled to when a node was opened, so that coming back
   // returns there.
   const listScroll = useRef(0)
   const scrolls = useRef(new Map<string, number>())
   const entry = useRef("")
-  const leaveList = (scroll: number) => {
-    noteCards()
-    scrolls.current.set(entry.current, scroll)
-    listScroll.current = scroll
+  const leaveList = () => {
+    // Back and forward again before the list was drawn, it was never there to be left.
+    if (onShow.current !== null) return
+    noteList()
+    scrolls.current.set(entry.current, scrollY)
+    listScroll.current = scrollY
   }
-  // Where to scroll and what to focus once the new page is on screen: applied
-  // in the commit that shows it, so neither page is ever seen at the other's
-  // scroll position.
-  const arrive = useRef<{ top: number; focus: number | null | "title"; charts?: boolean } | null>(null)
   useEffect(() => {
     // Back and forward land as a click would: on the list where it was left,
     // focus back on the card that was opened; on a node, at the top, focus on
@@ -239,23 +251,25 @@ function useNodeRoute() {
     entry.current = entryKey()
     const sync = () => {
       const from = current.current.id
-      const next = { ...routeOf(), navigated: true }
+      const next = { ...current.current, ...routeOf() }
       current.current = next
-      if (from === null && next.id !== null) leaveList(scrollY)
+      if (from === null && next.id !== null) leaveList()
       entry.current = entryKey()
       if (next.id === from) return setRoute(next)
       const back = next.id === null
       const top = back ? (scrolls.current.get(entry.current) ?? (history.state as EntryState)?.scroll ?? 0) : 0
-      arrive.current = { top, focus: back ? from : "title", charts: next.tab === "latency" }
+      next.arrival = { top, focus: back ? from : "title", charts: next.tab === "latency" }
       swapPage(() => setRoute(next))
     }
     addEventListener("popstate", sync)
     return () => removeEventListener("popstate", sync)
   }, [])
+  // By the arrival, not the page: back and forward again at once ends on the page
+  // it began on, which waited a second for a change that never came.
   useLayoutEffect(() => {
-    const next = arrive.current
+    onShow.current = route.id
+    const next = route.arrival
     if (next) {
-      arrive.current = null
       returnTo(next.top)
       if (next.charts && !revealCharts(false)) revealChartsSoon()
       // Keyboard and screen-reader visitors land on the node's name, or back on
@@ -286,7 +300,7 @@ function useNodeRoute() {
     syncPond()
     syncRealm()
     land("page")
-  }, [route.id])
+  }, [route.id, route.arrival])
   // Stable, so the list and its cards can skip re-rendering.
   const go = useCallback((next: number | null, tab: DetailTab = "resources") => {
     const from = current.current.id
@@ -300,28 +314,27 @@ function useNodeRoute() {
         return
       }
       history.replaceState(history.state, "", tab === "latency" ? `/node/${next}?tab=latency` : `/node/${next}`)
-      const target = { id: next, tab, navigated: current.current.navigated }
-      current.current = target
-      setRoute(target)
+      current.current = { ...current.current, tab }
+      setRoute(current.current)
       if (tab === "latency") revealChartsSoon()
       return
     }
     const path = next === null ? "/" : tab === "latency" ? `/node/${next}?tab=latency` : `/node/${next}`
     if (next !== null && from === null) {
-      leaveList(scrollY)
-      history.replaceState({ ...(history.state as EntryState), scroll: scrollY }, "")
+      leaveList()
+      history.replaceState({ ...(history.state as EntryState), scroll: listScroll.current }, "")
     }
     if (location.pathname + location.search !== path) {
       entry.current = newKey()
       history.pushState({ k: entry.current }, "", path)
     }
     const back = next === null && from !== null
-    arrive.current = {
+    const arrival: Arrival = {
       top: back ? listScroll.current : 0,
       focus: next === null ? (back ? from : null) : "title",
       charts: next !== null && tab === "latency",
     }
-    const target = { id: next, tab: next === null ? ("resources" as const) : tab, navigated: true }
+    const target = { id: next, tab: next === null ? "resources" : tab, arrival }
     current.current = target
     swapPage(() => setRoute(target))
   }, [])
@@ -330,9 +343,8 @@ function useNodeRoute() {
     if (id === null || current.current.tab === tab) return
     const path = tab === "latency" ? `/node/${id}?tab=latency` : `/node/${id}`
     if (location.pathname + location.search !== path) history.replaceState(history.state, "", path)
-    const next = { id, tab, navigated: current.current.navigated }
-    current.current = next
-    setRoute(next)
+    current.current = { ...current.current, tab }
+    setRoute(current.current)
   }, [])
   // Opened from a link to a node's latency, at the top of the page: down to the
   // charts once they are drawn. A reload further down keeps its place.
@@ -340,7 +352,7 @@ function useNodeRoute() {
     const opening = current.current
     if (opening.id !== null && opening.tab === "latency" && scrollY === 0) revealChartsSoon()
   }, [])
-  return [route.id, route.tab, route.navigated, go, setTab] as const
+  return [route.id, route.tab, !!route.arrival, go, setTab] as const
 }
 
 /** Told as the change under way is on the page: of the page itself, or of cards and table. */
@@ -405,6 +417,7 @@ function useOverdue(waiting: boolean): boolean {
 /** Below Tailwind's `lg`, where the head of the page is one column. */
 const STACKED = matchMedia("(max-width: 63.9375rem)")
 const DARK_MEDIA = matchMedia("(prefers-color-scheme: dark)")
+const FORCED = matchMedia("(forced-colors: active)")
 
 /**
  * The visitor's own choice; failing that the operator's `color_mode`; failing
@@ -415,21 +428,20 @@ const DARK_MEDIA = matchMedia("(prefers-color-scheme: dark)")
  * `mode` is null until the hub's settings arrive. Until then the mode this
  * browser saw last time stands in for it, which is also what src/boot.js
  * paints the first frame with.
+ *
+ * Under forced colours the system's alone: the page stands on its black or its
+ * white, and in the other palette the lines and the strips could not be made out.
  */
 function useTheme(mode: Config["color_mode"] | null) {
   const [saved, setSaved] = useState(() => stored("theme"))
   // The last choice made, which the state takes up a frame or more later.
   const wanted = useRef(saved)
   const [remembered] = useState(() => stored("inkpond:mode"))
-  const system = useSyncExternalStore(
-    (notify) => {
-      DARK_MEDIA.addEventListener("change", notify)
-      return () => DARK_MEDIA.removeEventListener("change", notify)
-    },
-    () => DARK_MEDIA.matches,
-  )
+  const system = useMedia(DARK_MEDIA)
+  const forced = useMedia(FORCED)
   const site = mode ?? remembered
-  const dark = saved ? saved === "dark" : site === "dark" || (site !== "light" && system)
+  const isDark = (choice: string | null) => (forced ? system : choice ? choice === "dark" : site === "dark" || (site !== "light" && system))
+  const dark = isDark(saved)
 
   // A change from anywhere but the toggle -- the system's, the operator's --
   // switches at once. The toggle's own change has already been applied, inside
@@ -458,8 +470,7 @@ function useTheme(mode: Config["color_mode"] | null) {
       // Of two in quick succession, the first lands with the second's choice
       // rather than its own, which the page would then have followed back.
       wanted.current = value
-      const nextDark = value ? value === "dark" : site === "dark" || (site !== "light" && system)
-      transitionPalette(nextDark, at, () => flushSync(() => setSaved(wanted.current)))
+      transitionPalette(isDark(value), at, () => flushSync(() => setSaved(wanted.current)))
     },
   ] as const
 }
@@ -688,9 +699,14 @@ export default function App() {
     [blank, frame, activeScene, layout, error],
   )
   // Without its heights, those of another window or none at all, what stands below
-  // something of unknown height is left out till then: it would only move.
+  // something of unknown height is left out till then: it would only move. But what
+  // has been drawn stays: a change of view, of scene or of the window's width meanwhile
+  // took the list away, with the button to change it back.
   const headHeight = headFor(frame, activeScene, open)
-  const bare = open === null ? !waiting?.size : !headHeight
+  const sized = open === null ? !!waiting?.size : !!headHeight
+  const [drawn, setDrawn] = useState<number | null>()
+  if (sized && drawn !== open) setDrawn(open)
+  const bare = !sized && drawn !== open
   const siteName = me ? me.site_name || "Monitor" : frame.name || (unanswered ? "Monitor" : "")
   const priced = settings.show_price && (waiting ? frame.priced : sorted.some((n) => n.price > 0))
   // Of what any visitor sees: an operator's own nodes are not for the next one to count.
@@ -699,21 +715,25 @@ export default function App() {
     me?.public_page === false ? false
     : waiting || !me ? null
     : open !== null ? (selected && selected.public !== false ? { node: open, scene: activeScene } : null)
-    : view.shown.length < sorted.length ? null : {
+    // Nor one with a row on its cards that only the operator's have.
+    : view.shown.length < sorted.length || priced !== (settings.show_price && listedForAll.some((n) => n.price > 0)) ? null : {
       name: siteName,
       cards: listedForAll.length,
       regions: new Set(listedForAll.flatMap((n) => (n.country ? [n.country.toUpperCase()] : []))).size,
       priced,
       scene: activeScene,
       view: layout,
+      open: (id: number) => listedForAll.some((n) => n.id === id),
       unlisted: listedForAll.length < sorted.length,
     },
   )
 
-  // At once, with all the cards there: they are of the list this tab last had.
+  // At once, with all the cards there, where this tab kept the list; of a closed page
+  // it does not: then as they come, if the reader has not moved on meanwhile.
+  const there = !blank
   useLayoutEffect(() => {
-    if (resumed) returnTo(resumed)
-  }, [])
+    if (resumed && there && !scrollY && !navigated) returnTo(resumed)
+  }, [there, navigated])
 
   useEffect(() => syncTitle(selected?.name, siteName), [selected?.name, siteName])
 
@@ -784,7 +804,7 @@ export default function App() {
               onFocus={preloadAdmin}
               className={cn(
                 "tap inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-sm whitespace-nowrap sm:h-8 text-muted-foreground transition-colors outline-none hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus",
-                !me && "invisible",
+                !me && !unanswered && "invisible",
               )}
             >
               <DoorIcon className="size-4" />
@@ -835,7 +855,14 @@ export default function App() {
         {/* The list page's title, for a screen reader's outline; a node page
             has the node's name (NodeHead). */}
         {open === null && <h1 className="sr-only">{siteName || "Monitor"} · 节点列表</h1>}
-        <p role="status" className="sr-only">{waiting && !error ? "正在加载…" : ""}</p>
+        {/* Seen as well where there is nothing else to say so, and it goes on. */}
+        <p
+          role="status"
+          style={{ animationDelay: "600ms" }}
+          className={unset || (waiting && bare && !settings.show_summary) ? "wait text-sm text-muted-foreground" : "sr-only"}
+        >
+          {waiting && !error ? "正在加载…" : ""}
+        </p>
         <div key={open === null ? "list" : "detail"} className={cn("space-y-5", navigated && "route-main-enter")}>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 

@@ -1,6 +1,7 @@
 /// <reference types="node" />
 // What the page keeps of itself to be drawn with next time (frame.ts). Run with `npm test`.
 import assert from "node:assert/strict"
+import { registerHooks } from "node:module"
 
 import { recordKept, recordNodesSnapshot } from "./admin.ts"
 import { cardRoom, headFor, keepFrame, noteCards, readFrame, sizeFor } from "./frame.ts"
@@ -156,6 +157,31 @@ assert.equal(headFor(readFrame(), "wraith", 7), 181.5, "离开列表时它还在
 keepFrame({ ...page, open: (id: number) => id !== 7 })
 assert.equal(readFrame().node, undefined)
 delete parts.node
+
+// A node opened from the list on a first visit, and the tab closed there: the next one
+// still starts with the list as it was, which it had only been noted down for as a page closed.
+{
+  registerHooks({
+    resolve: (name, context, next) =>
+      name === "react" ? { url: "data:text/javascript,export const useEffect = (fn) => void fn(), useRef = (current) => ({ current })", shortCircuit: true } : next(name, context),
+  })
+  const leaves: (() => void)[] = []
+  Object.assign(document, { addEventListener: () => {} })
+  Object.assign(globalThis, { addEventListener: (_: string, leave: () => void) => leaves.push(leave) })
+  const { noteList, useFrame: show } = (await import("./frame.ts" + "?hooks")) as Again
+  saved.delete(KEY)
+  show(null)
+  noteList()
+  assert.equal(saved.has(KEY), false, "还没有列表")
+  show(page)
+  noteList()
+  parts.node = 148
+  show({ node: 3, scene: "wraith" })
+  leaves[0]()
+  delete parts.node
+  const next = readFrame()
+  assert.deepEqual([next.cards, sizeFor(next, "wraith", "cards")?.card, headFor(next, "wraith", 3)], [9, 328, 148])
+}
 
 // A page the frame is not of leaves what there is; one closed to the public takes it away.
 keepFrame(null)

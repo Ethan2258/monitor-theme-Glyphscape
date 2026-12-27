@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react"
+import { useEffect } from "react"
 
 import { keepWithList, readKept } from "./admin.ts"
 
@@ -100,12 +100,13 @@ export function cardRoom(id = 0): number {
 }
 
 /**
- * The page on show: the list, `unlisted` with rows in it that only its operator
- * sees, or a node's; null for one the frame is not of, and false for one nothing
- * may be kept of, nor of an earlier look at it.
+ * The page on show: the list, of the nodes `open` says any visitor may see,
+ * `unlisted` with rows in it that only its operator does, or a node's; null for one
+ * the frame is not of, and false for one nothing may be kept of, nor of an earlier
+ * look at it.
  */
 type Page =
-  | (Omit<Frame, "size" | "strips" | "node"> & Pick<Size, "scene" | "view"> & { unlisted?: boolean })
+  | (Omit<Frame, "size" | "strips" | "node"> & Pick<Size, "scene" | "view"> & { open: (id: number) => boolean; unlisted?: boolean })
   | { node: number; scene: string }
   | null
   | false
@@ -117,7 +118,7 @@ export function keepFrame(page: Page) {
     const last = readFrame()
     const keep = (frame: Frame) => localStorage.setItem(KEY, JSON.stringify(frame))
     if ("node" in page) return keep({ ...last, node: { id: page.node, width: innerWidth, scene: page.scene, height: heightOf("node") } })
-    const { scene, view, unlisted, ...counts } = page
+    const { scene, view, open, unlisted, ...counts } = page
     const size = sizeOf(scene, view, heightOf)
     size.card = cardHeight() ?? sizeFor(last, scene, view)?.card ?? 0
     if (unlisted) size.list = 0
@@ -126,20 +127,26 @@ export function keepFrame(page: Page) {
     // None where it has said so of one and of no other.
     const strips = document.querySelector("[data-frame=card] [data-ping-open]")?.childElementCount
       ?? (document.querySelector("[data-ping-none]") ? 0 : last.strips)
-    keep({ ...counts, strips, size, node: last.node })
+    keep({ ...counts, strips, size, node: last.node && open(last.node.id) ? last.node : undefined })
   } catch {
     // Then the next visit starts as the first one did.
   }
 }
 
+let shown: Page = null
+/** Notes the list down as a node's page takes its place: that is the last of it to be seen if the tab is closed there. */
+export function noteList() {
+  noteCards()
+  keepFrame(shown)
+}
+
 /** Keeps `page` as the tab is hidden or the page left. */
 export function useFrame(page: Page) {
-  const last = useRef(page)
   useEffect(() => {
-    last.current = page
+    shown = page
   })
   useEffect(() => {
-    const keep = () => keepFrame(last.current)
+    const keep = () => keepFrame(shown)
     const hidden = () => {
       if (document.hidden) keep()
     }
