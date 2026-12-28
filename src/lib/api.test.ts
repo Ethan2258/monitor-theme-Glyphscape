@@ -622,6 +622,38 @@ console.log("throughput is kept per node")
   console.log("a push fills what the line lacks")
 }
 
+// The line is of whoever reported in each of its minutes, one gone since as well: with
+// the page opened as the hub had just begun again, and every machine still to come
+// back, nobody was asked for, and the first of them back then stood for all.
+{
+  let asked: number[] = []
+  globalThis.fetch = (async (url: string) => {
+    asked.push(Number(/nodes\/(\d+)/.exec(url)![1]))
+    return { ok: true, status: 200, headers: new Headers(), text: async () => "", json: async () => ({ step: 60, metrics: Array.from({ length: 11 }, (_, i) => ({ ts: Math.floor(Date.now() / 1000) - 60 - i * 60, net_rx: 1, net_tx: 1 })) }) }
+  }) as unknown as typeof fetch
+  const off = (id: number, last_seen_ago?: number | null) => ({ ...live(id, 1), online: false, metrics: null, last_seen: last_seen_ago === null ? 0 : 1, last_seen_ago }) as Node
+  const { push, speedHistory, isFilling } = (await import("./api.ts" + "?gone")) as typeof import("./api.ts")
+  const pushed = async (nodes: Node[], gap = false) => {
+    asked = []
+    push(nodes, gap)
+    while (isFilling()) await new Promise((r) => setTimeout(r, 1))
+    return asked.sort((a, b) => a - b)
+  }
+  assert.deepEqual(await pushed([off(61, 20), off(62, 600), off(63, 700), off(64, 86_400), off(65, null), off(66)], true), [61, 62], "十分钟内还在的才问")
+  assert.ok(speedHistory.length > 10 && speedHistory[3].speeds.size === 2)
+  assert.deepEqual(await pushed([live(61, 1), live(62, 1), off(63, 730)]), [], "都回来了，不必再问")
+
+  // Those gone are no reason to go without the others', with too many to ask for them all.
+  speedHistory.length = 0
+  const many = Array.from({ length: 47 }, (_, i) => live(100 + i, 1))
+  assert.equal((await pushed([...many, off(61, 20)], true)).length, 48)
+  speedHistory.length = 0
+  assert.deepEqual(await pushed([...many, off(61, 20), off(62, 20)], true), many.map((n) => n.id))
+  speedHistory.length = 0
+  assert.deepEqual(await pushed([...many, live(61, 1), live(62, 1)], true), [], "多于 48 台在线的不问")
+  console.log("the line has those gone within it as well")
+}
+
 // One machine whose history does not come leaves the others' of no use. Asked for in
 // their midst, it had all 47 asked for again each minute; it is asked first, and once.
 // Left unanswered through every try, it is not asked for again until the stream has broken:
