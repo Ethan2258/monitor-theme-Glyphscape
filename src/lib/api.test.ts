@@ -652,6 +652,9 @@ console.log("throughput is kept per node")
   assert.deepEqual(await pushed([...many, off(61, 20), off(62, 20)], true), many.map((n) => n.id))
   speedHistory.length = 0
   assert.deepEqual(await pushed([...many, live(61, 1), live(62, 1)], true), [], "多于 48 台在线的不问")
+  // Where most are gone, as of a hub just begun again, they will be back: nothing of the few there are.
+  speedHistory.length = 0
+  assert.deepEqual(await pushed([...many.map((n) => off(n.id, 20)), live(61, 1), live(62, 1)], true), [], "大半还没回来，不拿先回来的几台当全部")
   console.log("the line has those gone within it as well")
 }
 
