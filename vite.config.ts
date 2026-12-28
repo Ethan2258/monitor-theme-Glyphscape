@@ -130,14 +130,42 @@ function preload(): Plugin {
   }
 }
 
+/**
+ * What went into the entry script for nothing, 3 kB of it: the settings' labels and
+ * help, which theme.json holds for the panel, and Vite's own loader of the styles a
+ * chunk brings along, as none here does.
+ */
+function slim(): Plugin {
+  return {
+    name: "inkpond-slim",
+    apply: "build",
+    enforce: "pre",
+    transform(code, id) {
+      if (id.endsWith("/theme.json")) {
+        type Field = { label: string; help?: string; options?: { value: string }[] }
+        const { short, config } = JSON.parse(code) as { short: string; config: Field[] }
+        return JSON.stringify({ short, config: config.map(({ label: _label, help: _help, options, ...field }) => ({ ...field, options: options?.map(({ value }) => ({ value })) })) })
+      }
+      if (id === "\0vite/preload-helper.js") return "export const __vitePreload = (load) => load()"
+    },
+    generateBundle(_options, bundle) {
+      for (const file of Object.values(bundle)) {
+        if (file.type === "chunk" && !file.isEntry && file.viteMetadata?.importedCss.size) this.error(`${file.fileName} 带有自己的样式，要靠 Vite 的预载代码先取到`)
+      }
+    },
+  }
+}
+
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), tailwindcss(), flags(), boot(), preload(), mode === "demo" && demoHub()],
+  plugins: [react(), tailwindcss(), flags(), boot(), preload(), slim(), mode === "demo" && demoHub()],
   // import.meta.dirname rather than new URL(...).pathname: the latter is
   // URL-encoded, so a checkout under a path containing a space or a non-ASCII
   // name resolves to %20 and the alias silently points nowhere.
   resolve: { alias: { "@": import.meta.dirname + "/src" } },
   build: {
     chunkSizeWarningLimit: 900,
+    // A browser that does not know `modulepreload`, Safari before 17, fetches those files a moment later.
+    modulePreload: { polyfill: false },
     // Flags stay files. Vite would inline every one under 4 KiB -- all of them --
     // as a data URL, and because the page imports the whole set, all of them
     // would ship in the entry chunk whichever flags a hub's nodes need.
