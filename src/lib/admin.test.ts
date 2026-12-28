@@ -1,5 +1,6 @@
 /// <reference types="node" />
 import assert from "node:assert/strict"
+import { mock } from "node:test"
 
 const kept = new Map<string, string>()
 Object.assign(globalThis, {
@@ -147,6 +148,36 @@ recordNodesSnapshot(nodes)
   for (const path of ["/api/me", "/api/nodes", "/api/me", "/api/nodes"]) answers.push(await (await window.fetch(path)).json())
   off()
   assert.deepEqual(answers, [{ authed: true, public_page: true, site_name: "x" }, { nodes, admin: true }, {}, {}])
+  // Not of a list that does not say whose it is, as an older hub's, nor a second and a half later.
+  const had = async (admin?: boolean, ms = 0) => {
+    recordMeSnapshot({ authed: true, public_page: true })
+    recordNodesSnapshot(nodes, admin)
+    mock.timers.enable({ apis: ["setTimeout"] })
+    const off = installFetchSnapshot()
+    mock.timers.tick(ms)
+    const answers = []
+    for (const path of ["/api/me", "/api/nodes"]) answers.push(await (await window.fetch(path)).text() !== "{}")
+    off()
+    mock.timers.reset()
+    return answers
+  }
+  assert.deepEqual(await had(true), [true, true])
+  assert.deepEqual(await had(undefined), [true, false], "列表没说是谁的，后台自己去问")
+  assert.deepEqual(await had(true, 1499), [true, true])
+  assert.deepEqual(await had(true, 1500), [false, false], "一秒半以后不给旧的")
+  // The theme's settings changed there, or brought back with all else, are asked for anew.
+  const settings = ["inkpond:config", "inkpond:mode", "inkpond:scene-site"]
+  const settled = async (method: string, path: string) => {
+    for (const key of settings) lasting.set(key, "1")
+    const off = installFetchSnapshot()
+    await window.fetch(path, { method })
+    off()
+    return settings.filter((key) => lasting.delete(key)).length
+  }
+  assert.equal(await settled("PUT", "/api/themes/inkpond/config"), 0)
+  assert.equal(await settled("POST", "/api/db/restore"), 0)
+  assert.equal(await settled("GET", "/api/themes/inkpond/config"), 3)
+  assert.equal(await settled("PUT", "/api/settings"), 3)
 }
 
 // On its way to the panel, which has no fade between pages, the page calls its

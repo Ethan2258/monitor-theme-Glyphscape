@@ -78,10 +78,13 @@ Object.assign(globalThis, {
 /** What the hub answers for the list: a status, or nothing at all. */
 let list: number | "nothing" = 200
 let asked = 0
+/** What the answers wait for, if anything. */
+let held: Promise<void> | null = null
 const nodes = (name: string) => [{ id: 1, name, public: true, online: false, metrics: null, sort: 0 }]
 globalThis.fetch = (async () => {
   asked++
   if (list === "nothing") await new Promise(() => {})
+  await held
   return { ok: list === 200, status: list, headers: new Headers(), text: async () => "", json: async () => ({ nodes: nodes("首个") }) }
 }) as unknown as typeof fetch
 const push = (name: string) => streams.at(-1)!.onmessage({ data: JSON.stringify({ nodes: nodes(name) }) })
@@ -124,6 +127,39 @@ const saved = () => (JSON.parse(kept.get("inkpond:nodes") ?? "[]") as { name: st
   unmount()
   assert.deepEqual(saved(), ["第四份"])
   console.log("离开时留下最后一份列表")
+}
+
+// A page that is left is hidden first, and has everything kept once.
+{
+  await open()
+  let times = 0
+  ;(await import("./admin.ts")).keepWithList("inkpond:times", () => ++times, "always")
+  await pass(2_000)
+  hide(true)
+  tab.dispatchEvent(new Event("pagehide"))
+  assert.equal(times, 1)
+  hide(false)
+  await pass(2_000)
+  tab.dispatchEvent(new Event("pagehide"))
+  assert.equal(times, 2)
+  unmount()
+  console.log("藏起来再离开只存一次")
+}
+
+// An answer that comes after a push that is newer than the question.
+{
+  let answer = () => {}
+  held = new Promise((r) => (answer = r))
+  const { now } = await open()
+  await pass(1_000)
+  push("推送")
+  await pass(1_000)
+  answer()
+  held = null
+  await pass(1_000)
+  assert.deepEqual(now().names, ["推送"], "晚到的旧答案盖掉了新列表")
+  unmount()
+  console.log("晚到的旧答案不算")
 }
 
 // The first list, where there is nothing on the page yet, is drawn at once: in a

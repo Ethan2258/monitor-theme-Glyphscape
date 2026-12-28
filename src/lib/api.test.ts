@@ -581,6 +581,7 @@ console.log("throughput is kept per node")
   assert.ok((await pushed([a, b], true)).length > 0)
   status = 200
   assert.deepEqual(await pushed([a, b]), [], "一分钟后再试")
+  assert.deepEqual(await pushed([a]), [], "少了一台也等满一分钟")
   now += 60_000
   assert.deepEqual(await pushed([a, b]), [61, 62])
   assert.ok(speedHistory.length > 10)
@@ -660,24 +661,36 @@ console.log("throughput is kept per node")
 {
   const clock = Date.now
   const minute = Math.floor(clock() / 60_000) * 60
-  Date.now = () => minute * 1000 + 45_000
+  /** Seconds into the minute under way, at which the page opens, and how many go by with each answer. */
+  let [opened, each] = [45, 0]
   let page = 0
+  /** How far (s) from the middle of its minute each reading stands on the line. */
+  let late = 0
   /** How many machines are in each of the last three minutes, their answers coming in this order, each with how many minutes ago its last was. */
   const parts = async (...silent: [id: number, minutes: number][]) => {
     const { push, speedHistory, isFilling } = (await import("./api.ts" + `?minute${page++}`)) as typeof import("./api.ts")
+    let now = (minute + opened) * 1000
+    Date.now = () => now
     globalThis.fetch = (async (url: string) => {
       const at = silent.findIndex(([id]) => url.includes(`/nodes/${id}/`))
       await new Promise((r) => setTimeout(r, 20 * at))
+      now += each * 1000
       return { ok: true, status: 200, headers: new Headers(), text: async () => "", json: async () => ({ step: 60, metrics: Array.from({ length: 12 }, (_, i) => ({ ts: minute - 60 * (12 - i), net_rx: 1, net_tx: 1 })).slice(0, 13 - silent[at][1]) }) }
     }) as unknown as typeof fetch
     push(silent.map(([id]) => live(id, 1)), true)
     while (isFilling()) await new Promise((r) => setTimeout(r, 1))
-    return [1, 2, 3].map((ago) => speedHistory.find((e) => e.at === (minute - 60 * ago + 30) * 1000)?.speeds.size)
+    late = speedHistory.length && ((speedHistory[0].at / 1000 + 30) % 60)
+    return [1, 2, 3].map((ago) => speedHistory.find((e) => e.at === (minute - 60 * ago + 30 + late) * 1000)?.speeds.size)
   }
   assert.deepEqual(await parts([61, 1], [62, 1], [63, 1]), [3, 3, 3])
   assert.deepEqual(await parts([61, 2], [62, 1], [63, 1]), [undefined, 3, 3], "先答的还没有这一分钟")
   assert.deepEqual(await parts([61, 1], [62, 2], [63, 1]), [2, 3, 3], "中间一台自己停了")
   assert.deepEqual(await parts([61, 9], [62, 1], [63, 1]), [2, 2, 2], "最先答的早就停了")
+  each = 60
+  assert.deepEqual(await parts([61, 3], [62, 2], [63, 1]), [undefined, undefined, 3], "取了三分钟，先答的差两分钟")
+  // Three seconds slow, as told by the last minute the line does have.
+  ;[opened, each] = [32, 0]
+  assert.deepEqual([await parts([61, 2], [62, 1], [63, 1]), late], [[undefined, 3, 3], 3])
   Date.now = clock
   console.log("a minute not all of them were asked for is left out")
 }
