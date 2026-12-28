@@ -614,6 +614,8 @@ async function fill(ids: number[], from: number, to: number): Promise<boolean> {
   // or the next fill asked for some that were still in the queue.
   let failed = false
   let settled = true
+  /** The last minute (s) of each answer, in the order they came. */
+  const ends: number[] = []
   const answers = await Promise.all([...ids].sort((a, b) => +(b === first) - +(a === first)).map(async (id) => {
     const opts: HistoryOpts = { rank: "low", wanted: () => !failed || opts.rank !== "low" }
     const both = !!strips?.due(id)
@@ -638,21 +640,29 @@ async function fill(ids: number[], from: number, to: number): Promise<boolean> {
       // Not of one dropped from the queue, which has not failed.
       if (answer || stuck === id) strips!.take(id, answer)
     }
-    return { id, metrics: (answer?.metrics ?? []).slice(-minutes), step: answer?.step ?? 60 }
+    const { metrics: all = [], step = 60 } = answer ?? {}
+    const metrics = all.slice(-minutes)
+    ends.push(Math.max(...metrics.map((b) => b.ts)))
+    return { id, metrics, step }
   }))
   if (failed) return settled
-  const middle = (b: Bucket, step: number) => b.ts * 1000 + (step * 1000) / 2 - hubOffset()
+  const middle = (ts: number, step: number) => ts * 1000 + (step * 1000) / 2 - hubOffset()
+  // The hub may be through with another minute by the time the last of them is asked for. Of
+  // that one the line has nothing, rather than a sum without those asked before it, a dip that
+  // never happened. Not by one silent of its own accord, though, as a machine just gone.
+  const { step } = answers[0]
+  const end = ends.find((ts) => ts >= Math.max(...ends) - (Date.now() - to) / 1000 - step)!
   // By its middle the hub's last minute is two old at the most. One a little older is of a
   // clock a few seconds slow, too few to be told (clock.ts), but not for a gap just too wide to
   // draw to stand on the line for ten minutes.
-  const late = to - Math.max(...answers.flatMap(({ metrics, step }) => metrics.map((b) => middle(b, step)))) - 119_000
+  const late = to - middle(end, step) - 119_000
   const slow = late > 0 && late < 6_000 ? late : 0
   const filled = new Map<number, Speeds>()
   for (const { id, metrics, step } of answers) {
     for (const b of metrics) {
       // The hub's stamp, on the browser's clock as the rest of the line is.
-      const at = middle(b, step) + slow
-      if (at < from || at >= to) continue
+      const at = middle(b.ts, step) + slow
+      if (at < from || at >= to || b.ts > end) continue
       const near = (from: number, to: number) => speedHistory.some((e) => e.at - at > from && e.at - at < to)
       // Beside a push, two readings of the same moment.
       if (near(-2_000, 2_000) || (near(-30_000, 0) && near(0, 30_000))) continue
