@@ -74,14 +74,19 @@ export function cachedConfig(): Config | null {
   }
 }
 
+/** Whether the hub could not be asked last time, or gave no answer: it is to be asked again. */
+export let configLost = false
+let underWay: Promise<Config> | null = null
+
 /**
  * The operator's settings over the defaults declared in theme.json, which the
  * hub does not store. Any failure, a hub predating settings (404) included,
  * renders the defaults rather than an error.
  */
 export function loadConfig(): Promise<Config> {
-  return api<Record<string, unknown>>(`/themes/${manifest.short}/config`)
+  return (underWay ??= api<Record<string, unknown>>(`/themes/${manifest.short}/config`)
     .then((saved) => {
+      configLost = false
       const cfg = pick(saved && typeof saved === "object" ? saved : {})
       try {
         if (typeof localStorage !== "undefined") localStorage.setItem(CACHE_KEY, JSON.stringify(cfg))
@@ -90,5 +95,9 @@ export function loadConfig(): Promise<Config> {
       }
       return cfg
     })
-    .catch(() => cachedConfig() ?? DEFAULTS)
+    .catch(({ status }: { status: number }) => {
+      configLost = !(status >= 400 && status < 500)
+      return cachedConfig() ?? DEFAULTS
+    })
+    .finally(() => (underWay = null)))
 }

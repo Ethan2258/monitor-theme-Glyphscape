@@ -16,7 +16,7 @@ import { keepWithList, openAdmin, preloadAdmin, readKept, readMeSnapshot, record
 import { api, useNodes } from "@/lib/api"
 import { rateLine } from "@/lib/cost"
 import { chunk } from "@/lib/chunk"
-import { cachedConfig, DEFAULTS, loadConfig, type Config } from "@/lib/config"
+import { cachedConfig, configLost, DEFAULTS, loadConfig, type Config } from "@/lib/config"
 import { prefetchDetailHistory } from "@/lib/detail-cache"
 import { chooseFilters, isSortKey, narrow, NO_FILTERS, searchNodes, type FilterChoice, type Filters } from "@/lib/filter"
 import { headFor, noteList, readFrame, sizeFor, useFrame } from "@/lib/frame"
@@ -613,20 +613,31 @@ export default function App() {
       .catch((e: Error) => setMeError(e.message))
       .finally(() => (asking.current = false))
   }, [])
-  // Not to be had as the page opened, it is asked for until it is.
+  const [unsure, setUnsure] = useState(false)
+  const askConfig = useCallback(() => {
+    void loadConfig().then((next) => {
+      setConfig((was) => (was && configLost ? was : next))
+      setUnsure(configLost)
+    })
+  }, [])
+  // Not to be had as the page opened, either is asked for until it is.
   const lost = !me && !!meError
   useEffect(() => {
-    if (!lost) return
-    const timer = setInterval(() => document.hidden || loadMe(), 5000)
+    if (!lost && !unsure) return
+    const timer = setInterval(() => {
+      if (document.hidden) return
+      if (lost) loadMe()
+      if (unsure) askConfig()
+    }, 5000)
     return () => clearInterval(timer)
-  }, [lost, loadMe])
+  }, [lost, unsure, loadMe, askConfig])
 
   const headRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     loadMe()
     // Requested alongside /me, not after it. It never rejects.
-    void loadConfig().then(setConfig)
+    askConfig()
     // Once the page is up: the node page, the panel, and both scene engines,
     // so neither a click on a card nor a switch of scene waits on the network.
     const runIdle = () => {
@@ -641,7 +652,7 @@ export default function App() {
     }
     const timer = setTimeout(runIdle, 600)
     return () => clearTimeout(timer)
-  }, [loadMe])
+  }, [loadMe, askConfig])
 
   // The status page was closed while this tab was open: re-query, at each refusal,
   // and the effect below sends an anonymous visitor to the panel.

@@ -756,8 +756,8 @@ export function useNodes() {
     // stream silent -- is time with no pushes. The first arrival on load, and
     // the first after a return, fill it from the hub's minute history.
     let gap = true
-    // When the last list arrived, by either path: by a clock nobody can set.
-    let lastReceived = 0
+    // When the last list arrived, by either path, or the wait for the first began: by a clock nobody can set.
+    let lastReceived = performance.now()
     let previous = new Map<number, Node>()
     let blank = !shown.current
     const receive = (list: Node[]) => {
@@ -765,7 +765,7 @@ export function useNodes() {
       const safe = reuseNodes(previous, safeNodes(list))
       previous = new Map(safe.map((n) => [n.id, n]))
       const now = performance.now()
-      const back = lastReceived && now - lastReceived >= 10_000
+      const back = now - lastReceived >= 10_000
       lastReceived = now
       push(safe, gap)
       gap = refused = false
