@@ -1,6 +1,7 @@
 /// <reference types="node" />
 import assert from "node:assert/strict"
 import { readdirSync, readFileSync } from "node:fs"
+import { mock } from "node:test"
 import { chunk, persist } from "./chunk.ts"
 
 // A file that failed to arrive is asked for again the next time, and one that
@@ -97,6 +98,26 @@ assert.equal(calls, 2)
   const was = asked
   await new Promise((r) => setTimeout(r, 30))
   assert.equal(asked, was, "no more once stopped")
+}
+
+// One lost on the way is had a second later. The scene and the globe came five seconds
+// after the rest of the page for a single file that did not get through.
+{
+  mock.timers.enable({ apis: ["setTimeout"] })
+  const asked: number[] = []
+  let now = 0
+  const stop = persist(chunk<string>(async () => {
+    asked.push(now)
+    throw new TypeError("gone")
+  }), () => assert.fail("never here"))
+  for (; now < 200_000; now += 500) {
+    for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r))
+    mock.timers.tick(500)
+  }
+  stop()
+  mock.timers.reset()
+  const waits = asked.slice(1).map((at, i) => Math.round((at - asked[i]) / 1_000))
+  assert.deepEqual(waits, [1, 2, 4, 8, 16, 32, 60, 60])
 }
 
 // Safari goes on answering for a file the page asked for ahead, and lost, with that

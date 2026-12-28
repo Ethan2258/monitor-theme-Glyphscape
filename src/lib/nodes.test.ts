@@ -307,4 +307,94 @@ const saved = () => (JSON.parse(kept.get("inkpond:nodes") ?? "[]") as { name: st
   tab.removeEventListener("online", count)
   console.log("hub 恢复时，失败过的马上再问")
 }
+
+// The line's past too. Lost to an outage as the page opened, it was asked for once a minute was
+// over, though the strips and the scene were long back: 40 seconds after one of 20. As the hub
+// is back, or the browser says the connection is; but not what the hub refused.
+{
+  const usual = globalThis.fetch
+  let lost: "" | "history" | "all" = "history"
+  /** Whether the hub refuses the history, and how many of the next queries are lost all the same. */
+  let refuses = false
+  let unlucky = 0
+  let queries = 0
+  const metrics = { uptime: 1, cpu: 1, load: [0, 0, 0], mem_total: 1, mem_used: 1, swap_total: 0, swap_used: 0, disk_total: 1, disk_used: 1, net_rx: 1, net_tx: 1, total_rx: 1, total_tx: 1, month_rx: 1, month_tx: 1, tcp: 1, udp: 1, procs: 1 }
+  const machines = [1, 2].map((id) => ({ ...nodes(`机器${id}`)[0], id, online: true, metrics }))
+  globalThis.fetch = (async (url: string) => {
+    const history = url.includes("/metrics")
+    if (history) queries++
+    // One of them not even refused, but never answered.
+    if (history ? lost || unlucky-- > 0 : lost === "all") throw url.includes("/2/") ? new DOMException("", "TimeoutError") : new TypeError("Failed to fetch")
+    if (history && refuses) return { ok: false, status: 401, headers: new Headers(), text: async () => "" }
+    const minute = Math.floor(Date.now() / 60_000) * 60
+    const past = Array.from({ length: 13 }, (_, i) => ({ ts: minute - (i + 1) * 60, net_rx: 1, net_tx: 1 }))
+    return { ok: true, status: 200, headers: new Headers(), json: async () => (history ? { step: 60, metrics: past } : { nodes: machines }) }
+  }) as unknown as typeof fetch
+  const live = () => streams.at(-1)!.onmessage({ data: JSON.stringify({ nodes: machines }) })
+  const whole = (api: Api) => api.widestGap(Date.now() - 600_000, Date.now()) <= 90_000
+  /** `ms` by in steps, as each try waits for the one before it. */
+  const wait = async (ms: number, each = () => {}) => {
+    for (let t = 0; t < ms; t += 500) {
+      if (t % 2_000 === 0) each()
+      await pass(500)
+    }
+  }
+
+  let { api } = await open()
+  lost = "all"
+  streams.at(-1)!.onclose()
+  await wait(20_000)
+  assert.equal(whole(api), false)
+  ;[lost, unlucky, queries] = ["", 1, 0]
+  await wait(6_000)
+  assert.ok(queries >= 2, `hub 回来 6 秒，曲线的历史问了 ${queries} 次`)
+  assert.equal(whole(api), true, "路上又丢一次，照样再试")
+  unmount()
+
+  lost = "history"
+  ;({ api } = await open())
+  await wait(8_000, live)
+  ;[lost, queries] = ["", 0]
+  await wait(4_000, live)
+  assert.equal(queries, 0, "没人说恢复了，等满一分钟")
+  tab.dispatchEvent(new Event("online"))
+  await wait(2_000, live)
+  assert.deepEqual([queries, whole(api)], [2, true], "浏览器说恢复了")
+  unmount()
+
+  refuses = true
+  ;({ api } = await open())
+  await wait(4_000, live)
+  queries = 0
+  tab.dispatchEvent(new Event("online"))
+  await wait(4_000, live)
+  assert.equal(queries, 0, "hub 拒绝过的不再问")
+  unmount()
+  globalThis.fetch = usual
+  console.log("hub 恢复时，曲线的历史马上补")
+}
+
+// What the page did not get and cannot do without, the site's name or its settings: again in
+// a second, each five after that, and as the hub is back, but not in a hidden tab.
+{
+  const { api } = await open()
+  let times = 0
+  const stop = api.askAgain(() => void times++)
+  const after = async (ms: number) => (await pass(ms), times)
+  assert.deepEqual([await after(900), await after(100), await after(3_900), await after(100)], [0, 1, 1, 2])
+  tab.dispatchEvent(new Event("online"))
+  assert.equal(times, 3)
+  page.hidden = true
+  assert.equal(await after(5_000), 3)
+  page.hidden = false
+  assert.equal(await after(5_000), 4)
+  stop()
+  tab.dispatchEvent(new Event("online"))
+  assert.equal(await after(10_000), 4)
+  const early = api.askAgain(() => void times++)
+  early()
+  assert.equal(await after(2_000), 4)
+  unmount()
+  console.log("站名和设置丢了，一秒后再问")
+}
 mock.timers.reset()
