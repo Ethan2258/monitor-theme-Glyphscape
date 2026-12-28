@@ -283,13 +283,20 @@ export function sample(nodes: Node[], at = Date.now()): boolean {
  * failure that may pass, too, and once the nodes whose history was refused, as of
  * one just deleted, or never answered have left the list: with the stream holding,
  * no gap came to have either asked for again.
+ *
+ * Asked for are the minutes of those gone within them as well. A page opened as the
+ * hub had just begun again, with every machine still to come back, had asked for none.
  */
 export function push(nodes: Node[], gap: boolean, at = Date.now()) {
   // None left, by a sleep in the middle of a fill, is as long without.
   const last = speedHistory.at(-1)?.at ?? 0
   const lost = sample(nodes, at) || (at - last > 60_000 && !refusing.size)
   const again = !filling && (refusing.size ? !nodes.some((n) => refusing.has(n.id)) : !asked.settled && at - asked.to >= 60_000)
-  if (gap || lost || again) void backfill(nodes.filter((n) => n.online && n.metrics).map((n) => n.id), at - SPEED_KEPT, at)
+  if (!(gap || lost || again)) return
+  const on = nodes.filter((n) => n.online && n.metrics)
+  const were = nodes.filter((n) => !n.online && (n.last_seen_ago ?? Infinity) * 1000 < SPEED_KEPT)
+  // With too many to ask for them all, the line goes without those gone, not without a past.
+  void backfill((on.length + were.length > BACKFILL_MAX ? on : [...on, ...were]).map((n) => n.id), at - SPEED_KEPT, at)
 }
 
 /** The throughput line of the nodes `ids`: their sum in each entry kept, with its time; `silent` where none of them had a reading. */
