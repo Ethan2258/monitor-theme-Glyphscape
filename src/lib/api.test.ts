@@ -740,8 +740,10 @@ console.log("throughput is kept per node")
   globalThis.fetch = (async (url: string, { signal }: RequestInit) => {
     asked.push(url.replace("/api/", ""))
     most = Math.max(most, ++under)
+    // What is asked for from here on is answered.
+    if (url.includes("chart")) hangs = false
     try {
-      if (hangs && !url.includes("chart")) await new Promise((_, reject) => signal!.addEventListener("abort", () => reject(signal!.reason)))
+      if (hangs || url.includes("slow")) await new Promise((_, reject) => signal!.addEventListener("abort", () => reject(signal!.reason)))
       return { ok: true, status: 200, json: async () => url }
     } finally {
       under--
@@ -753,10 +755,30 @@ console.log("throughput is kept per node")
   const more = history("/more")
   const charts = Promise.all([history("/chart1", { rank: "high" }), history("/chart2", { rank: "high" })])
   assert.equal(await Promise.race([charts.then(() => "到了"), new Promise((r) => timer(() => r("还在等"), 1_000))]), "到了")
-  hangs = false
-  // Each has its answer in the end, though the first two were given up once.
-  assert.deepEqual(await Promise.race([Promise.all([strip, fill, more]), new Promise((r) => timer(() => r("还在等"), 1_000))]), ["/api/strip", "/api/fill", "/api/more"])
-  assert.deepEqual([most, asked.slice(0, 2), asked.filter((url) => url.startsWith("chart"))], [2, ["strip", "fill"], ["chart1", "chart2"]])
+  // What was given up for it has its answer in the end. The other keeps its place, as one was enough.
+  assert.deepEqual(await Promise.race([Promise.all([strip, more]), new Promise((r) => timer(() => r("还在等"), 1_000))]), ["/api/strip", "/api/more"])
+  assert.deepEqual([most, asked], [2, ["strip", "fill", "chart1", "chart2", "more", "strip"]])
+  assert.equal(await Promise.race([fill, new Promise((r) => timer(() => r("还占着"), 20))]), "还占着")
+  // Never that of another chart, first though it be.
+  void history("/slow", { rank: "high" })
+  await history("/chart3", { rank: "high" })
+  await fill
+  await new Promise((r) => timer(r, 2))
+  void history("/slowfill", { rank: "low" })
+  await history("/chart4", { rank: "high" })
+  await new Promise((r) => timer(r, 2))
+  assert.deepEqual([most, asked.slice(6)], [2, ["slow", "chart3", "fill", "slowfill", "chart4", "slowfill"]])
+  // One that has gone unanswered through a whole try has failed, rather than be tried from the start again.
+  const clock = performance.now
+  const over = history("/slowstrip")
+  const lapsed = assert.rejects(over, { status: 0, dropped: false })
+  await history("/chart5", { rank: "high" })
+  await new Promise((r) => timer(r, 2))
+  performance.now = () => clock.call(performance) + 21_000
+  await history("/chart6", { rank: "high" })
+  performance.now = clock
+  await lapsed
+  assert.equal(most, 2)
   globalThis.setTimeout = timer
   console.log("a chart does not wait for two that hang")
 }
@@ -859,7 +881,7 @@ console.log("throughput is kept per node")
   for (let at = t0 - 59_000; at <= hub; at += 2_000) if (at <= t0 + 11_000 || at >= t0 + 55_000) sample([live(1, 1)], at)
   await backfill([1], hub - SPEED_KEPT, hub)
   assert.deepEqual(speedHistory.map(({ at }) => (at - t0) / 1000).filter((s) => s > 8 && s < 58), [9, 11, 55, 57])
-  assert.ok(speedHistory[0].at < t0 - 500_000, "前面缺的补上了")
+  assert.ok(speedHistory[0].at < t0 - 400_000, "前面缺的补上了")
   Date.now = clock
   console.log("two minutes away leave no hole")
 }

@@ -61,8 +61,9 @@ function readKeptAt<T>(key: string): T | null {
 /** Keeps `value` under `key`; null for nothing. */
 function keepAt(key: string, value: unknown) {
   try {
-    if (value === null) storeOf(key).removeItem(key)
-    else storeOf(key).setItem(key, JSON.stringify(value))
+    // Gone before it is written: where there is no room for the new one, the old would pass for it.
+    storeOf(key).removeItem(key)
+    if (value !== null) storeOf(key).setItem(key, JSON.stringify(value))
   } catch {
     // Then the next page starts as the first one did.
   }
@@ -122,12 +123,13 @@ export function readMeSnapshot<T>(): T | null {
  *
  * In memory whole, for the handoff; in the tab's storage, which outlives a sign
  * out, only what any visitor may see. An operator's own list, with addresses,
- * private remarks and unlisted nodes, was otherwise still there afterwards.
+ * private remarks and unlisted nodes, was otherwise still there afterwards. In
+ * memory alone where `write` is false.
  */
-export function recordNodesSnapshot(nodes: unknown[], admin?: boolean) {
+export function recordNodesSnapshot(nodes: unknown[], admin?: boolean, write = true) {
   cleared = false
   nodesSnapshot = { nodes, admin }
-  if (isClosed()) return
+  if (!write || isClosed()) return
   keepAt(NODES_KEY, (nodes as Node[]).filter(isOpen).map((n) => Object.fromEntries(PUBLIC_FIELDS.map((key) => [key, n[key]]))))
 }
 

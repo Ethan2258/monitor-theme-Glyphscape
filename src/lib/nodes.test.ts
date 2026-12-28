@@ -187,6 +187,7 @@ const saved = () => (JSON.parse(kept.get("inkpond:nodes") ?? "[]") as { name: st
 // was written to the browser's storage again an hour later.
 {
   kept.clear()
+  page.hidden = false
   const { mayKeep } = await import("./admin.ts")
   await open()
   assert.equal(mayKeep(1), true)

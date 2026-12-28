@@ -142,11 +142,14 @@ const RETRIES = 6
 const ahead = new Set(Array.from(globalThis.document?.querySelectorAll("link[as=fetch]") ?? [], (link) => link.getAttribute("href")))
 const AS_AHEAD: RequestInit = { mode: "no-cors", credentials: "include" }
 
-export async function api<T>(path: string): Promise<T> {
+/** `given`: aborted as the request is given up. A browser without `AbortSignal.any` sees it through. */
+export async function api<T>(path: string, given?: AbortSignal): Promise<T> {
   const url = `/api${path}`
   for (let attempt = 0; ; attempt++) {
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT), ...(ahead.delete(url) && AS_AHEAD) })
+      const timeout = AbortSignal.timeout(TIMEOUT)
+      const signal = (given && AbortSignal.any?.([given, timeout])) || timeout
+      const res = await fetch(url, { signal, ...(ahead.delete(url) && AS_AHEAD) })
       // Sent on to another site, as by a wall to sign in at: the usual kind fails there, and so does this.
       if (res.type === "opaque") throw new TypeError("opaque")
       if (!res.ok) throw await failure(res)
@@ -159,10 +162,9 @@ export async function api<T>(path: string): Promise<T> {
       if (e instanceof ApiError) throw e
       // Anything else failed on the network, the body's read included, where
       // the timeout also applies. Chrome names a timeout before the response
-      // TimeoutError and one during the body's read AbortError; nothing else
-      // here aborts a request.
+      // TimeoutError and one during the body's read AbortError; so is one given up.
       const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError")
-      if (!timedOut || attempt === RETRIES) {
+      if (!timedOut || given?.aborted || attempt === RETRIES) {
         throw new ApiError(0, "网络连接失败，稍后再试", !timedOut)
       }
     }
@@ -352,6 +354,13 @@ export function lineFrom(line: { at: number; rx: number; tx: number }[], start: 
 const HISTORY_AT_ONCE = 2
 const AGAIN = [300, 600, 1200, 2400]
 const DEAD = 8
+/**
+ * A chart waits no longer than this for its place: one of a lesser rank under way is then
+ * given up, and asked for again behind it, or counts as unanswered after a whole try. Two the
+ * hub left hanging held both places for as long as they were tried (`api`), and a chart
+ * opened meanwhile came a minute later.
+ */
+const PATIENCE = 4_000
 /** History queries lost on the network since the last one answered, */
 let lost = 0
 /** how often the queue has rested since then, and the rest it is taking. */
@@ -361,18 +370,22 @@ let resting: ReturnType<typeof setTimeout> | undefined
 let givenUp = 0
 export type HistoryRank = "high" | "normal" | "low"
 type HistoryOpts = { rank?: HistoryRank; wanted?: () => boolean }
-type HistoryJob = { run: () => void; fail: (e: ApiError) => void; opts: HistoryOpts }
+type HistoryJob = { run: () => void; fail: (e: ApiError) => void; opts: HistoryOpts; stop?: AbortController }
 const RANKS: Record<HistoryRank, number> = { high: 2, normal: 1, low: 0 }
 const rankOf = (job: HistoryJob) => RANKS[job.opts.rank ?? "normal"]
 const historyQueue: HistoryJob[] = []
-let historyRunning = 0
+const underWay = new Set<HistoryJob>()
 function historyPump() {
-  while (!resting && historyRunning < HISTORY_AT_ONCE && historyQueue.length) {
-    historyRunning++
-    historyQueue.shift()!.run()
-  }
+  while (!resting && underWay.size < HISTORY_AT_ONCE && historyQueue.length) historyQueue.shift()!.run()
   // All dropped as unwanted: the next to come has every try of its own.
-  if (!historyRunning && !historyQueue.length) rests = 0
+  if (!underWay.size && !historyQueue.length) rests = 0
+}
+/** Has `job`, a chart's still in the queue, take the place of one of a lesser rank. */
+function overtake(job: HistoryJob) {
+  if (!historyQueue.includes(job)) return
+  for (const { opts, stop } of underWay) {
+    if (opts.rank !== "high" && !stop!.signal.aborted) return stop!.abort()
+  }
 }
 /** Puts `job` in the queue behind those of its rank. */
 function enqueue(job: HistoryJob) {
@@ -418,17 +431,17 @@ export function history<T>(path: string, opts: HistoryOpts = {}, attempt = 0): P
   return new Promise<T>((resolve, reject) => {
     const unwanted = () => !!opts.wanted && !opts.wanted()
     const run = () => {
-      if (unwanted()) {
-        historyRunning--
-        historyPump()
-        return reject(new Unwanted(path))
-      }
+      if (unwanted()) return reject(new Unwanted(path))
+      underWay.add(job)
       const before = givenUp
-      api<T>(path)
+      const since = performance.now()
+      const { signal } = (job.stop = new AbortController())
+      api<T>(path, signal)
         .then((answer) => {
           lost = rests = 0
           resolve(answer)
         }, (e: unknown) => {
+          if (signal.aborted && performance.now() - since < TIMEOUT) return enqueue(job)
           if (!(e instanceof ApiError)) return reject(e)
           if (e.dropped) lost++
           // Refused, but the refusal came through.
@@ -440,13 +453,14 @@ export function history<T>(path: string, opts: HistoryOpts = {}, attempt = 0): P
           else reject(e)
         })
         .finally(() => {
-          historyRunning--
+          underWay.delete(job)
           historyPump()
         })
     }
     const job: HistoryJob = { run, opts, fail: (e) => reject(unwanted() ? new Unwanted(path) : e) }
     enqueue(job)
     historyPump()
+    if (opts.rank === "high") setTimeout(() => overtake(job), PATIENCE)
   })
 }
 
@@ -606,22 +620,31 @@ async function fill(ids: number[], from: number, to: number): Promise<boolean> {
       if (!(e instanceof Unwanted)) {
         stuck = id
         const { status, dropped } = e as ApiError
-        if (!dropped && status < 500) refusing.add(id)
-        if (!(status >= 400 && status < 500)) settled = false
+        const refused = status >= 400 && status < 500
+        // A proxy's page in its place, a 200, is neither.
+        if (refused || !(status || dropped)) refusing.add(id)
+        if (!refused) settled = false
       }
     }
     if (both) {
       shared.delete(id)
-      strips!.take(id, answer)
+      // Not of one dropped from the queue, which has not failed.
+      if (answer || stuck === id) strips!.take(id, answer)
     }
     return { id, metrics: (answer?.metrics ?? []).slice(-minutes), step: answer?.step ?? 60 }
   }))
   if (failed) return settled
+  const middle = (b: Bucket, step: number) => b.ts * 1000 + (step * 1000) / 2 - hubOffset()
+  // By its middle the hub's last minute is two old at the most. One a little older is of a
+  // clock a few seconds slow, too few to be told (clock.ts), but not for a gap just too wide to
+  // draw to stand on the line for ten minutes.
+  const late = to - Math.max(...answers.flatMap(({ metrics, step }) => metrics.map((b) => middle(b, step)))) - 119_000
+  const slow = late > 0 && late < 6_000 ? late : 0
   const filled = new Map<number, Speeds>()
   for (const { id, metrics, step } of answers) {
     for (const b of metrics) {
       // The hub's stamp, on the browser's clock as the rest of the line is.
-      const at = b.ts * 1000 + (step * 1000) / 2 - hubOffset()
+      const at = middle(b, step) + slow
       if (at < from || at >= to) continue
       const near = (from: number, to: number) => speedHistory.some((e) => e.at - at > from && e.at - at < to)
       // Beside a push, two readings of the same moment.
@@ -738,9 +761,14 @@ export function useNodes() {
       learnClock(list)
       const safe = reuseNodes(previous, safeNodes(list))
       previous = new Map(safe.map((n) => [n.id, n]))
-      lastReceived = performance.now()
+      const now = performance.now()
+      const back = lastReceived && now - lastReceived >= 10_000
+      lastReceived = now
       push(safe, gap)
       gap = refused = false
+      // The hub back is as good as the line back: what failed meanwhile, strips, charts and
+      // files, is asked for again at once, not when its own next try is due.
+      if (back) dispatchEvent(new Event("online"))
       // Not mid-way through a palette change, where a full re-render would stall it.
       whenStill("nodes", () => {
         // In a transition, so the list is rendered in slices between the
@@ -765,12 +793,10 @@ export function useNodes() {
     let saved = false
     let unsaved: { nodes: Node[]; admin?: boolean } | null = null
     const record = (nodes: Node[], admin?: boolean) => {
-      if (saved) {
-        unsaved = { nodes, admin }
-        return
-      }
+      // What may be kept of the nodes meanwhile goes by the list there is now, though.
+      recordNodesSnapshot(nodes, admin, !saved)
+      if (saved) unsaved = { nodes, admin }
       saved = true
-      recordNodesSnapshot(nodes, admin)
     }
     let savedAt = -Infinity
     const save = () => {

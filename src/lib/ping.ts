@@ -132,9 +132,10 @@ const KEPT_KEY = "inkpond:ping"
 type Kept = Omit<PingData, "ping"> & { at: number; ping: [task: number, ts: number, latency: number | null][] }
 keepWithList(KEPT_KEY, (open) => {
   const kept: Record<string, Kept> = {}
-  for (const [key, { data, at }] of cache) {
+  for (const [key, { data, at, failed }] of cache) {
     if (!data?.ping || !open(parseInt(key))) continue
-    kept[key] = { ...data, at, ping: data.ping.map((p) => [p.task_id, p.ts, p.latency === null ? null : Math.round(p.latency * 100) / 100]) }
+    // One that could not be refreshed is due as that page opens.
+    kept[key] = { ...data, at: failed ? at - FRESH : at, ping: data.ping.map((p) => [p.task_id, p.ts, p.latency === null ? null : Math.round(p.latency * 100) / 100]) }
   }
   return kept
 })
@@ -208,7 +209,8 @@ export function withFill(on: boolean) {
   shareFill(on ? {
     due: (id) => {
       const have = cache.get(keyOf(id, 1))
-      return !inflight.has(keyOf(id, 1)) && !(have && younger(have.at, FRESH))
+      // One that failed as well, however long until its own next try: the first fill comes as the hub is back.
+      return !inflight.has(keyOf(id, 1)) && !(have && !have.failed && younger(have.at, FRESH))
     },
     // One that failed is asked for by itself, once a card comes for it that was not waiting yet.
     take: (id, answer) => {
