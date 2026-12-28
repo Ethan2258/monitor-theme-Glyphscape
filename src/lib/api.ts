@@ -295,8 +295,9 @@ export function push(nodes: Node[], gap: boolean, at = Date.now()) {
   if (!(gap || lost || again)) return
   const on = nodes.filter((n) => n.online && n.metrics)
   const were = nodes.filter((n) => !n.online && (n.last_seen_ago ?? Infinity) * 1000 < SPEED_KEPT)
-  // With too many to ask for them all, the line goes without those gone, not without a past.
-  void backfill((on.length + were.length > BACKFILL_MAX ? on : [...on, ...were]).map((n) => n.id), at - SPEED_KEPT, at)
+  // With too many to ask for them all, the line goes without the few gone, not without a past.
+  const few = on.length + were.length > BACKFILL_MAX && were.length < on.length
+  void backfill((few ? on : [...on, ...were]).map((n) => n.id), at - SPEED_KEPT, at)
 }
 
 /** The throughput line of the nodes `ids`: their sum in each entry kept, with its time; `silent` where none of them had a reading. */
