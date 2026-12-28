@@ -252,6 +252,19 @@ const saved = () => (JSON.parse(kept.get("inkpond:nodes") ?? "[]") as { name: st
   await pass(5_000)
   assert.equal(back, 1)
   unmount()
+  // Nor one the page never had: opened while the hub was away, its scene, its globe and
+  // the reader's name had failed as well, and came with their own next tries, a minute apart.
+  list = 502
+  await open()
+  streams.at(-1)!.onclose()
+  await pass(5_000)
+  streams.at(-1)!.onclose()
+  await pass(5_000)
+  assert.equal(back, 1)
+  list = 200
+  await pass(5_000)
+  assert.equal(back, 2, "开页时 hub 不通，第一份列表就是恢复")
+  unmount()
   tab.removeEventListener("online", count)
   console.log("hub 恢复时，失败过的马上再问")
 }
