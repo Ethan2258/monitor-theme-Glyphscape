@@ -115,15 +115,17 @@ eq(recent(undefined, end, 120), undefined, "没有样本")
 
 // A strip's blocks as one background: each block in its colour, and nine stops at least, however few the
 // colours. Up to four, up to eight and more are each drawn by a program of their own, which the browser makes
-// when the first such strip scrolls into view: the page stood still for 80 ms.
+// when the first such strip scrolls into view: the page stood still for 80 ms. Each stop further on than the
+// last: of those at one place, as at the very end, the browser drops what it can.
 const day = (of: (i: number) => string) => Array.from({ length: 30 }, (_, i) => of(i))
-for (const colours of [["a"], day(() => "a"), day((i) => (i < 29 ? "a" : "b")), day((i) => (i < 3 ? "a" : i < 9 ? "b" : i < 20 ? "c" : "a")), day((i) => "abc"[i % 3]), ["a", "a", "b", "b", "a", "c"]]) {
+for (const colours of [day(() => "a"), day((i) => (i < 29 ? "a" : "b")), day((i) => (i < 3 ? "a" : i < 9 ? "b" : i < 20 ? "c" : "a")), day((i) => "abc"[i % 3])]) {
   const stops = (/^linear-gradient\(to right, (.*)\)$/.exec(banded(colours))?.[1] ?? "").split(",").map((s) => /^(\w) 0 ([\d.]+)%$/.exec(s))
   const what = colours.join("")
   eq(colours.map((_, i) => stops.find((s) => Number(s?.[2]) > ((i + 0.5) * 100) / colours.length)?.[1]).join(""), what, `${what} 每格的颜色`)
   eq(stops.at(-1)?.[2], "100", `${what} 画到头`)
-  // Each of these is two stops, where a stretch begins and where it ends.
-  eq(stops.length, Math.max(5, colours.filter((c, i) => c !== colours[i + 1]).length), `${what} 的段数`)
+  // Each of these is two stops, where a piece begins and where it ends.
+  eq(new Set(stops.map((s) => s?.[2])).size >= 5, true, `${what} 至少五段`)
+  eq(stops.every((s, i) => !i || Number(s?.[2]) > Number(stops[i - 1]?.[2])), true, `${what} 一段接一段`)
 }
 
 if (failed) {

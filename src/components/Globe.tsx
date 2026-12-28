@@ -61,6 +61,12 @@ const DEPTHS = 6
 const TONES = 12
 /** How long a count takes to go, or to come, and a bead to grow under the pointer (ms). */
 const EASE = 110
+/**
+ * As opaque as a marker gets. A picture laid down whole and one laid down see-through are drawn by
+ * two programs on the graphics card: the second was made as the first marker came near the edge,
+ * some seconds in, and the page stood still for 90 ms.
+ */
+const WHOLE = 0.99
 
 type Colors = { fg: string; globe: string; land: string; marker: string; offline: string; dark: boolean; wraith: boolean }
 
@@ -471,7 +477,7 @@ export function Globe({ countries, selected, onPick, late = false }: {
           ctx.ellipse(x, y, wide * z, wide, Math.atan2(-vy, vx), 0, Math.PI * 2)
           ctx.stroke()
         }
-        ctx.globalAlpha = near
+        ctx.globalAlpha = Math.min(near, WHOLE)
         if (colors.dark && m.online > 0) {
           const glow = bead * 4.5
           ctx.drawImage(stage.glow, x - glow, y - glow, glow * 2, glow * 2)
@@ -536,7 +542,7 @@ export function Globe({ countries, selected, onPick, late = false }: {
         if (!mark.shown || !mark.alpha || !b.near) continue
         const at = countSpot(b, mark.shown, px)
         const x = at.x + at.width / 2
-        ctx.globalAlpha = b.near * mark.alpha
+        ctx.globalAlpha = Math.min(b.near * mark.alpha, WHOLE)
         ctx.strokeStyle = stage!.paint
         ctx.strokeText(String(b.count), x, at.y)
         ctx.fillStyle = colors.fg

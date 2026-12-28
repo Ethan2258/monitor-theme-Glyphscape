@@ -4,7 +4,7 @@ import { useArrival } from "@/lib/arrive"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter } from "@/lib/detail-cache"
 import { useHubOffset } from "@/lib/clock"
 import { pct } from "@/lib/format"
-import { blockTier, shortNames, type Tone } from "@/lib/latency"
+import { banded, blockTier, shortNames, type Tone } from "@/lib/latency"
 import { answersSeen, entryOf, keyOf, listen, listenAll, load, probeLines, SLOTS, TICK, want, watch, type PingEntry, type ProbeLine } from "@/lib/ping"
 import { cn } from "@/lib/utils"
 
@@ -118,19 +118,18 @@ const TONES: Record<Tone, [faint: string, deep?: string]> = {
 }
 
 /**
- * The strip's blocks as one background, each stretch of a colour a stop of it;
- * the hairlines between them are cut out (`.strip`, index.css). An element to a
- * block made them nearly half of all there is on the page, each laid out before
- * the first paint and styled anew with every change of palette.
+ * The strip's blocks as one background; the hairlines between them are cut out
+ * (`.strip`, index.css). An element to a block made them nearly half of all there
+ * is on the page, each laid out before the first paint and styled anew with every
+ * change of palette.
  */
-function blocks({ slots, clear }: ProbeLine) {
-  const colours = slots.map((v) => {
-    const { tone, depth } = blockTier(v, clear)
-    return (depth && TONES[tone][1]) || TONES[tone][0]
-  })
-  const stops = colours.flatMap((colour, i) => (colour === colours[i + 1] ? [] : `${colour} 0 ${((i + 1) * 100) / SLOTS}%`))
-  return `linear-gradient(to right, ${stops.join()})`
-}
+const blocks = ({ slots, clear }: ProbeLine) =>
+  banded(
+    slots.map((v) => {
+      const { tone, depth } = blockTier(v, clear)
+      return (depth && TONES[tone][1]) || TONES[tone][0]
+    }),
+  )
 
 /** The latest reading's own: ink while the line is about as it is when clear, the strip's colour once it is not. */
 function latencyTone({ latest, clear }: ProbeLine): string {
