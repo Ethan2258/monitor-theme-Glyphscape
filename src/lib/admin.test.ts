@@ -70,6 +70,23 @@ recordKept()
 assert.equal(kept.size, 0)
 assert.equal(lasting.size, 0)
 
+// No room for the newer one, the older goes: it would pass for what was on screen.
+recordMeSnapshot({ authed: false, public_page: true })
+recordNodesSnapshot(nodes)
+recordKept()
+assert.deepEqual([kept.has("inkpond:nodes"), lasting.has("inkpond:days")], [true, true])
+{
+  const room = [sessionStorage.setItem, localStorage.setItem]
+  sessionStorage.setItem = localStorage.setItem = () => {
+    throw new DOMException("full", "QuotaExceededError")
+  }
+  recordNodesSnapshot(nodes)
+  recordKept()
+  assert.deepEqual([[...kept.keys()], [...lasting.keys()]], [["inkpond:me"], []])
+  ;[sessionStorage.setItem, localStorage.setItem] = room
+}
+recordMeSnapshot({ authed: true, public_page: false })
+
 // How far down the page was says nothing of any node, and is kept all the same.
 keepWithList("inkpond:left", () => 700, "always")
 recordKept()

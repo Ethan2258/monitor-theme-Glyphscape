@@ -699,6 +699,68 @@ console.log("throughput is kept per node")
   console.log("one that does not answer is asked first, and alone")
 }
 
+// A page of a proxy's own in place of the history is no refusal of the hub's: the line
+// went without until that machine left the list, or ten minutes of pushes had drawn it.
+{
+  const clock = Date.now
+  let now = Date.now()
+  Date.now = () => now
+  let html = true
+  let asked = 0
+  globalThis.fetch = (async () => {
+    asked++
+    return { ok: true, status: 200, json: async () => (html ? JSON.parse("<html>") : { step: 60, metrics: Array.from({ length: 12 }, (_, i) => ({ ts: Math.floor(now / 1000) - 60 - i * 60, net_rx: 1, net_tx: 1 })) }) }
+  }) as unknown as typeof fetch
+  const { push, speedHistory, isFilling } = (await import("./api.ts" + "?html")) as typeof import("./api.ts")
+  const pushed = async (gap = false) => {
+    push([live(78, 1)], gap, now)
+    while (isFilling()) await new Promise((r) => setTimeout(r, 1))
+    now += 2_000
+  }
+  await pushed(true)
+  assert.deepEqual([asked, speedHistory.length], [1, 1])
+  html = false
+  for (let i = 0; i < 31; i++) await pushed()
+  assert.equal(asked, 2, "一分钟后再问一次")
+  assert.ok(speedHistory.length > 31 + 8)
+  Date.now = clock
+  console.log("a proxy's page is no refusal")
+}
+
+// Two queries the hub leaves unanswered held both places for as long as they are tried, two
+// minutes each. A chart someone has opened takes one after a few seconds; what it takes the
+// place of is asked for again behind it, and there are never more than two at once.
+{
+  const timer = globalThis.setTimeout
+  globalThis.setTimeout = ((fn: () => void, ms = 0) => timer(fn, ms / 100)) as typeof setTimeout
+  let hangs = true
+  let under = 0
+  let most = 0
+  const asked: string[] = []
+  globalThis.fetch = (async (url: string, { signal }: RequestInit) => {
+    asked.push(url.replace("/api/", ""))
+    most = Math.max(most, ++under)
+    try {
+      if (hangs && !url.includes("chart")) await new Promise((_, reject) => signal!.addEventListener("abort", () => reject(signal!.reason)))
+      return { ok: true, status: 200, json: async () => url }
+    } finally {
+      under--
+    }
+  }) as unknown as typeof fetch
+  const { history } = (await import("./api.ts" + "?overtake")) as typeof import("./api.ts")
+  const strip = history("/strip")
+  const fill = history("/fill", { rank: "low" })
+  const more = history("/more")
+  const charts = Promise.all([history("/chart1", { rank: "high" }), history("/chart2", { rank: "high" })])
+  assert.equal(await Promise.race([charts.then(() => "到了"), new Promise((r) => timer(() => r("还在等"), 1_000))]), "到了")
+  hangs = false
+  // Each has its answer in the end, though the first two were given up once.
+  assert.deepEqual(await Promise.race([Promise.all([strip, fill, more]), new Promise((r) => timer(() => r("还在等"), 1_000))]), ["/api/strip", "/api/fill", "/api/more"])
+  assert.deepEqual([most, asked.slice(0, 2), asked.filter((url) => url.startsWith("chart"))], [2, ["strip", "fill"], ["chart1", "chart2"]])
+  globalThis.setTimeout = timer
+  console.log("a chart does not wait for two that hang")
+}
+
 // The stream need not break where the time does: a machine asleep for five minutes,
 // or its clock set ahead, goes on with the next push, and the line had a hole.
 {
@@ -766,11 +828,13 @@ console.log("throughput is kept per node")
 {
   const clock = Date.now
   let hub = clock()
+  /** How far the hub's clock is behind the browser's: less than the five seconds that count as none (clock.ts). */
+  let slow = 0
   Date.now = () => hub
-  globalThis.fetch = (async () => ({ ok: true, status: 200, json: async () => ({ step: 60, metrics: Array.from({ length: 13 }, (_, i) => ({ ts: (Math.floor((hub - 30_000) / 60_000) - 1 - i) * 60, net_rx: 1, net_tx: 1 })) }) })) as unknown as typeof fetch
+  globalThis.fetch = (async () => ({ ok: true, status: 200, json: async () => ({ step: 60, metrics: Array.from({ length: 13 }, (_, i) => ({ ts: (Math.floor((hub - slow - 30_000) / 60_000) - 1 - i) * 60, net_rx: 1, net_tx: 1 })) }) })) as unknown as typeof fetch
   const { backfill, sample, speedHistory, widestGap } = (await import("./api.ts" + "?away")) as typeof import("./api.ts")
   let t0 = Math.floor(hub / 60_000) * 60_000
-  for (const away of [121, 125, 130, 140]) for (let s = 0; s < 60; s += 3) {
+  for (slow of [0, 1_000, 4_900, -4_900]) for (const away of [121, 125, 130, 140, 190]) for (let s = 0; s < 60; s += 1.5) {
     t0 += 20 * 60_000
     speedHistory.length = 0
     const left = t0 + s * 1000
@@ -779,8 +843,9 @@ console.log("throughput is kept per node")
     sample([live(1, 1)], hub)
     await backfill([1], hub - SPEED_KEPT, hub)
     // As far apart as wake.ts draws a line.
-    assert.ok(widestGap(left - 1_000, hub + 1) < 120_000, `离开 ${away} 秒，第 ${s} 秒走的：空 ${widestGap(left - 1_000, hub + 1) / 1000} 秒`)
+    assert.ok(widestGap(left - 1_000, hub + 1) < 120_000, `hub 慢 ${slow} 毫秒，离开 ${away} 秒，第 ${s} 秒走的：空 ${widestGap(left - 1_000, hub + 1) / 1000} 秒`)
   }
+  slow = 0
   // But no second reading of a moment there is one of: the hub's, a second after the last push, bent the line there.
   speedHistory.length = 0
   hub = (t0 += 20 * 60_000) + 200_000
@@ -788,6 +853,13 @@ console.log("throughput is kept per node")
   sample([live(1, 1)], hub)
   await backfill([1], hub - SPEED_KEPT, hub)
   assert.deepEqual(speedHistory.map(({ at }) => (at - t0) / 1000).filter((s) => s > 20), [21, 23, 25, 27, 29, 90, 200])
+  // Nor any where the page was hidden for less than a minute, between two pushes close on either side.
+  speedHistory.length = 0
+  hub = (t0 += 20 * 60_000) + 200_000
+  for (let at = t0 - 59_000; at <= hub; at += 2_000) if (at <= t0 + 11_000 || at >= t0 + 55_000) sample([live(1, 1)], at)
+  await backfill([1], hub - SPEED_KEPT, hub)
+  assert.deepEqual(speedHistory.map(({ at }) => (at - t0) / 1000).filter((s) => s > 8 && s < 58), [9, 11, 55, 57])
+  assert.ok(speedHistory[0].at < t0 - 500_000, "前面缺的补上了")
   Date.now = clock
   console.log("two minutes away leave no hole")
 }

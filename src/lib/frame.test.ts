@@ -113,6 +113,12 @@ recordKept()
 cards = []
 recordKept()
 assert.deepEqual(JSON.parse(tab.get("inkpond:rooms")!), [[1, 110.5], [2, 254]])
+// As tall as they are when the page is left, not as when the list was last noted down.
+cards = [{ id: 1, top: -400, height: 90 }]
+recordKept()
+assert.deepEqual(JSON.parse(tab.get("inkpond:rooms")!), [[1, 90]])
+cards = [{ id: 1, top: -400, height: 110.5 }, { id: 2, top: 20, height: 254 }]
+recordKept()
 type Again = typeof import("./frame.ts")
 const again = (await import("./frame.ts" + "?again")) as Again
 assert.deepEqual([again.cardRoom(1), again.cardRoom(2), again.cardRoom(3)], [110.5, 254, 328])
@@ -168,12 +174,18 @@ delete parts.node
   const leaves: (() => void)[] = []
   Object.assign(document, { addEventListener: () => {} })
   Object.assign(globalThis, { addEventListener: (_: string, leave: () => void) => leaves.push(leave) })
-  const { noteList, useFrame: show } = (await import("./frame.ts" + "?hooks")) as Again
+  const { cardRoom, noteList, useFrame: show } = (await import("./frame.ts" + "?hooks")) as Again
   saved.delete(KEY)
   show(null)
   noteList()
   assert.equal(saved.has(KEY), false, "还没有列表")
   show(page)
+  noteList()
+  // Each of its cards too, for the way back.
+  cards = [{ id: 1, top: -400, height: 120 }, { id: 2, top: 20, height: 254 }]
+  noteList()
+  cards = null
+  assert.deepEqual([cardRoom(1), cardRoom(2)], [120, 254])
   noteList()
   parts.node = 148
   show({ node: 3, scene: "wraith" })

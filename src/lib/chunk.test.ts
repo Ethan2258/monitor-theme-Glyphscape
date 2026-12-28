@@ -67,9 +67,18 @@ assert.equal(calls, 2)
     assert.equal(tries, 1)
     await new Promise((r) => setTimeout(r, 170))
     assert.ok(tries >= 2, "tried again after the first wait")
-    const was = tries
+    // At once as the connection is back, long before its wait is over.
+    let asked = 0
+    const off = persist(chunk<string>(async () => {
+      asked++
+      throw new TypeError("gone")
+    }), () => assert.fail("never here"), 60_000)
+    await new Promise((r) => setTimeout(r, 5))
+    assert.equal(asked, 1)
     page.dispatchEvent(new Event("online"))
-    assert.ok(tries >= was, "and at once when the connection is back")
+    await new Promise((r) => setTimeout(r, 5))
+    assert.equal(asked, 2)
+    off()
     stop()
     await new Promise((r) => setTimeout(r, 20))
     const last = tries
@@ -97,10 +106,13 @@ assert.equal(calls, 2)
 {
   let down = true
   const had: string[] = []
-  const links = ["/assets/Globe-1.js", "/assets/OsIcon-1.js"].map((href) => ({ href }))
+  // Nor the panel's own, fetched ahead as well (admin.ts), which is none of these.
+  const links = ["/assets/Globe-1.js", "/assets/OsIcon-1.js", "/admin/assets/index-1.js"].map((href) => ({ href }))
+  const of = /^link\[rel=modulepreload\](?:\[href\^="(.*)"\])?$/
   Object.assign(globalThis, {
-    document: { hidden: false, querySelectorAll: (what: string) => (what.startsWith("link[rel=modulepreload]") ? links : []) },
-    fetch: async (url: string) => {
+    document: { hidden: false, querySelectorAll: (what: string) => links.filter(({ href }) => of.test(what) && href.startsWith(of.exec(what)![1] ?? "")) },
+    fetch: async (url: string, init?: RequestInit) => {
+      assert.ok(init?.signal, "没有时限，断掉的连接会一直占着")
       if (down) throw new TypeError("Failed to fetch")
       had.push(url)
       return new Response("")
@@ -116,7 +128,7 @@ assert.equal(calls, 2)
   await assert.rejects(globe.load(), "还断着")
   down = false
   assert.equal(await globe.load(), "globe")
-  assert.deepEqual([tries, had], [3, links.map((link) => link.href)])
+  assert.deepEqual([tries, had], [3, ["/assets/Globe-1.js", "/assets/OsIcon-1.js"]])
   // One that comes the first time has nothing else fetched for it.
   had.length = 0
   await chunk(async () => "tip").load()

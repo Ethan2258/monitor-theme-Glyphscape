@@ -31,12 +31,14 @@ let day = (): Answer => ({ ping: answers(61, 106), probes: {}, loss: {}, step: 1
 let gate: Promise<void> | null = null
 let stripGate: Promise<void> | null = null
 let broken: false | "strip" | "day" | "both" = false
+/** Nodes whose history never comes. */
+const lost = new Set<number>()
 globalThis.fetch = (async (url: string) => {
   asked.push(url.replace(/^\/api\/nodes\//, "").replace(/\/metrics\?series=ping&hours=(\d+).*/, "/$1"))
   const whole = url.includes("hours=24")
   const held = whole ? gate : stripGate
   // Read as it is asked, whatever changes while it waits.
-  const fails = broken === "both" || broken === (whole ? "day" : "strip")
+  const fails = broken === "both" || broken === (whole ? "day" : "strip") || lost.has(Number(/nodes\/(\d+)/.exec(url)![1]))
   if (held) await held
   if (fails) return { ok: false, status: 502, headers: new Headers(), text: async () => "" }
   return { ok: true, status: 200, json: async () => (whole ? day() : strip()) }
@@ -447,6 +449,12 @@ const on = (p: Ping, id: number, hours = 1) => {
   recordNodesSnapshot([{ id: 35, public: true }])
   recordKept()
   assert.doesNotMatch(session.get("inkpond:ping")!, /metrics|net_rx/)
+  // Asked for at once, though it failed a moment ago: loaded again as the hub came back, the page had the old strips for a minute.
+  const soon = await open()
+  asked = []
+  on(soon, 35)
+  await settled()
+  assert.deepEqual(asked, ["35/1"])
   const next = await open()
   assert.equal(shown(next, 35).latest, 205)
   asked = []
@@ -574,6 +582,45 @@ const on = (p: Ping, id: number, hours = 1) => {
   await backfill([46], now() - 600_000, now())
   assert.deepEqual(asked, [`46${both}&series=metrics`])
   console.log("曲线和延迟条一次问完")
+}
+
+// One machine whose history never comes has the line's minutes of the others dropped from
+// the queue. Theirs did not fail for that: counted as if it had, after the hub had been away
+// for forty seconds their strips stood still for eleven minutes.
+{
+  const { backfill, speedHistory } = await import("./api.ts")
+  saved.clear()
+  speedHistory.length = 0
+  const p = await open()
+  p.withFill(true)
+  const cards = [71, 72, 73].map((id) => on(p, id))
+  await settled()
+  ahead += 61_000
+  lost.add(70)
+  asked = []
+  await backfill([70, 71, 72, 73], now() - 600_000, now())
+  assert.ok(!asked.some((url) => url.startsWith("73/")), asked.join())
+  assert.equal(p.entryOf("73:1")!.failed, false)
+  asked = []
+  p.load(73, 1)
+  await settled()
+  assert.deepEqual(asked, ["73/1"], "卡片下一次看时就问")
+  cards.forEach((fn) => fn())
+
+  // What failed while the hub was away comes with the first fill after it, and does not wait for its own next try.
+  broken = "both"
+  on(p, 74)
+  await settled()
+  broken = false
+  assert.equal(p.entryOf("74:1")!.failed, true)
+  asked = []
+  speedHistory.length = 0
+  await backfill([74], now() - 600_000, now())
+  assert.equal(asked[0], "74/metrics?hours=1&points=60")
+  assert.equal(p.entryOf("74:1")!.failed, false)
+  p.withFill(false)
+  lost.clear()
+  console.log("没轮到的不算失败，失败的跟着下一次补取")
 }
 
 // The stylesheet cuts a strip into as many blocks as there are colours in it.

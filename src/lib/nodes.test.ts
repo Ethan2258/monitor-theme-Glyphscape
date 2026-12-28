@@ -38,7 +38,7 @@ const kept = new Map<string, string>()
 const store = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) }
 const page = Object.assign(new EventTarget(), { hidden: false, querySelectorAll: () => [] })
 const tab = new EventTarget()
-const streams: { onmessage: (event: { data: string }) => void; readyState: number }[] = []
+const streams: { onmessage: (event: { data: string }) => void; onclose: () => void; readyState: number }[] = []
 Object.assign(globalThis, {
   sessionStorage: store,
   localStorage: store,
@@ -46,10 +46,12 @@ Object.assign(globalThis, {
   location: { protocol: "https:", host: "hub" },
   addEventListener: tab.addEventListener.bind(tab),
   removeEventListener: tab.removeEventListener.bind(tab),
+  dispatchEvent: tab.dispatchEvent.bind(tab),
   WebSocket: class {
     static OPEN = 1
     readyState = 1
     onmessage = () => {}
+    onclose = () => {}
     constructor() {
       streams.push(this)
     }
@@ -178,5 +180,49 @@ const saved = () => (JSON.parse(kept.get("inkpond:nodes") ?? "[]") as { name: st
   assert.equal(api.isFilling(), true)
   unmount()
   console.log("列表不来时，延迟条自己去问")
+}
+
+// A machine made private while the page is open: whether its answers may be kept goes by the
+// list on screen, not by the first, though that is written only as the page is left. Its day
+// was written to the browser's storage again an hour later.
+{
+  kept.clear()
+  const { mayKeep } = await import("./admin.ts")
+  await open()
+  assert.equal(mayKeep(1), true)
+  streams.at(-1)!.onmessage({ data: JSON.stringify({ nodes: [{ ...nodes("首个")[0], public: false }] }) })
+  await pass()
+  assert.equal(mayKeep(1), false)
+  assert.deepEqual(saved(), ["首个"], "不是每次推送都写")
+  unmount()
+  assert.deepEqual(saved(), [])
+  console.log("改成不公开以后，新来的也不留")
+}
+
+// The hub back after ten seconds and more without a list counts as the line back: whatever
+// failed meanwhile, strips, charts or a scene's file, is asked for again then. Where a proxy
+// refuses the stream, a list every five seconds is all there is, and no such thing.
+{
+  let back = 0
+  const count = () => void back++
+  tab.addEventListener("online", count)
+  const { now } = await open()
+  streams.at(-1)!.onclose()
+  for (let i = 0; i < 4; i++) {
+    await pass(5_000)
+    if (i) streams.at(-1)!.onclose()
+  }
+  assert.equal(back, 0, "列表没有断过")
+  list = 502
+  for (let i = 0; i < 4; i++) await pass(5_000)
+  assert.equal(back, 0)
+  list = 200
+  await pass(5_000)
+  assert.deepEqual([now().error, back], [null, 1])
+  await pass(5_000)
+  assert.equal(back, 1)
+  unmount()
+  tab.removeEventListener("online", count)
+  console.log("hub 恢复时，失败过的马上再问")
 }
 mock.timers.reset()
