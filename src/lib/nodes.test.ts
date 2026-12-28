@@ -27,11 +27,12 @@ Object.assign(globalThis, {
       inTransition = false
     },
     useSyncExternalStore: () => 0,
+    useRef: (current: unknown) => ({ current }),
   },
 })
 registerHooks({
   resolve: (name, context, next) =>
-    name === "react" ? { url: "data:text/javascript,export const { useState, useEffect, startTransition, useSyncExternalStore } = globalThis.react", shortCircuit: true } : next(name, context),
+    name === "react" ? { url: "data:text/javascript,export const { useState, useEffect, useRef, startTransition, useSyncExternalStore } = globalThis.react", shortCircuit: true } : next(name, context),
 })
 
 mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_800_000_000_000 })
@@ -126,7 +127,8 @@ const saved = () => (JSON.parse(kept.get("inkpond:nodes") ?? "[]") as { name: st
 // transition it came a second or two late on a machine the scene kept busy. All
 // others wait their turn, the first after a reload too, which has the last one to show.
 {
-  kept.clear()
+  // Kept in memory as well, by a module these pages share.
+  ;(await import("./admin.ts")).clearSnapshots()
   await open()
   assert.equal(listWaited, false, "空白页上的第一份列表排在动画后面")
   push("第二份")

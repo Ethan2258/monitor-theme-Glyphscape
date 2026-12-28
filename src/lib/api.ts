@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useState } from "react"
+import { startTransition, useEffect, useRef, useState } from "react"
 
 import { keepWithList, readKept, readNodesSnapshot, recordKept, recordNodesSnapshot } from "./admin.ts"
 import { hubOffset, learnClock } from "./clock.ts"
@@ -742,6 +742,8 @@ export function useNodes() {
   // False while the list is still the snapshot of an earlier page, which lacks
   // the nodes only an operator sees: one missing from it may yet arrive.
   const [fresh, setFresh] = useState(false)
+  /** Whether the page opened with a list to show. */
+  const shown = useRef(!!nodes)
 
   useEffect(() => {
     let socket: WebSocket | null = null
@@ -757,6 +759,7 @@ export function useNodes() {
     // When the last list arrived, by either path: by a clock nobody can set.
     let lastReceived = 0
     let previous = new Map<number, Node>()
+    let blank = !shown.current
     const receive = (list: Node[]) => {
       learnClock(list)
       const safe = reuseNodes(previous, safeNodes(list))
@@ -771,14 +774,17 @@ export function useNodes() {
       if (back) dispatchEvent(new Event("online"))
       // Not mid-way through a palette change, where a full re-render would stall it.
       whenStill("nodes", () => {
-        // In a transition, so the list is rendered in slices between the
-        // scenes' frames rather than as one long task: the first, at 1 ms a card
-        // on a desktop and several times that on a phone, took 77 ms for 30
-        // nodes and 147 ms for 100; then each push.
-        startTransition(() => {
+        const show = () => {
           setNodes(safe)
           setFresh(true)
-        })
+        }
+        // In a transition, so a push is rendered in slices between the scenes'
+        // frames rather than as one long task. But the first onto a blank page
+        // at once, the few rows in view (NodeList): where the scene took all the
+        // time there was, the page stayed blank a second or two longer.
+        if (blank) show()
+        else startTransition(show)
+        blank = false
         setError(null)
         setClosed(0)
       })
