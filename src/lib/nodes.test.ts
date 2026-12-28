@@ -6,16 +6,26 @@ import { mock } from "node:test"
 
 // The hook runs on a stand-in for React: its states in the order it asks for them, its effect at once.
 let states: unknown[] = []
+/** Whether the list was last set in a transition, which waits its turn behind the scenes' frames. */
+let inTransition = false
+let listWaited: boolean | null = null
 let unmount = () => {}
 Object.assign(globalThis, {
   react: {
     useState: (first: unknown) => {
       const mine = states
       const i = mine.push(typeof first === "function" ? first() : first) - 1
-      return [mine[i], (next: unknown) => void (mine[i] = typeof next === "function" ? next(mine[i]) : next)]
+      return [mine[i], (next: unknown) => {
+        if (!i) listWaited = inTransition
+        mine[i] = typeof next === "function" ? next(mine[i]) : next
+      }]
     },
     useEffect: (fn: () => () => void) => void (unmount = fn()),
-    startTransition: (fn: () => void) => fn(),
+    startTransition: (fn: () => void) => {
+      inTransition = true
+      fn()
+      inTransition = false
+    },
     useSyncExternalStore: () => 0,
   },
 })
@@ -110,6 +120,23 @@ const saved = () => (JSON.parse(kept.get("inkpond:nodes") ?? "[]") as { name: st
   unmount()
   assert.deepEqual(saved(), ["第四份"])
   console.log("离开时留下最后一份列表")
+}
+
+// The first list, where there is nothing on the page yet, is drawn at once: in a
+// transition it came a second or two late on a machine the scene kept busy. All
+// others wait their turn, the first after a reload too, which has the last one to show.
+{
+  kept.clear()
+  await open()
+  assert.equal(listWaited, false, "空白页上的第一份列表排在动画后面")
+  push("第二份")
+  await pass(2_000)
+  assert.equal(listWaited, true)
+  unmount()
+  await open()
+  assert.equal(listWaited, true, "刷新后已有列表可看，不必抢在动画前面")
+  unmount()
+  console.log("空白页上的第一份列表马上画")
 }
 
 // Every refusal counts: the page asks who it is talking to at each, and only the second is an error.
