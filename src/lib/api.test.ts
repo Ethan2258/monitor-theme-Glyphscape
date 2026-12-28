@@ -654,6 +654,31 @@ console.log("throughput is kept per node")
   console.log("the line has those gone within it as well")
 }
 
+// The hub is through with another minute while the fill is under way: those asked for
+// after it have one more than those before, and their sum alone was a dip that never
+// happened. One silent of its own accord, as a machine just gone, takes none from the rest.
+{
+  const minute = Math.floor(Date.now() / 60_000) * 60
+  let page = 0
+  /** How many of three machines are in each of the last minutes, two to four ago, with the answers coming in the order of `silent`: since when each has none. */
+  const parts = async (...silent: [id: number, minutes: number][]) => {
+    const { push, speedHistory, isFilling } = (await import("./api.ts" + `?minute${page++}`)) as typeof import("./api.ts")
+    globalThis.fetch = (async (url: string) => {
+      const at = silent.findIndex(([id]) => url.includes(`/nodes/${id}/`))
+      await new Promise((r) => setTimeout(r, 20 * at))
+      return { ok: true, status: 200, headers: new Headers(), text: async () => "", json: async () => ({ step: 60, metrics: Array.from({ length: 12 }, (_, i) => ({ ts: minute - 60 * (12 - i), net_rx: 1, net_tx: 1 })).slice(0, 13 - silent[at][1]) }) }
+    }) as unknown as typeof fetch
+    push(silent.map(([id]) => live(id, 1)), true, minute * 1000 + 45_000)
+    while (isFilling()) await new Promise((r) => setTimeout(r, 1))
+    return [2, 3, 4].map((ago) => speedHistory.find((e) => e.at === (minute - 60 * ago + 30) * 1000)?.speeds.size)
+  }
+  assert.deepEqual(await parts([61, 2], [62, 2], [63, 2]), [3, 3, 3])
+  assert.deepEqual(await parts([61, 3], [62, 2], [63, 2]), [undefined, 3, 3], "先答的还没有这一分钟")
+  assert.deepEqual(await parts([61, 2], [62, 3], [63, 2]), [2, 3, 3], "中间一台自己停了")
+  assert.deepEqual(await parts([61, 9], [62, 2], [63, 2]), [2, 2, 2], "最先答的早就停了")
+  console.log("a minute not all of them were asked for is left out")
+}
+
 // One machine whose history does not come leaves the others' of no use. Asked for in
 // their midst, it had all 47 asked for again each minute; it is asked first, and once.
 // Left unanswered through every try, it is not asked for again until the stream has broken:
