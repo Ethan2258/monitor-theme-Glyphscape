@@ -262,6 +262,9 @@
      them apart), nor does Chrome before 131, which keeps its own blue. */
   body::selection { background: color-mix(in srgb, var(--foreground) 18%, transparent); }
   @supports not (-webkit-app-region: none) {
+    /* There whether the page fills the window or not: Safari's engine crashed where one
+       that did not made way for one that did, and the bar came in the midst of that. */
+    html { overflow-y: scroll; }
     ::selection { background: color-mix(in srgb, var(--foreground) 18%, transparent); }
   }
 }

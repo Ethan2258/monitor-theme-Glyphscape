@@ -253,11 +253,17 @@ function useNodeRoute() {
       const from = current.current.id
       const next = { ...current.current, ...routeOf() }
       current.current = next
-      if (from === null && next.id !== null) leaveList()
+      if (from === null) leaveList()
       entry.current = entryKey()
-      if (next.id === from) return setRoute(next)
       const back = next.id === null
-      const top = back ? (scrolls.current.get(entry.current) ?? (history.state as EntryState)?.scroll ?? 0) : 0
+      const left = scrolls.current.get(entry.current) ?? (history.state as EntryState)?.scroll
+      if (next.id === from) {
+        setRoute(next)
+        // Past a node's page to another visit to the list, two steps at once: to where that one was left.
+        if (back && left !== undefined) returnTo(left)
+        return
+      }
+      const top = back ? (left ?? 0) : 0
       next.arrival = { top, focus: back ? from : "title", charts: next.tab === "latency" }
       swapPage(() => setRoute(next))
     }
@@ -782,7 +788,7 @@ export default function App() {
           Above the list, which the header's menus can reach down over. */}
       <div ref={headRef} className={cn("scene-band relative isolate z-10", activeScene === "wraith" && "tall-scene")}>
         {known && <SceneStage hostRef={headRef} late={blind} scene={activeScene} feed={settings.pond_feed} fish={settings.pond_fish} />}
-        <header className="relative z-20 mx-auto flex w-full max-w-[1320px] items-center gap-1 px-4 py-4 sm:px-6">
+        <header className="relative z-20 mx-auto flex w-full max-w-[82.5rem] items-center gap-1 px-4 py-4 sm:px-6">
           {/* The site name is the way back to the list. The icon follows the
               scene unless the operator has uploaded a site icon in the panel. */}
           <button
@@ -821,7 +827,7 @@ export default function App() {
         </header>
 
         {notice && (
-          <div className="relative mx-auto w-full max-w-[1320px] px-4 sm:px-6">
+          <div className="relative mx-auto w-full max-w-[82.5rem] px-4 sm:px-6">
             {/* The operator's words to every visitor. Plain text, as typed. */}
             <Card className="items-start gap-2.5 bg-card px-4 py-3 text-sm">
               <RippleIcon className="mt-0.5 size-4 shrink-0 text-marker" />
@@ -851,7 +857,7 @@ export default function App() {
       </div>
 
       {/* `nodes`: where the skip link lands; focusable by script only. */}
-      <main ref={listRef} id="nodes" tabIndex={-1} className="mx-auto w-full max-w-[1320px] flex-1 scroll-mt-4 px-4 pb-10 outline-none sm:px-6">
+      <main ref={listRef} id="nodes" tabIndex={-1} className="mx-auto w-full max-w-[82.5rem] flex-1 scroll-mt-4 px-4 pb-10 outline-none sm:px-6">
         {/* The list page's title, for a screen reader's outline; a node page
             has the node's name (NodeHead). */}
         {open === null && <h1 className="sr-only">{siteName || "Monitor"} · 节点列表</h1>}
@@ -925,7 +931,7 @@ export default function App() {
         </div>
       </main>
 
-      <footer ref={footRef} className="mx-auto w-full max-w-[1320px] px-4 pt-4 pb-10 text-center text-xs text-muted-foreground sm:px-6">
+      <footer ref={footRef} className="mx-auto w-full max-w-[82.5rem] px-4 pt-4 pb-10 text-center text-xs text-muted-foreground sm:px-6">
         {settings.footer.trim() && <p className="mb-1 break-words">{settings.footer.trim()}</p>}
         {/* What the amounts of the overview and the list are counted at. */}
         {open === null && priced && <p className="tnum mb-1">{rateLine(rates)}</p>}

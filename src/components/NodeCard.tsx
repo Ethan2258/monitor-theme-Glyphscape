@@ -457,7 +457,7 @@ export function CardFrame({ height = 0, usual = 0, strips, price }: { height?: n
   )
 }
 
-const HEAD = "relative mx-auto w-full max-w-[1320px] px-4 pt-2 pb-8 sm:px-6 sm:pb-10 lg:pt-4 lg:pb-12 [.tall-scene_&]:pb-15 [.tall-scene_&]:sm:pb-16 [.tall-scene_&]:lg:pb-20"
+const HEAD = "relative mx-auto w-full max-w-[82.5rem] px-4 pt-2 pb-8 sm:px-6 sm:pb-10 lg:pt-4 lg:pb-12 [.tall-scene_&]:pb-15 [.tall-scene_&]:sm:pb-16 [.tall-scene_&]:lg:pb-20"
 const NAME = "min-w-0 text-2xl font-medium tracking-tight break-words sm:text-4xl"
 
 /** The way back to the list, over a node's name. */

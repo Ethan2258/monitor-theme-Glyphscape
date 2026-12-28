@@ -759,12 +759,13 @@ console.log("throughput is kept per node")
   assert.deepEqual(await Promise.race([Promise.all([strip, more]), new Promise((r) => timer(() => r("还在等"), 1_000))]), ["/api/strip", "/api/more"])
   assert.deepEqual([most, asked], [2, ["strip", "fill", "chart1", "chart2", "more", "strip"]])
   assert.equal(await Promise.race([fill, new Promise((r) => timer(() => r("还占着"), 20))]), "还占着")
-  // Never that of another chart, first though it be.
-  void history("/slow", { rank: "high" })
+  // Never that of another chart, first though it be. What still hangs as this ends is no one's failure.
+  const left = () => {}
+  history("/slow", { rank: "high" }).catch(left)
   await history("/chart3", { rank: "high" })
   await fill
   await new Promise((r) => timer(r, 2))
-  void history("/slowfill", { rank: "low" })
+  history("/slowfill", { rank: "low" }).catch(left)
   await history("/chart4", { rank: "high" })
   await new Promise((r) => timer(r, 2))
   assert.deepEqual([most, asked.slice(6)], [2, ["slow", "chart3", "fill", "slowfill", "chart4", "slowfill"]])

@@ -8,7 +8,7 @@ import { useArrival } from "@/lib/arrive"
 import { monthly, rateLine, remaining, sum, type Rates } from "@/lib/cost"
 import { cancelFrame, requestBeat } from "@/lib/beat"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter, prefetchDetailHistory } from "@/lib/detail-cache"
-import { expiryText, expiryTone, money, pct, rate, trafficBytes } from "@/lib/format"
+import { expiryText, expiryTone, price, rate, share, trafficBytes } from "@/lib/format"
 import { HOT } from "@/lib/filter"
 import type { Waiting } from "@/lib/frame"
 import { whenStill } from "@/lib/still"
@@ -197,7 +197,7 @@ function Speeds({ now, cost }: { now: { rx: number; tx: number } | null; cost: b
   return (
     // One above the other by the room there is for the longest: by that of the
     // moment, the list below moved with them.
-    <div className={cn(columns(cost), "mt-5 gap-y-4 max-[18rem]:grid-cols-1 sm:mt-7")}>
+    <div className={cn(columns(cost), "mt-5 gap-y-4 max-[20rem]:grid-cols-1 sm:mt-7")}>
       {[
         { label: "下行", value: now?.rx, Icon: InIcon, tone: "text-rx" },
         { label: "上行", value: now?.tx, Icon: OutIcon, tone: "text-tx" },
@@ -222,12 +222,12 @@ function Speeds({ now, cost }: { now: { rx: number; tx: number } | null; cost: b
 /** What matters beneath, a figure a column. Tighter on a phone, where the overview and the chips all come before the first card. */
 const stats = (cost: boolean) => cn(columns(cost), "mt-5 gap-y-3 sm:mt-8 sm:gap-y-6")
 
-/** What went in and what came out, each whole on a line of its own where a column is too narrow for both, and apart where it has the room. */
+/** What went in and what came out: always on a line each where a phone's column is too narrow for both at their longest, and apart where it has the room. */
 function InOut({ rx, tx, quiet }: { rx: string; tx: string; quiet?: string }) {
   return (
     <>
       <span className="whitespace-nowrap">↓<span className="md:ml-[0.12em]">{rx}</span></span>{" "}
-      <span className={cn("whitespace-nowrap md:ml-[0.4em]", quiet)}>↑<span className="md:ml-[0.12em]">{tx}</span></span>
+      <span className={cn("whitespace-nowrap max-[22.2rem]:block md:ml-[0.4em]", quiet)}>↑<span className="md:ml-[0.12em]">{tx}</span></span>
     </>
   )
 }
@@ -244,7 +244,7 @@ function OverviewFrame({ size, failed, cost, rates }: Omit<Waiting, "frame"> & {
   ]
   return (
     <div data-pond-avoid="" data-pond-dim="box" data-sky-dim="" className="min-w-0" aria-hidden>
-      <div className="min-h-7 max-sm:min-h-14 max-sm:touch:min-h-15" style={{ minHeight: size?.lead }}><span className="wait blank block h-7 w-30 rounded-full!" /></div>
+      <div className="min-h-7" style={{ minHeight: size?.lead }}><span className="wait blank block h-7 w-30 rounded-full!" /></div>
       <Speeds now={null} cost={cost} />
       <Wake series={NO_LINE} filling={failed ? null : true} />
       <dl className={cn(stats(cost), "content-start")} style={{ minHeight: size?.stats }}>
@@ -261,8 +261,11 @@ const NO_LINE: ReturnType<typeof throughput> = []
 
 /** An amount in the operator's counting currency, the other one beneath it. */
 function inOrder({ cny, usd, primary }: { cny: number; usd: number; primary: "CNY" | "USD" }) {
-  const [first, second] = primary === "CNY" ? [money(cny, "CNY"), money(usd, "USD")] : [money(usd, "USD"), money(cny, "CNY")]
-  return { first, second }
+  // As on the cards, without the cents from a thousand up, and from a million in 万: they ran out of the column.
+  const amount = (n: number, currency: string) => (n < 1e6 ? price(n, currency) : `${price(Math.round(n / 1e4), currency)} 万`)
+  const both = [amount(cny, "CNY"), amount(usd, "USD")]
+  if (primary === "USD") both.reverse()
+  return { first: both[0], second: both[1] }
 }
 
 /** How many machines in trouble the head of the page names. */
@@ -367,10 +370,11 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
   const missing = [...new Set([...spend.missing, ...left.missing])]
   return (
     <div data-pond-avoid="" data-pond-dim="box" data-sky-dim="" className="min-w-0">
-      {/* On a phone each on a line of its own: on that of the count where its name
-          was short enough, the list below moved as another machine became the busiest. */}
-      <p data-frame="lead" className="flex flex-wrap items-center gap-x-4 gap-y-2 touch:gap-y-3 text-sm text-muted-foreground max-sm:flex-col max-sm:items-start">
-        <span className="inline-flex h-7 items-center gap-2 rounded-full border bg-card/80 px-3 shadow-xs">
+      {/* The busiest always beside the count, its name cut to the room there is: on a
+          line of its own where that was long, the list below moved as another took over.
+          In very large type always on one: the figure alone ran out of the page. */}
+      <p data-frame="lead" className={cn("flex items-center gap-x-3 gap-y-2 sm:gap-x-4 touch:gap-y-3 text-sm text-muted-foreground", busiest ? "max-[20rem]:flex-wrap" : "flex-wrap")}>
+        <span className="inline-flex h-7 shrink-0 items-center gap-2 rounded-full border bg-card/80 px-3 shadow-xs">
           <span className={cn("keep-colors size-2 rounded-full", offline.length ? "bg-hot" : "bg-online")} />
           <span>
             <span className="tnum text-foreground">{online.length}</span>
@@ -396,11 +400,9 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
           </button>
         )}
         {busiest?.metrics && (
-          <span className="flex min-w-0 max-w-full items-baseline gap-1">
-            <span className="shrink-0">CPU 最高</span>
+          <span className="flex min-w-0 items-baseline gap-2 max-[20rem]:w-full">
             <NodeName node={busiest} {...link} />
-            {/* Set off by a dot: a name ending in a figure ran into this one. */}
-            <span className={cn("tnum shrink-0", busiest.metrics.cpu >= HOT && "text-hot")}>· {pct(busiest.metrics.cpu.toFixed(1))}</span>
+            <span className={cn("tnum shrink-0", busiest.metrics.cpu >= HOT && "text-hot")}>CPU 最高 {share(busiest.metrics.cpu)}</span>
           </span>
         )}
       </p>
@@ -412,7 +414,8 @@ function Overview({ nodes, cost, rates, primary, onOpen, onPrefetch }: {
         <Stat label="今日流量" foot={
           <span>累计 <InOut rx={trafficBytes(add((n) => n.total_rx), trafficBase)} tx={trafficBytes(add((n) => n.total_tx), trafficBase)} /></span>
         }>
-          <span className="tnum max-sm:text-base/none">
+          {/* Both at their longest fill the column, down to where each takes a line of its own (`InOut`). */}
+          <span className="tnum max-sm:text-[min(1rem,4.9vw-0.147rem)]/none max-[22.2rem]:text-base/none">
             <InOut rx={trafficBytes(add((n) => n.day_rx), trafficBase)} tx={trafficBytes(add((n) => n.day_tx), trafficBase)} quiet="text-muted-foreground" />
           </span>
         </Stat>
@@ -483,7 +486,7 @@ export const Hero = memo(function Hero({ waiting, nodes, scope, region, onRegion
         // more at 1024, where the stats wrap onto a second row and the head is
         // taller by as much, and least on a phone, where every pixel puts the
         // first card further down.
-        "relative mx-auto grid w-full max-w-[1320px] items-center gap-x-10 px-4 pt-4 pb-6 sm:px-6 sm:pb-12 lg:pt-6 lg:pb-14 xl:gap-x-16",
+        "relative mx-auto grid w-full max-w-[82.5rem] items-center gap-x-10 px-4 pt-4 pb-6 sm:px-6 sm:pb-12 lg:pt-6 lg:pb-14 xl:gap-x-16",
         "[.tall-scene_&]:pb-16 [.tall-scene_&]:min-[30rem]:pb-20 [.tall-scene_&]:sm:pb-28 [.tall-scene_&]:lg:pb-36 [.tall-scene_&]:xl:pb-32",
         summary && globe && "lg:grid-cols-[minmax(0,1fr)_auto]",
         waiting && "max-lg:content-start",
