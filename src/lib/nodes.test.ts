@@ -340,7 +340,15 @@ const saved = () => (JSON.parse(kept.get("inkpond:nodes") ?? "[]") as { name: st
     }
   }
 
-  let { api } = await open()
+  /** A page with nothing kept from the one before. */
+  const first = async () => {
+    kept.clear()
+    ;(await import("./admin.ts")).clearSnapshots()
+    queries = 0
+    return (await open()).api
+  }
+
+  let api = await first()
   lost = "all"
   streams.at(-1)!.onclose()
   await wait(20_000)
@@ -352,7 +360,7 @@ const saved = () => (JSON.parse(kept.get("inkpond:nodes") ?? "[]") as { name: st
   unmount()
 
   lost = "history"
-  ;({ api } = await open())
+  api = await first()
   await wait(8_000, live)
   ;[lost, queries] = ["", 0]
   await wait(4_000, live)
@@ -363,8 +371,9 @@ const saved = () => (JSON.parse(kept.get("inkpond:nodes") ?? "[]") as { name: st
   unmount()
 
   refuses = true
-  ;({ api } = await open())
+  api = await first()
   await wait(4_000, live)
+  assert.deepEqual([queries > 0, whole(api)], [true, false])
   queries = 0
   tab.dispatchEvent(new Event("online"))
   await wait(4_000, live)
