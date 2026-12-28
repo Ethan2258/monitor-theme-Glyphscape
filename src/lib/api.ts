@@ -641,10 +641,9 @@ async function fill(ids: number[], from: number, to: number): Promise<boolean> {
       // Not of one dropped from the queue, which has not failed.
       if (answer || stuck === id) strips!.take(id, answer)
     }
-    const { metrics: all = [], step = 60 } = answer ?? {}
-    const metrics = all.slice(-minutes)
+    const metrics = (answer?.metrics ?? []).slice(-minutes)
     ends.push(Math.max(...metrics.map((b) => b.ts)))
-    return { id, metrics, step }
+    return { id, metrics, step: answer?.step ?? 60 }
   }))
   if (failed) return settled
   const middle = (ts: number, step: number) => ts * 1000 + (step * 1000) / 2 - hubOffset()
