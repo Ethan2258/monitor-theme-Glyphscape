@@ -26,6 +26,8 @@ const used = (share: number) => trouble(make(1, { traffic_limit: 100 * GB, month
 assert.deepEqual(used(79), [])
 assert.deepEqual(used(80), [{ text: "流量已用 80\u00a0%", tone: "warn" }])
 assert.deepEqual(used(90), [{ text: "流量已用 90\u00a0%", tone: "hot" }])
+// Nor further than its card writes it.
+assert.deepEqual(used(18_432_000), [{ text: "流量已用 >999\u00a0%", tone: "hot" }])
 assert.deepEqual(trouble(make(1, { expires_in: 8 })), [])
 assert.deepEqual(trouble(make(1, { expires_in: 0 })), [{ text: "今天到期", tone: "warn" }])
 assert.deepEqual(trouble(make(1, { expires_in: -2 })), [{ text: "已过期 2 天", tone: "hot" }])

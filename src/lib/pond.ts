@@ -1,3 +1,4 @@
+import { arrive } from "@/lib/arrive"
 import { BEAT_FPS, cancelFrame, requestBeat } from "@/lib/beat"
 import { chunk, persist } from "@/lib/chunk"
 import type { Box, PondInstance } from "@/vendor/ascii-pond/pond.js"
@@ -266,8 +267,12 @@ export function startPond(canvas: HTMLCanvasElement, { feed, fish }: { feed: boo
       unfollow()
       started.destroy()
     }
+    if (late) arrive(canvas)
   }
+  // Its engine still on the way, it comes to a page that is up already.
+  let late = false
   const giveUp = persist(engine, init)
+  late = true
   return () => {
     giveUp()
     stop()

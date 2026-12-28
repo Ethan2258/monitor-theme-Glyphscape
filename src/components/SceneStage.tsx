@@ -3,11 +3,13 @@ import { useLayoutEffect, useRef, useState, type RefObject } from "react"
 import { Pond } from "@/components/Pond"
 import { Realm } from "@/components/Realm"
 import type { SceneChoice } from "@/components/ThemeMenu"
+import { arrive } from "@/lib/arrive"
 import { canCrossFade, FADE } from "@/lib/palette"
 import type { Fish } from "@/lib/pond"
 
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)")
 const EASE = "cubic-bezier(0.37, 0, 0.63, 1)"
+const canvasIn = (host: Element | null) => host?.querySelector<HTMLCanvasElement>("canvas.pond, canvas.realm") ?? null
 
 /**
  * Renders the active header scene (`Pond` or `Realm`) directly inside the hero
@@ -16,8 +18,10 @@ const EASE = "cubic-bezier(0.37, 0, 0.63, 1)"
  * as one compositor layer; otherwise a fixed-height canvas snapshot of the
  * outgoing scene fades out cleanly without stretching if `.tall-scene` toggles.
  */
-export function SceneStage({ hostRef, scene, feed, fish }: {
+export function SceneStage({ hostRef, late, scene, feed, fish }: {
   hostRef: RefObject<HTMLDivElement | null>
+  /** Whether the page was up before it was known which scene it has. */
+  late: boolean
   scene: SceneChoice
   feed: boolean
   fish: Fish
@@ -25,6 +29,11 @@ export function SceneStage({ hostRef, scene, feed, fish }: {
   const [rendered, setRendered] = useState<SceneChoice>(scene)
   const stillHostRef = useRef<HTMLDivElement>(null)
   const fadeEnter = useRef(false)
+  const first = useRef(late)
+  useLayoutEffect(() => {
+    if (first.current) arrive(canvasIn(hostRef.current))
+    first.current = false
+  }, [hostRef])
 
   useLayoutEffect(() => {
     if (scene === rendered) return
@@ -33,7 +42,7 @@ export function SceneStage({ hostRef, scene, feed, fish }: {
     const nativeCrossFade = canCrossFade()
     if (host && stillHost) {
       stillHost.replaceChildren()
-      const live = host.querySelector<HTMLCanvasElement>("canvas.pond, canvas.realm")
+      const live = canvasIn(host)
       if (!nativeCrossFade && !REDUCED.matches && live && live.width > 0 && live.height > 0 && live.offsetParent) {
         const still = document.createElement("canvas")
         still.width = live.width
@@ -68,15 +77,14 @@ export function SceneStage({ hostRef, scene, feed, fish }: {
   useLayoutEffect(() => {
     if (!fadeEnter.current || rendered === "off" || REDUCED.matches) return
     fadeEnter.current = false
-    const canvas = hostRef.current?.querySelector<HTMLCanvasElement>("canvas.pond, canvas.realm")
-    canvas?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: FADE, easing: EASE })
+    canvasIn(hostRef.current)?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: FADE, easing: EASE })
   }, [hostRef, rendered])
 
   return (
     <>
       {rendered === "wraith" ? <Realm /> : rendered === "pond" ? <Pond feed={feed} fish={fish} /> : null}
       {/* Its foot faded: the one going may be taller than the head is now. */}
-      <div ref={stillHostRef} className="pointer-events-none absolute inset-0 -z-2 overflow-hidden [mask-image:linear-gradient(to_bottom,#000_calc(100%-90px),transparent)]" aria-hidden />
+      <div ref={stillHostRef} className="pointer-events-none absolute inset-0 -z-2 overflow-hidden [mask-image:linear-gradient(to_bottom,#000_calc(100%-var(--foot)),transparent)]" aria-hidden />
     </>
   )
 }

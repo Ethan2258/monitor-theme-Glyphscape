@@ -32,35 +32,40 @@ const PUBLIC_FIELDS = [
 ] as const satisfies readonly (keyof Node)[]
 const CONFIG_KEYS = ["inkpond:config", "inkpond:mode", "inkpond:scene-site"] as const
 
+/** Whether any visitor may see a node. */
+const isOpen = (node: Node) => node.public !== false
+
 let preloaded = false
 let shell: AdminShell | null = null
 let meSnapshot: unknown = null
 let nodesSnapshot: { nodes: unknown[]; admin?: boolean } | null = null
+type Pack = (open: (id: number) => boolean) => unknown
+/** `tab` for a page opened again in the same tab, `lasting` for the next visit too; `always`, in the tab, whatever comes of the list. */
+type Keep = "tab" | "lasting" | "always"
+/** What else is kept beside the list (`keepWithList`), by its key. */
+const besides = new Map<string, { pack: Pack; how: Keep }>()
 let unmountHome: (() => void) | null = null
 let transitioning = false
 
-function readSession<T>(key: string): T | null {
+// Where there is no storage, or it is disabled for the site, naming it throws as well.
+const storeOf = (key: string) => (besides.get(key)?.how === "lasting" ? localStorage : sessionStorage)
+
+function readKeptAt<T>(key: string): T | null {
   try {
-    const raw = typeof sessionStorage !== "undefined" ? sessionStorage.getItem(key) : null
-    return raw ? (JSON.parse(raw) as T) : null
+    return JSON.parse(storeOf(key).getItem(key) ?? "null") as T | null
   } catch {
     return null
   }
 }
 
-function writeSession(key: string, value: unknown) {
+/** Keeps `value` under `key`; null for nothing. */
+function keepAt(key: string, value: unknown) {
   try {
-    if (typeof sessionStorage !== "undefined") sessionStorage.setItem(key, JSON.stringify(value))
+    // Gone before it is written: where there is no room for the new one, the old would pass for it.
+    storeOf(key).removeItem(key)
+    if (value !== null) storeOf(key).setItem(key, JSON.stringify(value))
   } catch {
-    // Storage may be disabled for the site.
-  }
-}
-
-function removeSession(key: string) {
-  try {
-    if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(key)
-  } catch {
-    // Ignore storage errors.
+    // Then the next page starts as the first one did.
   }
 }
 
@@ -73,27 +78,44 @@ function clearThemeCache() {
   }
 }
 
-function clearSnapshots(nodesOnly = false) {
+/** The list, and whatever is kept beside it. */
+function removeList() {
+  for (const key of [NODES_KEY, ...besides.keys()]) keepAt(key, null)
+}
+
+/** Whether the status page is known to be closed, when nothing of it is kept. */
+const isClosed = () => (meSnapshot as { public_page?: boolean } | null)?.public_page === false
+
+/** Since then no list has come: nor is an answer on its way at the time to be kept, whoever may see its node. */
+let cleared = false
+export function clearSnapshots(nodesOnly = false) {
+  cleared = true
   nodesSnapshot = null
-  removeSession(NODES_KEY)
+  removeList()
   if (!nodesOnly) {
     meSnapshot = null
-    removeSession(ME_KEY)
+    keepAt(ME_KEY, null)
   }
 }
 
 /** Records the latest `/api/me` response so `/admin/` and navigations can mount without waiting on it. */
 export function recordMeSnapshot(me: unknown) {
   meSnapshot = me
-  if ((me as { public_page?: boolean } | null)?.public_page) return writeSession(ME_KEY, me)
+  if ((me as { public_page?: boolean } | null)?.public_page) return keepAt(ME_KEY, me)
   // A closed page keeps nothing, the list included if it came first.
-  removeSession(ME_KEY)
-  removeSession(NODES_KEY)
+  keepAt(ME_KEY, null)
+  removeList()
 }
 
-/** Returns the in-memory or session-cached `/api/me` response, if any. */
+/**
+ * Returns the in-memory or session-cached `/api/me` response, if any. Of a page
+ * that is not closed, as only that is kept: anything else there sent visitors
+ * off to sign in.
+ */
 export function readMeSnapshot<T>(): T | null {
-  return (meSnapshot as T | null) ?? readSession<T>(ME_KEY)
+  if (meSnapshot) return meSnapshot as T
+  const cached = readKeptAt<T & { public_page?: unknown }>(ME_KEY)
+  return cached?.public_page === true ? cached : null
 }
 
 /**
@@ -101,20 +123,46 @@ export function readMeSnapshot<T>(): T | null {
  *
  * In memory whole, for the handoff; in the tab's storage, which outlives a sign
  * out, only what any visitor may see. An operator's own list, with addresses,
- * private remarks and unlisted nodes, was otherwise still there afterwards.
+ * private remarks and unlisted nodes, was otherwise still there afterwards. In
+ * memory alone where `write` is false.
  */
-export function recordNodesSnapshot(nodes: unknown[], admin?: boolean) {
+export function recordNodesSnapshot(nodes: unknown[], admin?: boolean, write = true) {
+  cleared = false
   nodesSnapshot = { nodes, admin }
-  if ((meSnapshot as { public_page?: boolean } | null)?.public_page === false) return
-  writeSession(NODES_KEY, (nodes as Node[]).filter((n) => n.public !== false).map((n) => Object.fromEntries(PUBLIC_FIELDS.map((key) => [key, n[key]]))))
+  if (!write || isClosed()) return
+  keepAt(NODES_KEY, (nodes as Node[]).filter(isOpen).map((n) => Object.fromEntries(PUBLIC_FIELDS.map((key) => [key, n[key]]))))
 }
 
 /** Returns the in-memory or session-cached node list, if any. */
 export function readNodesSnapshot<T>(): T[] | null {
   if (nodesSnapshot?.nodes) return nodesSnapshot.nodes as T[]
-  const cached = readSession<unknown>(NODES_KEY)
-  return Array.isArray(cached) ? (cached as T[]) : null
+  const cached = readKeptAt<{ id?: unknown; name?: unknown }[]>(NODES_KEY)
+  return Array.isArray(cached) && cached.every((n) => typeof n?.id === "number" && typeof n.name === "string") ? (cached as T[]) : null
 }
+
+/**
+ * Has what `pack` returns kept beside the list, for the next page to start from.
+ * Of the nodes `open` says any visitor may see, as the list is, and gone when the
+ * list is; null for nothing worth keeping. What says nothing of any node is kept
+ * without a list too, and of a closed page: `always`.
+ */
+export function keepWithList(key: string, pack: Pack, how: Keep = "tab") {
+  besides.set(key, { pack, how })
+}
+
+/** Keeps it, as the page is left. */
+export function recordKept() {
+  const nodes = isClosed() ? undefined : (nodesSnapshot?.nodes as Node[] | undefined)
+  const open = new Set(nodes?.filter(isOpen).map((n) => n.id))
+  for (const [key, { pack, how }] of besides) if (nodes || how === "always") keepAt(key, pack((id) => open.has(id)))
+}
+
+/** Whether anything of node `id` may be kept: until there is a list to say so, it may, and goes with the page if not. */
+export const mayKeep = (id: number) =>
+  !isClosed() && !cleared && (!nodesSnapshot || (nodesSnapshot.nodes as Node[]).some((n) => n.id === id && isOpen(n)))
+
+/** What an earlier page kept under `key`. Whoever reads it checks its shape: another version may have written it. */
+export const readKept = (key: string) => readKeptAt<unknown>(key)
 
 /** Registers the root unmount callback from `src/main.tsx`. */
 export function registerHomeUnmount(fn: () => void) {
@@ -183,7 +231,8 @@ function loadAdminCss(target: AdminShell): Promise<HTMLElement> {
   })
 }
 
-function installFetchSnapshot(): () => void {
+/** While the panel mounts in the page: its first look at both is what the page had, and what it changes is no longer kept here. */
+export function installFetchSnapshot(): () => void {
   const realFetch = window.fetch.bind(window)
   let usedMe = !meSnapshot
   // A hub whose list does not say whose it is: the panel asks for its own.
@@ -275,6 +324,18 @@ function syncAdminThemeClass() {
 }
 
 /**
+ * On `pageswap`: leaves for the panel, where it loads for itself, without the
+ * fade between pages (index.css, `@view-transition`). The panel has none, so
+ * Chrome calls it off either way, but reports it as an error on the page.
+ */
+export function leaveAtOnce(e: Event) {
+  const { viewTransition: fade, activation } = e as PageSwapEvent
+  if (!fade || !new URL(activation?.entry.url ?? "", location.href).pathname.startsWith("/admin")) return
+  for (const end of [fade.ready, fade.updateCallbackDone, fade.finished]) end.catch(() => {})
+  fade.skipTransition()
+}
+
+/**
  * Transitions in-place to the preloaded admin SPA (`/admin/nodes`) inside a
  * single view transition so there is no white flash or loading screen.
  */
@@ -309,6 +370,8 @@ export function openAdmin(e: ClickLike) {
       // The panel's colours now, though the root's classes may be as they were.
       tint()
       history.pushState({}, "", "/admin/nodes")
+      // The panel leaves its way back to the browser; the status page does not (App.tsx).
+      history.scrollRestoration = "auto"
       addEventListener(
         "popstate",
         () => {

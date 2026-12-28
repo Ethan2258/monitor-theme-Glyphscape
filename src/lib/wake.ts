@@ -56,8 +56,8 @@ function outline(run: Sample[], pick: (s: Sample) => number, top: number): Sampl
 
 /**
  * This far apart, two readings have a minute between them that the hub does not
- * have either (`backfill`, api.ts), and no line. It leaves out those of its
- * minutes within half a minute of a push, so up to there none need be missing.
+ * have either (`backfill`, api.ts), and no line. Its last is up to a minute and a
+ * half old, so up to there none need be missing.
  * Nor is there a line across a silent push, however near the readings either side.
  */
 const GAP = 120_000

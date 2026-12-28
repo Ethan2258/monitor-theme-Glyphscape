@@ -11,13 +11,18 @@ import { cn } from "@/lib/utils"
  * with its neighbours. Set widths, not the content's: the name's is four
  * characters, as 北京电信 needs, and nothing that arrives later moves a line.
  * The latency rows (CardPing) keep to the same, but for a longer name of their own.
+ *
+ * What a row says to a screen reader is its accessible name, not hidden text in
+ * it. An element that clips what is in it, as hidden and cut-off text do, is one
+ * the browser goes through again on every frame that paints anything at all: ten
+ * hidden and seven never cut off to a card were half of what such a frame took.
  */
 export const LEDGER = "grid gap-y-1.5 text-xs"
 const ROW = "grid grid-cols-[3rem_minmax(0,1fr)_2.25rem_3rem] items-center gap-x-2"
-const NAME = "truncate text-muted-foreground"
+const NAME = "whitespace-nowrap text-muted-foreground"
 
 /** A row of words or figures beside its name, over the other three columns. */
-export function LedgerLine({ name, className, children }: { name: string; className?: string; children: ReactNode }) {
+export function LedgerLine({ name, className, children }: { name: ReactNode; className?: string; children: ReactNode }) {
   return (
     <div className={cn(ROW, className)}>
       <span className={NAME}>{name}</span>
@@ -36,7 +41,8 @@ export function LedgerLine({ name, className, children }: { name: string; classN
 export const LedgerMeter = memo(function LedgerMeter({ label, pct, figure, of, hint, tone, open }: Reading) {
   const ink = tone === "hot" ? "text-hot" : tone === "warn" ? "text-warn" : ""
   return (
-    <div className={ROW} data-tip={hint}>
+    // The hint says of how much as well, and how much of it.
+    <div className={ROW} data-tip={hint} role="img" aria-label={`${label} ${open ? `${FOREVER}，` : ""}${figure}，${hint.replace("\n", "，")}`}>
       <span className={NAME}>{label}</span>
       {open ? (
         <span className="text-muted-foreground">{FOREVER}</span>
@@ -54,9 +60,7 @@ export const LedgerMeter = memo(function LedgerMeter({ label, pct, figure, of, h
         </span>
       )}
       <span className={cn("tnum text-right font-medium whitespace-nowrap", ink, open && "col-span-2")}>{figure}</span>
-      {/* The hint says of how much as well, and how much of it: read out in its place. */}
-      {!open && <span className="tnum text-right whitespace-nowrap text-muted-foreground" aria-hidden>{of}</span>}
-      <span className="sr-only">，{hint}</span>
+      {!open && <span className="tnum text-right whitespace-nowrap text-muted-foreground">{of}</span>}
     </div>
   )
 })

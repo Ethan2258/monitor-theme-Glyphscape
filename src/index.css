@@ -238,6 +238,9 @@
   /* Reserve the scrollbar's width on every page: without it, leaving a route
      whose content exceeds the fold widens the page. */
   html {
+    /* The reader's own size, up to where fifteen of it fill the window: at twice the
+       usual one, on a phone, the header and the cards ran out of the page. */
+    font-size: min(100%, 100vw / 15);
     scrollbar-gutter: stable;
     /* In the palette's own colours: the system's was a white strip down the side
        of the grey sky. The thumb at 55 %, 3.2:1 and up against the page. */
@@ -259,6 +262,9 @@
      them apart), nor does Chrome before 131, which keeps its own blue. */
   body::selection { background: color-mix(in srgb, var(--foreground) 18%, transparent); }
   @supports not (-webkit-app-region: none) {
+    /* There whether the page fills the window or not: Safari's engine crashed where one
+       that did not made way for one that did, and the bar came in the midst of that. */
+    html { overflow-y: scroll; }
     ::selection { background: color-mix(in srgb, var(--foreground) 18%, transparent); }
   }
 }
@@ -314,7 +320,17 @@
 
 /* The realm: the head of the page, behind the header and the overview and
    nowhere else, as the pond is. Its lower edge fades into the page,
-   so the graveyard sinks into it rather than ending on a line. */
+   so the graveyard sinks into it rather than ending on a line: over `--foot`,
+   shorter on a phone, where the ground is thinner (lib/realm.ts) and the graves
+   stood pale in the fade. */
+:root {
+  --foot: 90px;
+}
+@media (width < 40rem) {
+  :root {
+    --foot: 44px;
+  }
+}
 .realm,
 .scene-still-realm {
   position: absolute;
@@ -324,8 +340,8 @@
   height: 100%;
   pointer-events: none;
   /* The top fades too: the realm darkens its sky overhead, and the header sits there. */
-  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 160px, #000 calc(100% - 90px), transparent);
-  mask-image: linear-gradient(to bottom, transparent, #000 160px, #000 calc(100% - 90px), transparent);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 160px, #000 calc(100% - var(--foot)), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 160px, #000 calc(100% - var(--foot)), transparent);
 }
 /* Beside a scrollbar, whose strip is the page's plain colour, the darkened sky
    and the ground ended on a line. They fade out there, and at the other side
@@ -335,14 +351,17 @@
    unfaded, a hairline across the page on a screen scaled to 125 %. */
 @media (pointer: fine) {
   .isolate:has(> :is(.realm:not([hidden]), .scene-still-realm))::before {
-    --side: var(--background), color-mix(in srgb, var(--background) 90%, transparent) 14%, color-mix(in srgb, var(--background) 50%, transparent) 45%, color-mix(in srgb, var(--background) 10%, transparent) 77%, transparent;
+    --side: var(--background) 2px, color-mix(in srgb, var(--background) 90%, transparent) 14%, color-mix(in srgb, var(--background) 50%, transparent) 45%, color-mix(in srgb, var(--background) 10%, transparent) 77%, transparent;
     content: "";
     position: absolute;
     inset: 0;
     z-index: -1;
     pointer-events: none;
-    /* Two strips, with nothing between them for the graphics card to blend. */
-    background: linear-gradient(to right, var(--side)) left / min(11rem, 20%) 100% no-repeat, linear-gradient(to left, var(--side)) right / min(11rem, 20%) 100% no-repeat;
+    /* Two strips, with nothing between them for the graphics card to blend. Each
+       starts a pixel outside: where a fifth of the width is no whole number, the
+       right one ended short of the edge, and the scene showed as a hairline. */
+    --wide: calc(min(11rem, 20%) + 1px) 100% no-repeat;
+    background: linear-gradient(to right, var(--side)) -1px 0 / var(--wide), linear-gradient(to left, var(--side)) calc(100% + 1px) 0 / var(--wide);
   }
 }
 .realm[hidden] { display: none; }
@@ -364,8 +383,8 @@
   z-index: -1;
   pointer-events: none;
   background: linear-gradient(to right, rgb(184 191 189 / 62%), rgb(184 191 189 / 30%) 40%, transparent 60%, rgb(184 191 189 / 40%));
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 90px), transparent);
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 90px), transparent);
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - var(--foot)), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--foot)), transparent);
   transition: opacity 560ms cubic-bezier(0.37, 0, 0.63, 1);
 }
 /* Not in the dark, where the vignette is the night itself. */
@@ -395,6 +414,20 @@
   }
   /* A border kept transparent until its tab is chosen is drawn here as well. */
   [role="tab"][aria-selected="false"] { border-color: Canvas !important; }
+  /* What keeps its colours has them from a palette, of which the forced one may be
+     the reverse: a meter's used part stood dark on black, and the rest of it white. */
+  .keep-colors {
+    --foreground: CanvasText;
+    --ink: CanvasText;
+    --primary: CanvasText;
+    --muted-foreground: CanvasText;
+    --primary-foreground: Canvas;
+    --card: Canvas;
+    --muted: color-mix(in srgb, CanvasText 25%, Canvas);
+    /* A strip's usual green, faint on a card's near-white, 2.4:1 on white. */
+    --online: color-mix(in srgb, var(--chart-4) 75%, CanvasText);
+    --plain: 50%;
+  }
 }
 
 /* Text over a scene -- the overview, a node's name -- carries a halo of the
@@ -403,6 +436,74 @@
 .scene-band [data-pond-dim],
 .scene-band [data-sky-dim] {
   text-shadow: 0 0 2px var(--background), 0 0 6px var(--background), 0 0 12px var(--background);
+}
+
+/* The hairlines between the blocks of a latency strip (CardPing.tsx), cut out of
+   its background, thirty blocks to the width (SLOTS, lib/ping.ts) and none after
+   the last: by a gradient, for its hard edges, one pixel of the screen wide, so
+   that each is as wide as the next wherever it falls -- of 1px at 150 % some took
+   one and some two. From 200 % by a drawing, which rounds the corners as well. */
+.strip {
+  --line: 1px;
+  --each: calc((100% + var(--line)) / 30);
+  mask: repeating-linear-gradient(to right, #000 0 calc(var(--each) - var(--line)), transparent 0 var(--each));
+}
+@media (max-resolution: 0.95dppx) {
+  .strip { --line: calc(1px / 0.9); }
+}
+@media (max-resolution: 0.85dppx) {
+  .strip { --line: calc(1px / 0.8); }
+}
+@media (max-resolution: 0.77dppx) {
+  .strip { --line: calc(1px / 0.75); }
+}
+@media (max-resolution: 0.7dppx) {
+  .strip { --line: calc(1px / 0.67); }
+}
+@media (max-resolution: 0.6dppx) {
+  .strip { --line: 2px; }
+}
+@media (max-resolution: 0.4dppx) {
+  .strip { --line: 3px; }
+}
+@media (min-resolution: 1.2dppx) {
+  .strip { --line: calc(1px / 1.25); }
+}
+@media (min-resolution: 1.4dppx) {
+  .strip { --line: calc(1px / 1.5); }
+}
+@media (min-resolution: 1.7dppx) {
+  .strip { --line: calc(1px / 1.75); }
+}
+@media (min-resolution: 1.9dppx) {
+  .strip {
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 29.82 1' preserveAspectRatio='none'%3E%3Cdefs%3E%3Crect id='b' width='.82' height='1' rx='.18' ry='.1'/%3E%3C/defs%3E%3Cuse href='%23b'/%3E%3Cuse href='%23b' x='1'/%3E%3Cuse href='%23b' x='2'/%3E%3Cuse href='%23b' x='3'/%3E%3Cuse href='%23b' x='4'/%3E%3Cuse href='%23b' x='5'/%3E%3Cuse href='%23b' x='6'/%3E%3Cuse href='%23b' x='7'/%3E%3Cuse href='%23b' x='8'/%3E%3Cuse href='%23b' x='9'/%3E%3Cuse href='%23b' x='10'/%3E%3Cuse href='%23b' x='11'/%3E%3Cuse href='%23b' x='12'/%3E%3Cuse href='%23b' x='13'/%3E%3Cuse href='%23b' x='14'/%3E%3Cuse href='%23b' x='15'/%3E%3Cuse href='%23b' x='16'/%3E%3Cuse href='%23b' x='17'/%3E%3Cuse href='%23b' x='18'/%3E%3Cuse href='%23b' x='19'/%3E%3Cuse href='%23b' x='20'/%3E%3Cuse href='%23b' x='21'/%3E%3Cuse href='%23b' x='22'/%3E%3Cuse href='%23b' x='23'/%3E%3Cuse href='%23b' x='24'/%3E%3Cuse href='%23b' x='25'/%3E%3Cuse href='%23b' x='26'/%3E%3Cuse href='%23b' x='27'/%3E%3Cuse href='%23b' x='28'/%3E%3Cuse href='%23b' x='29'/%3E%3C/svg%3E") 0 0 / 100% 100%;
+  }
+}
+
+/* What stands for a figure, a chip or a row until the hub has answered
+   (lib/frame.ts), */
+.blank {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--foreground) 9%, transparent);
+}
+/* and not in the first moment, within which it usually has: the page would
+   flicker grey on its way from nothing to whole. */
+.wait {
+  animation: wait-in 240ms ease-out 160ms both;
+}
+@keyframes wait-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wait { animation-duration: 1ms; }
+}
+/* A chart's five lines before it has one of its own, drawn as Plot.tsx draws them. */
+.rules {
+  background: repeating-linear-gradient(to bottom, var(--border) 0 1px, transparent 1px calc((100% - 1px) / 4));
+  mask: repeating-linear-gradient(to right, #000 0 3px, transparent 3px 6px);
 }
 
 /* The palette change (lib/palette.ts): every colour token is registered as a
@@ -520,11 +621,12 @@
 }
 
 /* The palette / scene change (lib/palette.ts): the new page dissolves cleanly
-   over the old snapshot in the blend's own time and ease. */
+   over the old snapshot in the blend's own time and ease; not where the page
+   itself changes meanwhile, which goes at its own pace as ever. */
 :root.palette-swap::view-transition-old(root) {
   animation: none;
 }
-:root.palette-swap::view-transition-new(root) {
+:root.palette-swap:not(.route-swap)::view-transition-new(root) {
   animation: vt-fade-in 560ms cubic-bezier(0.37, 0, 0.63, 1) both;
 }
 

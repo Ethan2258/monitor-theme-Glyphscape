@@ -1,9 +1,10 @@
-import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject } from "react"
 
+import { useArrival } from "@/lib/arrive"
 import { cancelIntentPrefetch, onIntentDown, onIntentEnter } from "@/lib/detail-cache"
 import { useHubOffset } from "@/lib/clock"
 import { pct } from "@/lib/format"
-import { blockTier, shortNames, type Tone } from "@/lib/latency"
+import { banded, blockTier, shortNames, type Tone } from "@/lib/latency"
 import { answersSeen, entryOf, keyOf, listen, listenAll, load, probeLines, SLOTS, TICK, want, watch, type PingEntry, type ProbeLine } from "@/lib/ping"
 import { cn } from "@/lib/utils"
 
@@ -15,8 +16,9 @@ import { cn } from "@/lib/utils"
  * issue #2: "which hours were slowest". What it draws is kept in lib/ping.ts.
  */
 
-export type PingSettings = { show: boolean; probes: string; hours: number }
-export const PingConfig = createContext<PingSettings>({ show: false, probes: "", hours: 1 })
+/** `rows`: how many lines a node is expected to have, until its own are in. */
+export type PingSettings = { show: boolean; probes: string; hours: number; rows: number }
+export const PingConfig = createContext<PingSettings>({ show: false, probes: "", hours: 1, rows: 3 })
 
 const EMPTY_RANKS: ReadonlyMap<number, number | null> = new Map()
 
@@ -100,22 +102,34 @@ export function usePingRanks(ids: number[], active: boolean, settings: PingSetti
   }, [enabled, idsKey, version, probes, hours, offset])
 }
 
-// A block's colour (lib/latency.ts), faint and deep, as classes: literal, for
-// Tailwind to find. The deep one leans towards the next colour up: a deeper green
-// read as healthier than the usual one, and it stands for a slower stretch.
-const TONES: Record<Tone, [faint: string, deep: string]> = {
-  ok: ["bg-online/70", "bg-[color-mix(in_srgb,var(--online)_45%,var(--warn))]/80"],
-  warn: ["bg-warn/80", "bg-[color-mix(in_srgb,var(--warn)_55%,var(--hot))]/85"],
-  hot: ["bg-hot/80", "bg-hot/80"],
-  timeout: ["bg-hot", "bg-hot"],
-  plain: ["bg-foreground/25", "bg-foreground/25"],
-  none: ["bg-foreground/10", "bg-foreground/10"],
+// A block's colour (lib/latency.ts), faint and deep. The deep one leans towards
+// the next colour up: a deeper green read as healthier than the usual one, and it
+// stands for a slower stretch.
+const faded = (colour: string, share: number) => `color-mix(in srgb, ${colour} ${share}%, transparent)`
+const between = (colour: string, share: number, next: string) => `color-mix(in srgb, var(--${colour}) ${share}%, var(--${next}))`
+const HOT = faded("var(--hot)", 80)
+const TONES: Record<Tone, [faint: string, deep?: string]> = {
+  ok: [faded("var(--online)", 70), faded(between("online", 45, "warn"), 80)],
+  warn: [faded("var(--warn)", 80), faded(between("warn", 55, "hot"), 85)],
+  hot: [HOT],
+  timeout: ["var(--hot)"],
+  plain: ["color-mix(in srgb, var(--foreground) var(--plain, 25%), transparent)"],
+  none: [faded("var(--foreground)", 10)],
 }
 
-function shade(v: number | null | undefined, clear: ProbeLine["clear"]): string {
-  const { tone, depth } = blockTier(v, clear)
-  return TONES[tone][depth ? 1 : 0]
-}
+/**
+ * The strip's blocks as one background; the hairlines between them are cut out
+ * (`.strip`, index.css). An element to a block made them nearly half of all there
+ * is on the page, each laid out before the first paint and styled anew with every
+ * change of palette.
+ */
+const blocks = ({ slots, clear }: ProbeLine) =>
+  banded(
+    slots.map((v) => {
+      const { tone, depth } = blockTier(v, clear)
+      return (depth && TONES[tone][1]) || TONES[tone][0]
+    }),
+  )
 
 /** The latest reading's own: ink while the line is about as it is when clear, the strip's colour once it is not. */
 function latencyTone({ latest, clear }: ProbeLine): string {
@@ -130,8 +144,8 @@ function lossTone(loss: number): string {
 }
 
 /** A line in words: its latest reading, what it is when clear, which the reading's colour is against, and its loss. */
-const inWords = (l: ProbeLine, between: string) =>
-  [`${l.name} ${ms(l.latest)}`, l.clear != null && `顺畅时 ${ms(l.clear)}`, l.loss >= 1 && `丢包 ${l.loss.toFixed(1)} %`].filter(Boolean).join(between)
+const inWords = (l: ProbeLine, joint: string) =>
+  [`${l.name} ${ms(l.latest)}`, l.clear != null && `顺畅时 ${ms(l.clear)}`, l.loss >= 1 && `丢包 ${l.loss.toFixed(1)} %`].filter(Boolean).join(joint)
 /** The strip in words, for a screen reader: what the colours show at a glance. */
 const spoken = (lines: ProbeLine[]) => lines.map((l) => inWords(l, "，")).join("；")
 /** And for a hint, a line to each. */
@@ -151,32 +165,54 @@ const PING_GRID = "grid grid-cols-[minmax(3rem,auto)_minmax(0,1fr)_minmax(5.75re
 const PING_ROW =
   "col-span-3 grid grid-cols-[3rem_minmax(0,1fr)_5.75rem] items-center gap-x-2 supports-[grid-template-columns:subgrid]:grid-cols-subgrid"
 
+/** Their place until the first of them are in, `rows` of them. */
+export function PingFrame({ rows }: { rows: number }) {
+  return (
+    <div className={PING_GRID} aria-hidden>
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className={`${PING_ROW} h-4`}>
+          <span className="blank h-2.5 w-12" />
+          <span className="blank h-2.5" />
+          <span className="blank ml-auto h-2.5 w-11" />
+        </div>
+      ))}
+    </div>
+  )
+}
+
 /** A probe's row: name, strip, latest, loss. */
 function ProbeRow({ line, hours }: { line: ProbeLine; hours: number }) {
-  const step = (hours * 3600) / SLOTS
+  // Of the block under the pointer, set where the page's hint reads it (Tip.tsx),
+  // and anew as the strip moves on beneath a pointer that rests.
+  const strip = useRef<HTMLSpanElement>(null)
+  const under = useRef(-1)
+  const tell = () => {
+    const i = under.current
+    if (i < 0 || !strip.current) return
+    const v = line.slots[i]
+    strip.current.dataset.tipAt = `${(i + 0.5) / SLOTS}`
+    strip.current.dataset.tip = `${hhmm(line.start + (i * hours * 3600) / SLOTS)} · ${v === undefined ? "无数据" : ms(v)}`
+  }
+  useEffect(tell)
+  const aim = ({ currentTarget, clientX }: PointerEvent<HTMLElement>) => {
+    const { left, width } = currentTarget.getBoundingClientRect()
+    under.current = Math.min(SLOTS - 1, Math.max(0, Math.floor(((clientX - left) / width) * SLOTS)))
+    tell()
+  }
   const summary = `最近 ${hours} 小时${line.loss > 0 ? ` · 丢包 ${line.loss.toFixed(1)} %` : ""}${line.clear != null ? `\n顺畅时 ${ms(line.clear)}（近 ${line.clearOf} 小时最快的一成）` : line.clear === null && line.slots.some((v) => typeof v === "number") ? "\n灰：数据还少，暂不比较快慢" : ""}\n绿：和顺畅时差不多 · 黄：明显变慢 · 红：慢很多或超时`
   return (
     <div className={PING_ROW}>
-      <span className="max-w-22 truncate text-muted-foreground transition-colors group-hover/ping:text-foreground" data-tip={`${line.name} · ${summary}`}>{line.name}</span>
-      {/* No hint of its own, and no gaps to fall into: the 1 px hairline after
-          each bar is the slot's own padding, which its colour stops short of,
-          so a pointer sweeping across goes slot to slot. One element a slot:
-          a bar inside each made these two thirds of a card's elements, and
-          every change of palette restyles them all. */}
+      {/* Cut off only where it could be too long: see Ledger.tsx. */}
+      <span className={cn("max-w-22 text-muted-foreground transition-colors group-hover/ping:text-foreground", line.name.length > 5 ? "truncate" : "whitespace-nowrap")} data-tip={`${line.name} · ${summary}`}>{line.name}</span>
       <span
-        className="keep-colors -mr-px flex h-2.5 min-w-0"
+        ref={strip}
+        className="strip keep-colors h-2.5 min-w-0"
+        style={{ backgroundImage: blocks(line) }}
         role="img"
         aria-label={`${line.name} 最近 ${hours} 小时延迟，和这条线顺畅时比：绿差不多，黄明显变慢，红慢很多或超时`}
-      >
-        {line.slots.map((v, i) => (
-          <span
-            key={i}
-            // The right corners a pixel more: the padding takes that much off.
-            className={cn("h-full min-w-0 flex-1 rounded-l-[1px] rounded-r-[2px] bg-clip-content pr-px", shade(v, line.clear))}
-            data-tip={`${hhmm(line.start + i * step)} · ${v === undefined ? "无数据" : ms(v)}`}
-          />
-        ))}
-      </span>
+        onPointerOver={aim}
+        onPointerMove={aim}
+      />
       <span className={cn("tnum text-right whitespace-nowrap", latencyTone(line))} data-tip={summary}>
         {ms(line.latest)}
         {line.loss >= 1 && <span className={cn("ml-1 text-[10px]", lossTone(line.loss))}>丢 {pct(Math.round(line.loss))}</span>}
@@ -208,19 +244,14 @@ function observeNear(el: Element, onChange: (near: boolean) => void): () => void
   }
 }
 
-/**
- * The card's latency block: asks once the card nears the screen, draws
- * nothing for a node without probes, and keeps its height while it loads so
- * the card does not grow under the reader. Clicking opens the latency tab.
- */
-export const CardPing = memo(function CardPing({ id, onOpen }: { id: number; onOpen?: OpenNode }) {
+/** The lines of node `id`, asked for once `box`, which shows them, nears the screen. */
+function useLines(id: number, box: RefObject<HTMLElement | null>) {
   const { show, probes, hours } = useContext(PingConfig)
-  const box = useRef<HTMLDivElement>(null)
   const [near, setNear] = useState(false)
   useEffect(() => {
     if (!show || !box.current) return
     return observeNear(box.current, setNear)
-  }, [show])
+  }, [show, box])
   const entry = useNodePing(id, hours, show && near)
   const offset = useHubOffset()
   // Of the entry, not its data alone: after a failed refresh the data is the
@@ -229,49 +260,72 @@ export const CardPing = memo(function CardPing({ id, onOpen }: { id: number; onO
     () => (show ? probeLines(entry, probes, hours, offset) : []),
     [show, entry, probes, hours, offset],
   )
+  return [entry, lines] as const
+}
+
+/** What makes `lines` the way to the latency tab, for a pointer, the keyboard and a screen reader; null where there are none, or nowhere to go. */
+const wayIn = (id: number, lines: ProbeLine[], onOpen?: OpenNode) => onOpen && lines.length ? {
+  role: "button",
+  tabIndex: 0,
+  "data-ping-open": "",
+  "aria-label": `网络延迟：${spoken(lines)}。查看延迟图表`,
+  onPointerEnter: (e: PointerEvent) => {
+    e.stopPropagation()
+    onIntentEnter(e.pointerType, id, "latency")
+  },
+  onPointerLeave: () => cancelIntentPrefetch(id, "latency"),
+  onPointerDown: (e: PointerEvent) => {
+    e.stopPropagation()
+    onIntentDown(e.pointerType, e.button, id, "latency")
+  },
+  onClick: (e: MouseEvent) => {
+    e.stopPropagation()
+    onOpen(id, "latency")
+  },
+  onKeyDown: (e: KeyboardEvent) => {
+    if (e.key !== "Enter" && e.key !== " ") return
+    e.preventDefault()
+    e.stopPropagation()
+    onOpen(id, "latency")
+  },
+} : null
+
+/**
+ * The card's latency block: asks once the card nears the screen, draws
+ * nothing for a node without probes, and keeps its height while it loads so
+ * the card does not grow under the reader. Clicking opens the latency tab.
+ */
+export const CardPing = memo(function CardPing({ id, onOpen }: { id: number; onOpen?: OpenNode }) {
+  const { show, hours, rows } = useContext(PingConfig)
+  const box = useRef<HTMLDivElement>(null)
+  const [entry, lines] = useLines(id, box)
+  // From the strength of the grey rows that stood there, which they take the place of.
+  useArrival(box, lines.length > 0, 0.3)
   if (!show) return null
   // Answered with no probes at all: nothing to show, and no space kept, a later
   // refresh that failed included.
   // Out of the rows' flow, not out of the page: hidden, it was never seen to be
   // near, and a probe set up later was not asked after until the page was loaded again.
-  if (entry && (!entry.failed || entry.data) && lines.length === 0) return <div ref={box} className="absolute" />
-  const clickable = !!onOpen && lines.length > 0
+  // Nor is any kept until it has answered, where none had any the last time (lib/frame.ts).
+  const none = !!entry && (!entry.failed || !!entry.data) && !lines.length
+  if (none || (!entry && !rows)) return <div ref={box} data-ping-none={none ? "" : undefined} className="absolute" />
+  const way = wayIn(id, lines, onOpen)
   return (
     <div ref={box} className="mt-2">
       <div
-        role={clickable ? "button" : undefined}
-        tabIndex={clickable ? 0 : undefined}
-        data-ping-open={clickable ? "" : undefined}
-        aria-label={clickable ? `网络延迟：${spoken(lines)}。查看延迟图表` : undefined}
-        onPointerEnter={clickable ? (e) => { e.stopPropagation(); onIntentEnter(e.pointerType, id, "latency") } : undefined}
-        onPointerLeave={clickable ? () => cancelIntentPrefetch(id, "latency") : undefined}
-        onPointerDown={clickable ? (e) => { e.stopPropagation(); onIntentDown(e.pointerType, e.button, id, "latency") } : undefined}
-        onClick={clickable ? (e) => { e.stopPropagation(); onOpen(id, "latency") } : undefined}
-        onKeyDown={clickable ? (e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault()
-            e.stopPropagation()
-            onOpen(id, "latency")
-          }
-        } : undefined}
+        {...way}
         className={cn(
           PING_GRID,
           "rounded-md",
-          clickable && "group/ping -mx-1.5 -my-1 cursor-pointer px-1.5 py-1 transition-colors outline-none hover:bg-secondary/50 focus-visible:ring-2 focus-visible:ring-focus",
+          way && "group/ping -mx-1.5 -my-1 cursor-pointer px-1.5 py-1 transition-colors outline-none hover:bg-secondary/50 focus-visible:ring-2 focus-visible:ring-focus",
         )}
       >
         {lines.length
           ? lines.map((l) => <ProbeRow key={l.id} line={l} hours={hours} />)
           : entry?.failed
           // At the height of the rows it stands for.
-          ? <p className="col-span-3 flex h-15 items-center text-xs text-muted-foreground">延迟暂时读取不到，稍后自动重试</p>
-          : [0, 1, 2].map((i) => (
-              <div key={i} className={`${PING_ROW} h-4`} aria-hidden>
-                <span className="h-2.5 w-12 rounded-xs bg-muted/60" />
-                <span className="h-2.5 rounded-xs bg-muted/60" />
-                <span className="ml-auto h-2.5 w-11 rounded-xs bg-muted/60" />
-              </div>
-            ))}
+          ? <p className="col-span-3 flex items-center text-xs text-muted-foreground" style={{ height: `${Math.max(1, rows) * 1.375 - 0.375}rem` }}>延迟暂时读取不到，稍后自动重试</p>
+          : <div className="col-span-3"><PingFrame rows={rows} /></div>}
       </div>
     </div>
   )
@@ -284,49 +338,20 @@ export const CardPing = memo(function CardPing({ id, onOpen }: { id: number; onO
  * screen.
  */
 export const PingCell = memo(function PingCell({ id, onOpen }: { id: number; onOpen?: OpenNode }) {
-  const { show, probes, hours } = useContext(PingConfig)
+  const { show } = useContext(PingConfig)
   const box = useRef<HTMLDivElement>(null)
-  const [near, setNear] = useState(false)
-  useEffect(() => {
-    if (!show || !box.current) return
-    return observeNear(box.current, setNear)
-  }, [show])
-  const entry = useNodePing(id, hours, show && near)
-  const offset = useHubOffset()
-  // Of the entry, not its data alone: after a failed refresh the data is the
-  // same, but its last reading may by now be too old to stand as the current one.
-  const lines = useMemo(
-    () => (show ? probeLines(entry, probes, hours, offset) : []),
-    [show, entry, probes, hours, offset],
-  )
+  const [entry, lines] = useLines(id, box)
   const first = lines.slice(0, 3)
   const names = shortNames(first.map((l) => l.name))
-  const clickable = !!onOpen && lines.length > 0
-  const cellTip = lines.length
-    ? `${hinted(lines)}${clickable ? "\n点击查看延迟图表" : ""}`
-    : undefined
+  const way = wayIn(id, lines, onOpen)
   return (
     <div
       ref={box}
-      role={clickable ? "button" : undefined}
-      tabIndex={clickable ? 0 : undefined}
-      data-ping-open={clickable ? "" : undefined}
-      aria-label={clickable ? `网络延迟：${spoken(lines)}。查看延迟图表` : undefined}
-      data-tip={cellTip}
-      onPointerEnter={clickable ? (e) => { e.stopPropagation(); onIntentEnter(e.pointerType, id, "latency") } : undefined}
-      onPointerLeave={clickable ? () => cancelIntentPrefetch(id, "latency") : undefined}
-      onPointerDown={clickable ? (e) => { e.stopPropagation(); onIntentDown(e.pointerType, e.button, id, "latency") } : undefined}
-      onClick={clickable ? (e) => { e.stopPropagation(); onOpen(id, "latency") } : undefined}
-      onKeyDown={clickable ? (e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault()
-          e.stopPropagation()
-          onOpen(id, "latency")
-        }
-      } : undefined}
+      {...way}
+      data-tip={lines.length ? `${hinted(lines)}${way ? "\n点击查看延迟图表" : ""}` : undefined}
       className={cn(
         "tnum min-w-0 text-xs",
-        clickable && "group/ping -mx-1.5 cursor-pointer rounded-md px-1.5 py-1 transition-colors outline-none hover:bg-card hover:ring-1 hover:ring-border dark:hover:bg-secondary focus-visible:ring-2 focus-visible:ring-focus",
+        way && "group/ping -mx-1.5 cursor-pointer rounded-md px-1.5 py-1 transition-colors outline-none hover:bg-card hover:ring-1 hover:ring-border dark:hover:bg-secondary focus-visible:ring-2 focus-visible:ring-focus",
       )}
     >
       {!show ? null : lines.length ? (
@@ -349,6 +374,19 @@ export const PingCell = memo(function PingCell({ id, onOpen }: { id: number; onO
   )
 })
 
+// A flex line, whose baseline is its first row's: the label stays beside that.
+const SUMMARY = "inline-flex max-w-full flex-wrap gap-x-4"
+
+/** The summary's place until the first of them are in. */
+export function PingSummaryFrame() {
+  const { rows } = useContext(PingConfig)
+  return (
+    <span className={SUMMARY} aria-hidden>
+      {Array.from({ length: rows }, (_, i) => <span key={i}><span className="wait blank inline-block h-[0.72em] w-25" /></span>)}
+    </span>
+  )
+}
+
 /** Colored inline summary of probe lines, optionally clickable to jump to the latency tab. */
 export function PingSummaryLines({ lines, onClick, onIntent }: { lines: ProbeLine[]; onClick?: () => void; onIntent?: () => void }) {
   if (!lines.length) return null
@@ -365,9 +403,7 @@ export function PingSummaryLines({ lines, onClick, onIntent }: { lines: ProbeLin
       </span>
     </span>
   ))
-  // A flex line, whose baseline is its first row's: the label stays beside that.
-  const row = "inline-flex max-w-full flex-wrap gap-x-4"
-  if (!onClick) return <span className={row}>{content}</span>
+  if (!onClick) return <span className={SUMMARY}>{content}</span>
   return (
     <button
       type="button"
@@ -375,7 +411,7 @@ export function PingSummaryLines({ lines, onClick, onIntent }: { lines: ProbeLin
       onFocus={onIntent}
       onClick={onClick}
       data-tip={`${hinted(lines)}\n点击查看延迟图表`}
-      className={cn(row, "touch:relative touch:-my-3 touch:py-3 cursor-pointer rounded-sm text-left outline-none hover:underline hover:decoration-border hover:underline-offset-4 focus-visible:ring-2 focus-visible:ring-focus")}
+      className={cn(SUMMARY, "touch:relative touch:-my-3 touch:py-3 cursor-pointer rounded-sm text-left outline-none hover:underline hover:decoration-border hover:underline-offset-4 focus-visible:ring-2 focus-visible:ring-focus")}
     >
       {content}
     </button>

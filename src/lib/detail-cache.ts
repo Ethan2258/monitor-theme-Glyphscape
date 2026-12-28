@@ -61,8 +61,9 @@ export function estimateDetailPoints(tab: DetailTabKey, hours: number, measuredW
   const vw = typeof innerWidth === "number" ? innerWidth : 1280
   // In rem, as the page's own breakpoints are.
   const from = (rem: number) => (typeof matchMedia === "function" ? matchMedia(`(min-width: ${rem}rem)`).matches : vw >= rem * 16)
-  const across = measuredWidth || Math.max(200, Math.min(vw, 1320) - (from(40) ? 98 : 66))
-  const panel = tab === "resources" && from(64) ? (across - 40) / 2 : across
+  const root = typeof document === "object" ? parseFloat(getComputedStyle(document.documentElement).fontSize) : 16
+  const across = measuredWidth || Math.max(200, Math.min(vw, 82.5 * root) - (from(40) ? 6.125 : 4.125) * root)
+  const panel = tab === "resources" && from(64) ? (across - 2.5 * root) / 2 : across
   const per = tab === "resources" && hours >= 24 ? 2 : 1
   return Math.min(1440, Math.max(60, Math.round(panel / per)))
 }

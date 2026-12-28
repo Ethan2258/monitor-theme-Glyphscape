@@ -19,8 +19,8 @@
 (() => {
   const q = new URLSearchParams(location.search)
   if (q.has("reset")) {
-    for (const key of ["theme", "demo:config", "inkpond:config", "inkpond:mode", "inkpond:pond", "inkpond:scene", "inkpond:scene-site", "inkpond:sort", "inkpond:view", "inkpond:cardless"]) {
-      localStorage.removeItem(key)
+    for (const key of Object.keys(localStorage)) {
+      if (/^(theme$|demo:config$|inkpond:)/.test(key)) localStorage.removeItem(key)
     }
     try {
       sessionStorage.clear()

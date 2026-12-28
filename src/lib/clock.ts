@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react"
 
+import { keepWithList, readKept } from "./admin.ts"
+
 /**
  * The hub's clock, as far as the browser's is off it. History comes stamped by
  * the hub: read against a browser ten minutes fast, the newest latency samples
@@ -11,9 +13,14 @@ import { useSyncExternalStore } from "react"
  * one that small to begin with counts as none. In that order: a hub five
  * seconds off otherwise went from none to five and back between pushes, and
  * every latency strip was worked out again each time.
+ *
+ * Kept with the list for the next page in the tab, whose strips are on screen
+ * before a list has come to learn it from.
  */
 const SLACK = 5_000
-let offset = 0
+const KEY = "inkpond:clock"
+let offset = Number(readKept(KEY)) || 0
+keepWithList(KEY, () => offset || null)
 const listeners = new Set<() => void>()
 const subscribe = (notify: () => void) => {
   listeners.add(notify)

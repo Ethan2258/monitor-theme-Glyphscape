@@ -6,22 +6,22 @@ import type { Node } from "@/lib/api"
 import { chunk } from "@/lib/chunk"
 import { countryName } from "@/lib/countries"
 import { useMedia } from "@/lib/media"
-import { cn } from "@/lib/utils"
+import { cn, focusList } from "@/lib/utils"
 
 /**
  * The globe, and the land it draws, in a file of their own: 25 kB the first
  * paint does not wait on. Fetched as soon as this module runs, alongside the
  * page's own first render, so it is usually there before the summary is; until
- * then an empty square of the globe's own size holds its place. If it cannot be
- * had, the chips below do its work alone.
+ * then its outline holds its place, and the chips below do its work alone.
  */
 const globeFile = chunk(() => import("@/components/Globe").then((m) => m.Globe))
 globeFile.load().catch(() => {})
-const Globe = late(
-  globeFile,
-  <div className="mx-auto aspect-square w-full max-w-[17rem] lg:max-w-[19rem]" aria-hidden />,
-  () => null,
+const globePlace = (
+  <div className="mx-auto aspect-square w-full max-w-[17rem] p-3.5 lg:max-w-[19rem]" aria-hidden>
+    <div className="wait size-full rounded-full border border-foreground/10" />
+  </div>
 )
+const Globe = late(globeFile, globePlace)
 
 /** How many countries are listed before the rest fold behind a count. */
 const SHOWN = 8
@@ -29,11 +29,33 @@ const SHOWN = 8
 /** Below Tailwind's `sm`, where the chips sit in one scrolling row. */
 const NARROW = matchMedia("(max-width: 39.9375rem)")
 
+const COLUMN = "flex min-w-0 flex-col items-center gap-4 lg:w-[28.5rem]"
+const CHIPS = "flex flex-wrap gap-1.5 touch:gap-y-2"
+const UNDER_GLOBE = "justify-center"
+// Below sm, one row that scrolls sideways (bleeding to the screen's edges, so a
+// chip cut off there says there are more), rather than three or four wrapped
+// rows pushing the first card further down. Clear of the head of the page, which
+// lies over what is below it and took a chip's upper touches and dimmed its ring.
+const OVER_LIST =
+  "mb-3 pt-1 max-sm:-mx-4 max-sm:mb-1 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:px-4 max-sm:pb-1 max-sm:[scrollbar-width:none] max-sm:[&::-webkit-scrollbar]:hidden"
+
+/** Their place until the nodes are in, with `count` chips in it. */
+export function RegionsFrame({ count, height, globe }: { count: number; height?: number; globe: boolean }) {
+  return (
+    <div data-pond-avoid="" className={globe ? COLUMN : "contents"} aria-hidden>
+      {globe && globePlace}
+      <div className={cn(CHIPS, globe ? UNDER_GLOBE : OVER_LIST, "content-start")} style={{ minHeight: height }}>
+        {Array.from({ length: Math.min(count, SHOWN + 1) }, (_, i) => <span key={i} className="wait blank h-9 w-19 shrink-0 rounded-full! sm:h-7 touch:h-9" />)}
+      </div>
+    </div>
+  )
+}
+
 /**
  * Where the nodes are: the globe, and under it one chip a country, the most
  * nodes first. Either narrows the list to a country, and the same press again
  * lets go of it. The fish swim round it (`data-pond-avoid`). Where the page is
- * one column the two part: the chips stay over the list, the globe goes below.
+ * one column the two part: the chips stand over the list, the globe goes below.
  */
 export function Regions({ nodes, selected, onPick, globe = true, chips = true }: {
   nodes: Node[]
@@ -69,17 +91,10 @@ export function Regions({ nodes, selected, onPick, globe = true, chips = true }:
     "tap inline-flex h-9 items-center gap-1.5 rounded-full border sm:h-7 touch:h-9 bg-card px-2.5 text-xs shadow-xs transition-colors outline-none hover:border-ring focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-focus"
 
   return (
-    <div data-pond-avoid="" data-sky-ignore="" className="flex min-w-0 flex-col items-center gap-3 sm:gap-4 lg:w-[28.5rem]">
+    <div data-pond-avoid="" data-sky-ignore="" className={globe ? COLUMN : "contents"}>
       {globe && <Globe countries={regions} selected={selected} onPick={onPick} />}
       {chips && regions.length > 0 && (
-        // Below sm, one row that scrolls sideways (bleeding to the screen's
-        // edges, so a chip cut off there says there are more), rather than
-        // three or four wrapped rows pushing the first card further down.
-        <div
-          role="group"
-          aria-label="地区"
-          className="flex max-w-[28.5rem] flex-wrap justify-center gap-1.5 touch:gap-y-2 md:max-lg:max-w-[34rem] max-sm:-mx-4 max-sm:w-[calc(100%+2rem)] max-sm:max-w-none max-sm:flex-nowrap max-sm:justify-start max-sm:overflow-x-auto max-sm:px-4 max-sm:py-1 max-sm:[scrollbar-width:none] max-sm:[&::-webkit-scrollbar]:hidden"
-        >
+        <div role="group" aria-label="地区" data-frame="chips" className={cn(CHIPS, globe ? UNDER_GLOBE : OVER_LIST)}>
           {(phone ? regions : listed).map((r, i) => {
             const on = r.code === selected
             const name = countryName(r.code)
@@ -90,7 +105,7 @@ export function Regions({ nodes, selected, onPick, globe = true, chips = true }:
                 data-tip={`${name} · ${r.count} 台${r.online < r.count ? `，${r.online} 在线` : ""}`}
                 onClick={() => {
                   // Listed past the fold only while picked, it goes with the pick.
-                  if (on && !phone && fold && i >= SHOWN) document.getElementById("nodes")?.focus({ preventScroll: true })
+                  if (on && !phone && fold && i >= SHOWN) focusList()
                   onPick(on ? null : r.code)
                 }}
                 className={cn(chip, "shrink-0", on && "border-foreground/60 bg-secondary")}

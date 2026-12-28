@@ -26,12 +26,13 @@ const ICON_BUTTON =
  * The visitor's palette: light, dark, or whatever the system is set to. A
  * button showing the choice in force, and under it a small menu of the three.
  * The menu reports where the button sits, which is where the ripple of a
- * palette change spreads from.
+ * palette change spreads from. None where the system has the page in colours of
+ * its own, which no choice here changes.
  */
 export function ThemeMenu({ choice, onPick }: { choice: ThemeChoice; onPick: (choice: ThemeChoice, at: { x: number; y: number }) => void }) {
   const current = CHOICES.find((c) => c.value === choice)!
   return (
-    <ChoiceMenu label="配色" title={`配色：${current.label}`} value={choice} items={CHOICES} onPick={onPick} buttonClassName={ICON_BUTTON}>
+    <ChoiceMenu label="配色" title={`配色：${current.label}`} value={choice} items={CHOICES} onPick={onPick} buttonClassName={`${ICON_BUTTON} forced-colors:hidden`}>
       <current.Icon className="size-[18px]" />
     </ChoiceMenu>
   )

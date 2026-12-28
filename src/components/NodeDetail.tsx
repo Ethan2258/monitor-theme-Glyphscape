@@ -1,14 +1,14 @@
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react"
 
-import { Skeleton } from "@/components/ui/skeleton"
+import { Fact, GAUGES, LATENCY_HEIGHT, LatencyFrame, PanelsFrame, TABS, TODAY } from "@/components/DetailFrame"
 import { daysLeft, deployed, Meters } from "@/components/NodeCard"
 import { LatencyChart, type PingRow } from "@/components/detail/LatencyChart"
-import { ResourceCharts, ResourceSkeleton } from "@/components/detail/ResourceCharts"
+import { ResourceCharts } from "@/components/detail/ResourceCharts"
 import {
   CHART_MARGIN, isDense, PALETTE, pct, Placeholder, RING, Swatch, axisWidth, binaryAxis, useNarrow,
 } from "@/components/detail/chart"
 import { history, hurry, Unwanted, type Node } from "@/lib/api"
-import { PingConfig, PingSummaryLines, useNodePing } from "@/components/CardPing"
+import { PingConfig, PingSummaryFrame, PingSummaryLines, useNodePing } from "@/components/CardPing"
 import { probeLines } from "@/lib/ping"
 import { convert, remaining, type Rates } from "@/lib/cost"
 import {
@@ -23,10 +23,6 @@ import {
 import { useHubOffset } from "@/lib/clock"
 import { monthUsage, trafficReset } from "@/lib/traffic"
 
-const TABS = [
-  { key: "resources", label: "资源" },
-  { key: "latency", label: "网络延迟" },
-] as const
 type TabKey = DetailTabKey
 
 const EMPTY_PING_SERIES: { id: number; name: string; points: DetailPingPoint[]; loss: number }[] = []
@@ -45,12 +41,6 @@ const EMPTY_PING_ROWS: PingRow[] = []
 /** How many slices the availability strip is drawn in, at most: half on a phone, where 96 read as a barcode. */
 const UPTIME_SLICES = 96
 const UPTIME_SLICES_NARROW = 48
-
-// The latency chart's height: tall enough to read on a laptop and to keep the
-// probe chips beneath it within a 900 px window, and bounded on a tall screen.
-// Fixed rather than measured from where the chart starts, which left it 288 px
-// high at 1440 x 900 and pushed the chips below the fold.
-const LATENCY_HEIGHT = "h-[clamp(18rem,45svh,28rem)]"
 
 /**
  * The span of time the charts cover: the window asked for, ending where the
@@ -81,16 +71,6 @@ function despikeWindow(points: { ts: number }[]): number {
   let step = Infinity
   for (let i = 1; i < points.length; i++) step = Math.min(step, points[i].ts - points[i - 1].ts)
   return Math.min(15, Math.max(3, Math.round(420 / step) | 1))
-}
-
-function Fact({ label, value }: { label: string; value?: React.ReactNode }) {
-  if (value === null || value === undefined || value === "") return null
-  return (
-    <div className="flex min-w-0 items-baseline gap-4 py-1.5">
-      <dt className="w-20 shrink-0 text-xs text-muted-foreground">{label}</dt>
-      <dd className="tnum min-w-0 text-[13px] break-words">{value}</dd>
-    </div>
-  )
 }
 
 // Moved to a line of its own before it breaks, and broken only where a line
@@ -764,16 +744,7 @@ const NodeCharts = memo(function NodeCharts({
         <div ref={content}>
           <div key={tab} className={tabSwitched ? "tab-panel-enter" : undefined}>
             {!data ? (
-              tab === "latency" ? (
-                // The chart's height and a row of chips, so the chart lands in the
-                // space it held.
-                <div className="space-y-3" aria-busy>
-                  <Skeleton className={`${LATENCY_HEIGHT} w-full`} />
-                  <Skeleton className="mx-auto h-7 w-64" />
-                </div>
-              ) : (
-                <ResourceSkeleton />
-              )
+              tab === "latency" ? <LatencyFrame /> : <PanelsFrame />
             ) : (
               // The last answer stays on screen while the next is in flight and
               // being drawn, dimmed so the reader can tell it is about to change.
@@ -949,7 +920,10 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
     setTab("latency")
     area.current?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "nearest" })
   }, [setTab])
-  const pingNow = pingLines.length ? <PingSummaryLines lines={pingLines} onClick={openLatencyTab} onIntent={warmLatencyTab} /> : null
+  const pingNow = pingLines.length
+    ? <PingSummaryLines lines={pingLines} onClick={openLatencyTab} onIntent={warmLatencyTab} />
+    // On a phone it is two lines, which the charts below moved down by.
+    : pingSettings.show && pingSettings.rows > 0 && !pingEntry ? <PingSummaryFrame /> : null
   const expired = days !== null && days < 0
   // The renewal line in parts, each kept whole on a line of its own: wrapped
   // anywhere, "到期" broke across two lines. A part after full-width
@@ -978,8 +952,8 @@ export function NodeDetail({ node, historyDays, price, rates, primary, tab: cont
           were a screen and more below them. */}
       {deployed(node) && (
         <div className="space-y-3">
-          <Meters node={node} className="grid-cols-2 gap-x-6 gap-y-4 md:grid-cols-4 md:gap-x-10" />
-          <dl className="flex flex-wrap gap-x-10 max-md:[&>*]:w-full md:[&_dt]:w-auto">
+          <Meters node={node} className={GAUGES} />
+          <dl className={TODAY}>
             <Fact label="今日流量" value={`↓ ${trafficBytes(node.day_rx, node.traffic_base)} · ↑ ${trafficBytes(node.day_tx, node.traffic_base)}`} />
             <Fact label="延迟" value={pingNow} />
           </dl>

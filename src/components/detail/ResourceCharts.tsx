@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react"
 
-import { Skeleton } from "@/components/ui/skeleton"
+import { PANELS } from "@/components/DetailFrame"
 import { axisBytes, bytes, clockFor, mirrored, rate } from "@/lib/format"
 import { axisWidth, CHART_MARGIN, decimalAxis, isDense, keepTogether, Panel, pct, ReadoutLine, timeAxis, unitTick } from "./chart"
 import { Plot, type Row, type Series, type TimeAxis, type ValueAxis } from "./Plot"
@@ -77,25 +77,6 @@ function useReadout(d: Draw, text: (r: Row) => string) {
   }, [])
   const clock = clockFor(d.hours)
   return [row ? <ReadoutLine row={row} clock={clock} text={text} /> : null, onActive, row && keyed ? `${clock(row.ts)} ${text(row)}` : ""] as const
-}
-
-// The resource panels' grid, so the placeholder can take its shape.
-export const RESOURCE_GRID = "grid gap-x-10 gap-y-7 lg:grid-cols-2"
-
-/**
- * What stands in for the resource panels on the first load, at their height: an
- * `h-40` bar in place of five panels moved the page by 530px when they arrived.
- * The strip and five panels, each a 20px title row over a 160px chart.
- */
-export function ResourceSkeleton() {
-  return (
-    <div className={RESOURCE_GRID} aria-busy>
-      <Skeleton className="h-[52px] lg:col-span-2" />
-      {Array.from({ length: 5 }, (_, i) => (
-        <Skeleton key={i} className={`h-[188px] ${i === 4 ? "lg:col-span-2" : ""}`} />
-      ))}
-    </div>
-  )
 }
 
 type Rows = Row[]
@@ -405,7 +386,7 @@ export const ResourceCharts = memo(function ResourceCharts({
   )
 
   return (
-    <div className={RESOURCE_GRID}>
+    <div className={PANELS}>
       {draw.availability && <UptimeStrip availability={draw.availability} hours={draw.hours} narrow={draw.narrow} />}
       <CpuPanel d={draw} />
       <MemoryPanel d={draw} />

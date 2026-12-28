@@ -1,32 +1,35 @@
-import { startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { EmptyState } from "@/components/EmptyState"
 import { BackIcon, DoorIcon, RippleIcon, SearchIcon } from "@/components/icons"
 import { SceneMenu, ThemeMenu, type SceneChoice, type ThemeChoice } from "@/components/ThemeMenu"
 
+import { DetailFrame } from "@/components/DetailFrame"
 import { Hero } from "@/components/Hero"
 import { late } from "@/components/Late"
-import { NodeHead } from "@/components/NodeCard"
+import { NodeHead, NodeHeadFrame } from "@/components/NodeCard"
 import { NodeList } from "@/components/NodeList"
-import { Regions } from "@/components/Regions"
+import { Regions, RegionsFrame } from "@/components/Regions"
 import { SceneStage } from "@/components/SceneStage"
-import { TipLayer } from "@/components/Tip"
 import { Card } from "@/components/ui/card"
-import { Skeleton } from "@/components/ui/skeleton"
-import { openAdmin, preloadAdmin, readMeSnapshot, recordMeSnapshot } from "@/lib/admin"
-import { api, useNodes } from "@/lib/api"
+import { keepWithList, openAdmin, preloadAdmin, readKept, readMeSnapshot, recordMeSnapshot } from "@/lib/admin"
+import { api, askAgain, useNodes } from "@/lib/api"
 import { rateLine } from "@/lib/cost"
 import { chunk } from "@/lib/chunk"
-import { cachedConfig, DEFAULTS, loadConfig, type Config } from "@/lib/config"
+import { cachedConfig, configLost, DEFAULTS, loadConfig, type Config } from "@/lib/config"
+import { prefetchDetailHistory } from "@/lib/detail-cache"
 import { chooseFilters, isSortKey, narrow, NO_FILTERS, searchNodes, type FilterChoice, type Filters } from "@/lib/filter"
+import { headFor, noteList, readFrame, sizeFor, useFrame } from "@/lib/frame"
 import { applyPalette, applyScene, canCrossFade, transitionPalette, transitionScene } from "@/lib/palette"
+import { withFill } from "@/lib/ping"
 import { loadPondEngine, preloadPond, syncPond } from "@/lib/pond"
 import { loadRealmEngine, preloadRealm, syncRealm } from "@/lib/realm"
 import { hush } from "@/lib/still"
 import { useRates } from "@/lib/rates"
 import { PingConfig, usePingRanks } from "@/components/CardPing"
 import { useMedia } from "@/lib/media"
-import { cn, showList } from "@/lib/utils"
+import { cn, listHead, showList } from "@/lib/utils"
+import KOI_ICON from "../public/favicon.svg?inline"
 
 // ascii-ghost's own favicon.svg (cba6be9), with every # escaped for the URL.
 const WRAITH_ICON =
@@ -59,16 +62,18 @@ type Me = { authed: boolean; github: boolean; site_name: string; public_page: bo
 
 // Split out because the list page draws no chart: the node page and its charts
 // are fetched immediately after the list paints.
-// One request, shared by the idle prefetch, a hover and the page itself. Once it
-// has arrived the component is used directly: `lazy` alone would suspend on its
-// first render anyway, and React then holds the fallback up for a few hundred
-// milliseconds even though the code is already here.
+// One request, shared by the idle prefetch, a hover and the page itself.
 const detailFile = chunk(() => import("@/components/NodeDetail").then((m) => m.NodeDetail))
 const prefetchDetail = () => {
   // The page asks again itself.
   detailFile.load().catch(() => {})
 }
-const Detail = late(detailFile, <Skeleton className="h-[34rem]" />, (retry) => (
+// The hover hints, which no one asks for before the page is there to point at.
+const TipLayer = late(chunk(() => import("@/components/Tip").then((m) => m.TipLayer)), null)
+// On the tab the address names, which it does before the page is drawn.
+const DetailPlace = () => <DetailFrame tab={routeOf().tab} />
+const detailPlace = <DetailPlace />
+const Detail = late(detailFile, detailPlace, (retry) => (
   <EmptyState
     alert
     title="节点页加载失败"
@@ -119,6 +124,20 @@ function store(key: string, value: string) {
 // unknown path, so no server-side route is required.
 type DetailTab = "resources" | "latency"
 
+function routeOf(): { id: number | null; tab: DetailTab } {
+  const match = location.pathname.match(/^\/node\/(\d+)/)
+  const id = match ? Number(match[1]) : null
+  return { id, tab: id !== null && new URLSearchParams(location.search).get("tab") === "latency" ? "latency" : "resources" }
+}
+
+// Opened at a node's page: what it is drawn with and what its charts show, now
+// rather than once the list has said that there is such a node.
+const opened = routeOf()
+if (opened.id !== null) {
+  prefetchDetail()
+  prefetchDetailHistory(opened.id, opened.tab)
+}
+
 /**
  * Scrolls a node page down to its charts, for a visit meant for them -- from a
  * card's latency strip, or a link with `?tab=latency` -- where they would start
@@ -157,28 +176,73 @@ function entryKey() {
   return k
 }
 
-function useNodeRoute() {
-  const read = (navigated = false): { id: number | null; tab: DetailTab; navigated: boolean } => {
-    const match = location.pathname.match(/^\/node\/(\d+)/)
-    const id = match ? Number(match[1]) : null
-    const tab: DetailTab = id !== null && new URLSearchParams(location.search).get("tab") === "latency" ? "latency" : "resources"
-    return { id, tab, navigated }
+// The way back is all the page's own. The browser goes there before the page to
+// come has been drawn: back from a node, its page jumped by as far as the list
+// had been scrolled, and only then made way for it.
+history.scrollRestoration = "manual"
+// Where a page was when the tab was reloaded, or left for another site and come
+// back to; else, as of the one before that, where a click left it.
+const LEFT_KEY = "inkpond:left"
+keepWithList(LEFT_KEY, () => ({ k: (history.state as EntryState)?.k, top: scrollY }), "always")
+const resumed = (() => {
+  const state = history.state as EntryState
+  const left = readKept(LEFT_KEY) as { k?: string; top?: number } | null
+  return Number(state?.k && left?.k === state.k ? left.top : state?.scroll) || 0
+})()
+try {
+  void sessionStorage.length
+} catch {
+  // A browser that keeps nothing for the site has it in the entry itself, a moment
+  // after each scroll: as the page is left is too late, in Chrome.
+  let moment: ReturnType<typeof setTimeout> | undefined
+  addEventListener("scroll", () => {
+    clearTimeout(moment)
+    moment = setTimeout(() => history.replaceState({ ...(history.state as EntryState), scroll: scrollY }, ""), 200)
+  })
+}
+
+let settling: ReturnType<typeof setTimeout> | undefined
+/**
+ * Scrolls a page just drawn to where it was left, and keeps it tall enough for
+ * that for a second: a node's charts are still to come, and Safari lays out the
+ * cards it first comes to without their rows for a moment. Too short meanwhile,
+ * the page was back near its top. Nor does the browser move it for that second:
+ * Safari, which takes such cards and the page's coming in for something that has
+ * grown above, ended up at the foot of the list.
+ */
+function returnTo(top: number) {
+  const { style } = document.body
+  const settle = () => void (style.minHeight = style.overflowAnchor = "")
+  clearTimeout(settling)
+  settle()
+  if (top > 0) {
+    style.minHeight = `${Math.max(document.documentElement.scrollHeight, routeOf().id === null ? 0 : top + innerHeight)}px`
+    style.overflowAnchor = "none"
+    settling = setTimeout(settle, 1000)
   }
-  const [route, setRoute] = useState(() => read(false))
+  scrollTo(0, top)
+}
+
+/** Where to scroll and what to focus once the page gone to is on screen: applied in the commit that shows it, so neither page is ever seen at the other's scroll position. */
+type Arrival = { top: number; focus: number | null | "title"; charts: boolean }
+
+function useNodeRoute() {
+  const [route, setRoute] = useState(() => ({ ...routeOf(), arrival: null as Arrival | null }))
+  // The page gone to last, and the one on screen, which for a moment is another.
   const current = useRef(route)
+  const onShow = useRef(route.id)
   // Where the list was scrolled to when a node was opened, so that coming back
   // returns there.
   const listScroll = useRef(0)
   const scrolls = useRef(new Map<string, number>())
   const entry = useRef("")
-  const leaveList = (scroll: number) => {
-    scrolls.current.set(entry.current, scroll)
-    listScroll.current = scroll
+  const leaveList = () => {
+    // Back and forward again before the list was drawn, it was never there to be left.
+    if (onShow.current !== null) return
+    noteList()
+    scrolls.current.set(entry.current, scrollY)
+    listScroll.current = scrollY
   }
-  // Where to scroll and what to focus once the new page is on screen: applied
-  // in the commit that shows it, so neither page is ever seen at the other's
-  // scroll position.
-  const arrive = useRef<{ top: number; focus: number | null | "title"; charts?: boolean } | null>(null)
   useEffect(() => {
     // Back and forward land as a click would: on the list where it was left,
     // focus back on the card that was opened; on a node, at the top, focus on
@@ -187,26 +251,32 @@ function useNodeRoute() {
     entry.current = entryKey()
     const sync = () => {
       const from = current.current.id
-      const next = read(true)
+      const next = { ...current.current, ...routeOf() }
       current.current = next
-      // Still the list's scroll: the browser restores the next entry's only
-      // once this handler has run.
-      if (from === null && next.id !== null) leaveList(scrollY)
+      if (from === null) leaveList()
       entry.current = entryKey()
-      if (next.id === from) return setRoute(next)
       const back = next.id === null
-      const top = back ? (scrolls.current.get(entry.current) ?? (history.state as EntryState)?.scroll ?? 0) : 0
-      arrive.current = { top, focus: back ? from : "title", charts: next.tab === "latency" }
+      const left = scrolls.current.get(entry.current) ?? (history.state as EntryState)?.scroll
+      if (next.id === from) {
+        setRoute(next)
+        // Past a node's page to another visit to the list, two steps at once: to where that one was left.
+        if (back && left !== undefined) returnTo(left)
+        return
+      }
+      const top = back ? (left ?? 0) : 0
+      next.arrival = { top, focus: back ? from : "title", charts: next.tab === "latency" }
       swapPage(() => setRoute(next))
     }
     addEventListener("popstate", sync)
     return () => removeEventListener("popstate", sync)
   }, [])
+  // By the arrival, not the page: back and forward again at once ends on the page
+  // it began on, which waited a second for a change that never came.
   useLayoutEffect(() => {
-    const next = arrive.current
+    onShow.current = route.id
+    const next = route.arrival
     if (next) {
-      arrive.current = null
-      scrollTo(0, next.top)
+      returnTo(next.top)
       if (next.charts && !revealCharts(false)) revealChartsSoon()
       // Keyboard and screen-reader visitors land on the node's name, or back on
       // the card they opened, rather than at the top of the document.
@@ -218,11 +288,11 @@ function useNodeRoute() {
             ? null
             // The card's link, its keyboard way in (NodeLink).
             // Or the list, where a filter leaves that card out.
-            : document.querySelector<HTMLElement>(`[data-node="${next.focus}"] a[href]`) ?? document.getElementById("nodes")
+            : document.querySelector<HTMLElement>(`[data-node="${next.focus}"] a[href]`) ?? listHead()
       if (target) {
         // Guard against `content-visibility: auto` intrinsic-height drift when
         // returning to a card far down the list.
-        if (next.focus !== "title" && target.id !== "nodes") {
+        if (next.focus !== "title" && target !== listHead()) {
           const r = target.getBoundingClientRect()
           if (r.bottom < 0 || r.top > innerHeight) target.scrollIntoView({ block: "center", behavior: "instant" })
         }
@@ -235,12 +305,8 @@ function useNodeRoute() {
     // snapshot (zero squished frames, zero blank frames).
     syncPond()
     syncRealm()
-    if (landed) {
-      const done = landed
-      landed = null
-      queueMicrotask(done)
-    }
-  }, [route.id])
+    land("page")
+  }, [route.id, route.arrival])
   // Stable, so the list and its cards can skip re-rendering.
   const go = useCallback((next: number | null, tab: DetailTab = "resources") => {
     const from = current.current.id
@@ -253,29 +319,28 @@ function useNodeRoute() {
         scrollTo({ top: 0, behavior: MOTION.matches ? "instant" : "smooth" })
         return
       }
-      history.replaceState({}, "", tab === "latency" ? `/node/${next}?tab=latency` : `/node/${next}`)
-      const target = { id: next, tab, navigated: current.current.navigated }
-      current.current = target
-      setRoute(target)
+      history.replaceState(history.state, "", tab === "latency" ? `/node/${next}?tab=latency` : `/node/${next}`)
+      current.current = { ...current.current, tab }
+      setRoute(current.current)
       if (tab === "latency") revealChartsSoon()
       return
     }
     const path = next === null ? "/" : tab === "latency" ? `/node/${next}?tab=latency` : `/node/${next}`
     if (next !== null && from === null) {
-      leaveList(scrollY)
-      history.replaceState({ ...(history.state as EntryState), scroll: scrollY }, "")
+      leaveList()
+      history.replaceState({ ...(history.state as EntryState), scroll: listScroll.current }, "")
     }
     if (location.pathname + location.search !== path) {
       entry.current = newKey()
       history.pushState({ k: entry.current }, "", path)
     }
     const back = next === null && from !== null
-    arrive.current = {
+    const arrival: Arrival = {
       top: back ? listScroll.current : 0,
       focus: next === null ? (back ? from : null) : "title",
       charts: next !== null && tab === "latency",
     }
-    const target = { id: next, tab: next === null ? ("resources" as const) : tab, navigated: true }
+    const target = { id: next, tab: next === null ? "resources" : tab, arrival }
     current.current = target
     swapPage(() => setRoute(target))
   }, [])
@@ -283,10 +348,9 @@ function useNodeRoute() {
     const id = current.current.id
     if (id === null || current.current.tab === tab) return
     const path = tab === "latency" ? `/node/${id}?tab=latency` : `/node/${id}`
-    if (location.pathname + location.search !== path) history.replaceState({}, "", path)
-    const next = { id, tab, navigated: current.current.navigated }
-    current.current = next
-    setRoute(next)
+    if (location.pathname + location.search !== path) history.replaceState(history.state, "", path)
+    current.current = { ...current.current, tab }
+    setRoute(current.current)
   }, [])
   // Opened from a link to a node's latency, at the top of the page: down to the
   // charts once they are drawn. A reload further down keeps its place.
@@ -294,36 +358,44 @@ function useNodeRoute() {
     const opening = current.current
     if (opening.id !== null && opening.tab === "latency" && scrollY === 0) revealChartsSoon()
   }, [])
-  return [route.id, route.tab, route.navigated, go, setTab] as const
+  return [route.id, route.tab, !!route.arrival, go, setTab] as const
+}
+
+/** Told as the change under way is on the page: of the page itself, or of cards and table. */
+const landing: { page?: () => void; view?: () => void } = {}
+function land(part: keyof typeof landing) {
+  const done = landing[part]
+  delete landing[part]
+  if (done) queueMicrotask(done)
 }
 
 /**
- * Moving between the list and a node page. Where the browser has view
- * transitions, the page in view is held as a picture while the next one
- * renders, then fades out as the next fades and rises in (`.route-swap`,
+ * Moving between the list and a node page, or between cards and table. Where the
+ * browser has view transitions, the page in view is held as a picture while the
+ * next one renders, then fades out as the next fades and rises in (`.route-swap`,
  * index.css): opacity and a transform only, on the compositor. Elsewhere, and
  * with reduced motion, in a React transition, so the page in view stays until
  * the next can render, with no fallback flashing in between.
  */
 const MOTION = matchMedia("(prefers-reduced-motion: reduce)")
 let routeSwapSeq = 0
-function swapPage(change: () => void) {
+function swapPage(change: () => void, part: keyof typeof landing = "page") {
   if (typeof document.startViewTransition !== "function" || MOTION.matches || document.hidden) {
     startTransition(change)
     return
   }
-  hush(280)
+  hush(part === "page" ? 280 : 200)
   const seq = ++routeSwapSeq
   const root = document.documentElement
   root.classList.add("route-swap")
   // The picture of the page in view stays up while React renders the next one
-  // in a transition, in slices that leave the main thread free. The route
-  // commit resolves the wait (`landed`, in useNodeRoute) after scrolling and
-  // synchronously repainting the header scene canvas; a second at most.
+  // in a transition, in slices that leave the main thread free. Its commit
+  // ends the wait (`land`), a page's after scrolling and synchronously
+  // repainting the header scene canvas; a second at most.
   const swap = document.startViewTransition(
     () =>
       new Promise<void>((resolve) => {
-        landed = resolve
+        landing[part] = resolve
         startTransition(change)
         setTimeout(resolve, 1000)
       }),
@@ -336,39 +408,22 @@ function swapPage(change: () => void) {
     })
     .catch(() => {})
 }
-let landed: (() => void) | null = null
-let viewLanded: (() => void) | null = null
 
-/** Smoothly cross-fade between cards and table layouts on the compositor. */
-function swapView(change: () => void) {
-  if (typeof document.startViewTransition !== "function" || MOTION.matches || document.hidden) {
-    startTransition(change)
-    return
-  }
-  hush(200)
-  const seq = ++routeSwapSeq
-  const root = document.documentElement
-  root.classList.add("route-swap")
-  const swap = document.startViewTransition(
-    () =>
-      new Promise<void>((resolve) => {
-        viewLanded = resolve
-        startTransition(change)
-        setTimeout(resolve, 1000)
-      }),
-  )
-  void swap.ready.catch(() => {})
-  void swap.updateCallbackDone.catch(() => {})
-  void swap.finished
-    .finally(() => {
-      if (routeSwapSeq === seq) root.classList.remove("route-swap")
-    })
-    .catch(() => {})
+/** Whether `waiting` has gone on for three seconds, which is as long as the page waits. */
+function useOverdue(waiting: boolean): boolean {
+  const [over, setOver] = useState(false)
+  useEffect(() => {
+    if (!waiting) return
+    const timer = setTimeout(() => setOver(true), 3000)
+    return () => clearTimeout(timer)
+  }, [waiting])
+  return waiting && over
 }
 
 /** Below Tailwind's `lg`, where the head of the page is one column. */
 const STACKED = matchMedia("(max-width: 63.9375rem)")
 const DARK_MEDIA = matchMedia("(prefers-color-scheme: dark)")
+const FORCED = matchMedia("(forced-colors: active)")
 
 /**
  * The visitor's own choice; failing that the operator's `color_mode`; failing
@@ -377,23 +432,22 @@ const DARK_MEDIA = matchMedia("(prefers-color-scheme: dark)")
  * on one origin, so it holds to the same rule.
  *
  * `mode` is null until the hub's settings arrive. Until then the mode this
- * browser saw last time stands in for it, which is also what public/boot.js
+ * browser saw last time stands in for it, which is also what src/boot.js
  * paints the first frame with.
+ *
+ * Under forced colours the system's alone: the page stands on its black or its
+ * white, and in the other palette the lines and the strips could not be made out.
  */
 function useTheme(mode: Config["color_mode"] | null) {
   const [saved, setSaved] = useState(() => stored("theme"))
   // The last choice made, which the state takes up a frame or more later.
   const wanted = useRef(saved)
   const [remembered] = useState(() => stored("inkpond:mode"))
-  const system = useSyncExternalStore(
-    (notify) => {
-      DARK_MEDIA.addEventListener("change", notify)
-      return () => DARK_MEDIA.removeEventListener("change", notify)
-    },
-    () => DARK_MEDIA.matches,
-  )
+  const system = useMedia(DARK_MEDIA)
+  const forced = useMedia(FORCED)
   const site = mode ?? remembered
-  const dark = saved ? saved === "dark" : site === "dark" || (site !== "light" && system)
+  const isDark = (choice: string | null) => (forced ? system : choice ? choice === "dark" : site === "dark" || (site !== "light" && system))
+  const dark = isDark(saved)
 
   // A change from anywhere but the toggle -- the system's, the operator's --
   // switches at once. The toggle's own change has already been applied, inside
@@ -422,8 +476,7 @@ function useTheme(mode: Config["color_mode"] | null) {
       // Of two in quick succession, the first lands with the second's choice
       // rather than its own, which the page would then have followed back.
       wanted.current = value
-      const nextDark = value ? value === "dark" : site === "dark" || (site !== "light" && system)
-      transitionPalette(nextDark, at, () => flushSync(() => setSaved(wanted.current)))
+      transitionPalette(isDark(value), at, () => flushSync(() => setSaved(wanted.current)))
     },
   ] as const
 }
@@ -442,11 +495,14 @@ export default function App() {
   const [meError, setMeError] = useState("")
   const [config, setConfig] = useState<Config | null>(cachedConfig)
   const settings = config ?? DEFAULTS
+  const [frame] = useState(readFrame)
   // The latency block's settings, for the cards and the node page (CardPing.tsx).
   const ping = useMemo(
-    () => ({ show: settings.show_ping, probes: settings.ping_probes, hours: Number(settings.ping_hours) || 1 }),
-    [settings.show_ping, settings.ping_probes, settings.ping_hours],
+    () => ({ show: settings.show_ping, probes: settings.ping_probes, hours: Number(settings.ping_hours) || 1, rows: frame.strips }),
+    [settings.show_ping, settings.ping_probes, settings.ping_hours, frame],
   )
+  // Before the list below is asked for, whose arrival starts the first of them.
+  useEffect(() => withFill(ping.show && ping.hours === 1), [ping])
   // The scene behind the head of the page: the koi pond or the ghost realm, each
   // in its own palette. The visitor's own choice, else the operator's default
   // (as this browser saw it last, until the settings arrive). Put away, the
@@ -474,7 +530,10 @@ export default function App() {
     if (transitionScene(nextWraith, prepare, () => flushSync(commit))) return
     commit()
   }
-  const activeScene: SceneChoice = config?.pond === false || !shown ? "off" : scene
+  // None on a first visit until the settings are in: not the wrong one first.
+  const known = !!(config || pickedScene || siteScene)
+  const [blind] = useState(!known)
+  const activeScene: SceneChoice = config?.pond === false || !shown || !known ? "off" : scene
   const [open, detailTab, navigated, go, setDetailTab] = useNodeRoute()
   // Fallback when View Transitions are unavailable: slide list and footer smoothly
   // when `.tall-scene` changes header height. Scoped to `[activeScene, open]` so
@@ -484,7 +543,7 @@ export default function App() {
   const listTop = useRef<{ scene: SceneChoice; open: number | null; top: number } | null>(null)
   useLayoutEffect(() => {
     const list = listRef.current
-    if (!list) return
+    if (!list || !known) return
     const top = list.getBoundingClientRect().top + scrollY
     const was = listTop.current
     listTop.current = { scene: activeScene, open, top }
@@ -495,14 +554,15 @@ export default function App() {
     for (const el of [list, footRef.current]) {
       el?.animate([{ transform: from }, { transform: "none" }], { duration: 560, easing: "cubic-bezier(0.37, 0, 0.63, 1)" })
     }
-  }, [activeScene, open])
-  // The first time at once (public/boot.js has painted it already); after that,
-  // blended, as a change of light and dark is.
+  }, [known, activeScene, open])
+  // The first time at once (src/boot.js has painted it already, as far as it
+  // was known); after that, blended, as a change of light and dark is.
   const sceneSeen = useRef(false)
   useEffect(() => {
+    if (!known) return
     applyScene(activeScene === "wraith", sceneSeen.current)
     sceneSeen.current = true
-  }, [activeScene])
+  }, [known, activeScene])
   const iconHref = HAS_SITE_ICON
     ? INITIAL_ICON
     : activeScene === "wraith"
@@ -510,11 +570,20 @@ export default function App() {
       : activeScene === "off"
         ? DEFAULT_ICON
         : INITIAL_ICON
-  useEffect(() => syncFavicon(iconHref), [iconHref])
+  useEffect(() => {
+    if (known) syncFavicon(iconHref)
+  }, [known, iconHref])
   const rates = useRates(config ? config.live_rates : null)
   const { nodes: listed, fresh, error, closed } = useNodes()
-  // An empty snapshot says only that no node is public.
-  const nodes = fresh || listed?.length ? listed : null
+  // An empty snapshot says only that no node is public. And none until the hub
+  // has said who is reading and how the page is set up as well: the page is then
+  // drawn at once, not a chip or two of it among the blanks. But for an answer
+  // that is not to be had: by the live list alone, all there is to see is here.
+  const unanswered = useOverdue(fresh && !(me && config)) || (fresh && !!config && !!meError)
+  const nodes = ((me && config) || unanswered) && (fresh || listed?.length) ? listed : null
+  // A first visit knows nothing of the notice, the overview or the globe, and drew
+  // them where they then were not.
+  const unset = !(useOverdue(!config) || config)
   // What the list is narrowed to, held here so it survives a visit to a node's
   // page. The order is the visitor's preference and outlives the tab.
   const [filters, setFilters] = useState<Filters>(() => {
@@ -525,34 +594,48 @@ export default function App() {
   // Cards or a table: the visitor's own preference.
   const [layout, setLayout] = useState<"cards" | "table">(() => (stored("inkpond:view") === "table" ? "table" : "cards"))
   useEffect(() => store("inkpond:view", layout), [layout])
-  useLayoutEffect(() => {
-    if (viewLanded) {
-      const done = viewLanded
-      viewLanded = null
-      queueMicrotask(done)
-    }
-  }, [layout])
+  useLayoutEffect(() => land("view"), [layout])
   const onView = useCallback((next: "cards" | "table") => {
     if (next === layout) return
-    swapView(() => setLayout(next))
+    swapPage(() => setLayout(next), "view")
   }, [layout])
 
+  const asking = useRef(false)
   const loadMe = useCallback(() => {
-    return api<Me>("/me")
+    if (asking.current) return
+    asking.current = true
+    api<Me>("/me")
       .then((next) => {
         recordMeSnapshot(next)
         setMe(next)
         setMeError("")
       })
       .catch((e: Error) => setMeError(e.message))
+      .finally(() => (asking.current = false))
   }, [])
+  const [unsure, setUnsure] = useState(false)
+  const askConfig = useCallback(() => {
+    void loadConfig().then((next) => {
+      setConfig((was) => (was && configLost ? was : next))
+      setUnsure(configLost)
+    })
+  }, [])
+  // Not to be had as the page opened, either is asked for until it is.
+  const lost = !me && !!meError
+  useEffect(() => {
+    if (!lost && !unsure) return
+    return askAgain(() => {
+      if (lost) loadMe()
+      if (unsure) askConfig()
+    })
+  }, [lost, unsure, loadMe, askConfig])
 
   const headRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     loadMe()
     // Requested alongside /me, not after it. It never rejects.
-    void loadConfig().then(setConfig)
+    askConfig()
     // Once the page is up: the node page, the panel, and both scene engines,
     // so neither a click on a card nor a switch of scene waits on the network.
     const runIdle = () => {
@@ -567,12 +650,12 @@ export default function App() {
     }
     const timer = setTimeout(runIdle, 600)
     return () => clearTimeout(timer)
-  }, [loadMe])
+  }, [loadMe, askConfig])
 
-  // The status page was closed while this tab was open: re-query, and the
-  // effect below sends an anonymous visitor to the panel.
+  // The status page was closed while this tab was open: re-query, at each refusal,
+  // and the effect below sends an anonymous visitor to the panel.
   useEffect(() => {
-    if (closed) void loadMe()
+    if (closed) loadMe()
   }, [closed, loadMe])
   useEffect(() => {
     if (me && !me.public_page && !me.authed) location.href = "/admin/"
@@ -624,23 +707,69 @@ export default function App() {
     }
   }, [nodes, view.group, view.region, filters])
 
-  useEffect(() => syncTitle(selected?.name, me?.site_name), [selected?.name, me?.site_name])
+  // Until there are any, the page as it was last time, without its figures (lib/frame.ts).
+  const blank = nodes === null
+  const waiting = useMemo(
+    () => (blank ? { frame, size: sizeFor(frame, activeScene, layout), failed: !!error } : null),
+    [blank, frame, activeScene, layout, error],
+  )
+  // Without its heights, those of another window or none at all, what stands below
+  // something of unknown height is left out till then: it would only move. But what
+  // has been drawn stays: a change of view, of scene or of the window's width meanwhile
+  // took the list away, with the button to change it back.
+  const headHeight = headFor(frame, activeScene, open)
+  const sized = open === null ? !!waiting?.size : !!headHeight
+  const [drawn, setDrawn] = useState<number | null>()
+  if (sized && drawn !== open) setDrawn(open)
+  const bare = !sized && drawn !== open
+  const siteName = me ? me.site_name || "Monitor" : frame.name || (unanswered ? "Monitor" : "")
+  const priced = settings.show_price && (waiting ? frame.priced : sorted.some((n) => n.price > 0))
+  // Of what any visitor sees: an operator's own nodes are not for the next one to count.
+  const listedForAll = sorted.filter((n) => n.public !== false)
+  useFrame(
+    me?.public_page === false ? false
+    : waiting || !me ? null
+    : open !== null ? (selected && selected.public !== false ? { node: open, scene: activeScene } : null)
+    // Nor one with a row on its cards that only the operator's have.
+    : view.shown.length < sorted.length || priced !== (settings.show_price && listedForAll.some((n) => n.price > 0)) ? null : {
+      name: siteName,
+      cards: listedForAll.length,
+      regions: new Set(listedForAll.flatMap((n) => (n.country ? [n.country.toUpperCase()] : []))).size,
+      priced,
+      scene: activeScene,
+      view: layout,
+      open: (id: number) => listedForAll.some((n) => n.id === id),
+      unlisted: listedForAll.length < sorted.length,
+    },
+  )
 
-  if (!me || !config) return (
-    <div className="relative isolate min-h-svh">
-      <div className="relative grid min-h-svh place-items-center p-6 text-sm text-muted-foreground">
-        {meError ? <EmptyState alert title="状态页加载失败" action={{ label: "重试", onClick: loadMe }}>{meError}</EmptyState> : <span data-pond-avoid="" data-sky-avoid="">加载中…</span>}
-      </div>
+  // At once, with all the cards there, where this tab kept the list; of a closed page
+  // it does not: then as they come, if the reader has not moved on meanwhile.
+  const there = !blank
+  useLayoutEffect(() => {
+    if (resumed && there && !scrollY && !navigated) returnTo(resumed)
+  }, [there, navigated])
+
+  useEffect(() => syncTitle(selected?.name, siteName), [selected?.name, siteName])
+
+  if (lost && !fresh) return (
+    <div className="grid min-h-svh place-items-center p-6">
+      <EmptyState alert title="状态页加载失败" action={{ label: "重试", onClick: loadMe }}>{meError}</EmptyState>
     </div>
   )
 
   // The status page is closed and nobody is signed in: redirect to the panel.
-  if (!me.public_page && !me.authed) return null
+  if (me && !me.public_page && !me.authed) return null
 
+  // Whether to show where the nodes are. In one column the globe goes below the
+  // list, which it kept off a phone's first screen, and its chips over it, clear
+  // of the graves, half of which they covered at the foot of the scene.
+  const placed = settings.show_globe && (waiting ? frame.regions > 0 : view.inGroup.some((n) => n.country))
   const primary = settings.primary_currency
-  const priced = settings.show_price && sorted.some((n) => n.price > 0)
   const cost = priced && settings.show_cost
   const notice = settings.notice.trim()
+  // Whether there is such a node as the address names is not known yet.
+  const seeking = !!waiting || (!selected && !fresh)
 
   return (
     <PingConfig value={ping}>
@@ -651,7 +780,7 @@ export default function App() {
           shown at the top left over everything. */}
       {open === null && (
         <a
-          href="#nodes"
+          href="#list"
           onClick={(e) => {
             // Focus, not only the scroll a fragment gives.
             e.preventDefault()
@@ -667,8 +796,8 @@ export default function App() {
           lets this one element keep its transition during a palette blend.
           Above the list, which the header's menus can reach down over. */}
       <div ref={headRef} className={cn("scene-band relative isolate z-10", activeScene === "wraith" && "tall-scene")}>
-        <SceneStage hostRef={headRef} scene={activeScene} feed={config.pond_feed} fish={config.pond_fish} />
-        <header className="relative z-20 mx-auto flex w-full max-w-[1320px] items-center gap-1 px-4 py-4 sm:px-6">
+        {known && <SceneStage hostRef={headRef} late={blind} scene={activeScene} feed={settings.pond_feed} fish={settings.pond_fish} />}
+        <header className="relative z-20 mx-auto flex w-full max-w-[82.5rem] items-center gap-1 px-4 py-4 sm:px-6">
           {/* The site name is the way back to the list. The icon follows the
               scene unless the operator has uploaded a site icon in the panel. */}
           <button
@@ -678,8 +807,9 @@ export default function App() {
             className="tap mr-auto -mx-1.5 flex min-w-0 items-center gap-2.5 rounded-md px-1.5 py-1 font-semibold transition-opacity outline-none hover:opacity-70 focus-visible:ring-2 focus-visible:ring-focus"
             onClick={() => go(null)}
           >
-            <img src={iconHref} alt="" className="size-5 shrink-0" />
-            <span className="truncate text-[15px]">{me.site_name || "Monitor"}</span>
+            {/* The koi from the page itself: from its address, which the hub has asked after on every visit, it came last of all. */}
+            {known ? <img src={iconHref === INITIAL_ICON && !HAS_SITE_ICON ? KOI_ICON : iconHref} alt="" className="size-5 shrink-0" /> : <span className="size-5 shrink-0" />}
+            <span className="truncate text-[15px]">{siteName}</span>
           </button>
           <div data-pond-avoid="" data-pond-dim="box" data-sky-dim="" className="flex shrink-0 items-center gap-1">
             <a
@@ -687,19 +817,26 @@ export default function App() {
               onClick={openAdmin}
               onPointerEnter={preloadAdmin}
               onFocus={preloadAdmin}
-              className="tap inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-sm whitespace-nowrap sm:h-8 text-muted-foreground transition-colors outline-none hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus"
+              className={cn(
+                "tap inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-sm whitespace-nowrap sm:h-8 text-muted-foreground transition-colors outline-none hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus",
+                !me && !unanswered && "invisible",
+              )}
             >
               <DoorIcon className="size-4" />
-              {me.authed ? "后台" : "登录"}
+              {me?.authed ? "后台" : "登录"}
             </a>
             <span className="mx-1 h-4 w-px bg-border" aria-hidden />
-            {config?.pond && <SceneMenu choice={shown ? scene : "off"} scene={scene} onPick={pickScene} />}
+            {settings.pond && (
+              <span className={cn("contents", !known && "invisible")}>
+                <SceneMenu choice={shown ? scene : "off"} scene={scene} onPick={pickScene} />
+              </span>
+            )}
             <ThemeSwitch mode={config?.color_mode ?? null} />
           </div>
         </header>
 
         {notice && (
-          <div className="relative mx-auto w-full max-w-[1320px] px-4 sm:px-6">
+          <div className="relative mx-auto w-full max-w-[82.5rem] px-4 sm:px-6">
             {/* The operator's words to every visitor. Plain text, as typed. */}
             <Card className="items-start gap-2.5 bg-card px-4 py-3 text-sm">
               <RippleIcon className="mt-0.5 size-4 shrink-0 text-marker" />
@@ -708,12 +845,11 @@ export default function App() {
           </div>
         )}
 
-        {open !== null ? (
-          selected ? <NodeHead node={selected} onBack={() => go(null)} /> : <div className="h-28" />
-        ) : !nodes || !config ? (
-          <div className="h-[22rem]" />
+        {unset ? null : open !== null ? (
+          seeking ? <NodeHeadFrame height={headHeight} onBack={() => go(null)} /> : selected ? <NodeHead node={selected} onBack={() => go(null)} /> : <div className="h-28" />
         ) : (
           <Hero
+            waiting={waiting}
             nodes={overview}
             scope={view.inGroup}
             region={view.region}
@@ -721,8 +857,7 @@ export default function App() {
             onOpen={go}
             onPrefetch={prefetchDetail}
             summary={settings.show_summary}
-            globe={settings.show_globe}
-            stacked={stacked}
+            globe={placed && !stacked}
             cost={cost}
             rates={rates}
             primary={primary}
@@ -731,21 +866,29 @@ export default function App() {
       </div>
 
       {/* `nodes`: where the skip link lands; focusable by script only. */}
-      <main ref={listRef} id="nodes" tabIndex={-1} className="mx-auto w-full max-w-[1320px] flex-1 scroll-mt-4 px-4 pb-10 outline-none sm:px-6">
+      <main ref={listRef} id="nodes" tabIndex={-1} className="mx-auto w-full max-w-[82.5rem] flex-1 scroll-mt-4 px-4 pb-10 outline-none sm:px-6">
         {/* The list page's title, for a screen reader's outline; a node page
             has the node's name (NodeHead). */}
-        {open === null && <h1 className="sr-only">{me.site_name || "Monitor"} · 节点列表</h1>}
+        {open === null && <h1 className="sr-only">{siteName || "Monitor"} · 节点列表</h1>}
+        {/* Seen as well where there is nothing else to say so, and it goes on. */}
+        <p
+          role="status"
+          style={{ animationDelay: "600ms" }}
+          className={unset || (waiting && bare && !settings.show_summary) ? "wait text-sm text-muted-foreground" : "sr-only"}
+        >
+          {waiting && !error ? "正在加载…" : ""}
+        </p>
         <div key={open === null ? "list" : "detail"} className={cn("space-y-5", navigated && "route-main-enter")}>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 
         {open !== null ? (
-          !nodes || (!selected && !fresh) ? (
-            <Skeleton className="h-96" />
+          seeking ? (
+            !bare && <Card className="flex-col bg-card p-4 sm:p-6">{detailPlace}</Card>
           ) : selected ? (
             <Card className="flex-col bg-card p-4 sm:p-6">
               <Detail
                 node={selected}
-                historyDays={me.history_days ?? 7}
+                historyDays={me?.history_days ?? 7}
                 price={settings.show_price}
                 rates={rates}
                 primary={primary}
@@ -760,17 +903,16 @@ export default function App() {
               </EmptyState>
             </div>
           )
-        ) : !nodes || !config ? (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {[0, 1, 2, 3].map((i) => (
-              <Skeleton key={i} className="h-82" />
-            ))}
-          </div>
-        ) : (
+        ) : waiting && bare ? null : (
           <>
+          {stacked && placed && (waiting
+            ? <RegionsFrame count={frame.regions} height={waiting.size?.chips} globe={false} />
+            : <Regions nodes={view.inGroup} selected={view.region} onPick={pickRegion} globe={false} />)}
           <NodeList
+            waiting={waiting}
+            opening={!navigated && !resumed}
             nodes={sorted}
-            authed={me.authed}
+            authed={!!me?.authed}
             groups={view.groups}
             ungrouped={view.ungrouped}
             group={view.group}
@@ -788,7 +930,7 @@ export default function App() {
             view={layout}
             onView={onView}
           />
-          {stacked && settings.show_globe && view.inGroup.some((n) => n.country) && (
+          {stacked && placed && !waiting && (
             <div className="pt-6">
               <Regions nodes={view.inGroup} selected={view.region} onPick={pickBelow} chips={false} />
             </div>
@@ -798,7 +940,7 @@ export default function App() {
         </div>
       </main>
 
-      <footer ref={footRef} className="mx-auto w-full max-w-[1320px] px-4 pt-4 pb-10 text-center text-xs text-muted-foreground sm:px-6">
+      <footer ref={footRef} className="mx-auto w-full max-w-[82.5rem] px-4 pt-4 pb-10 text-center text-xs text-muted-foreground sm:px-6">
         {settings.footer.trim() && <p className="mb-1 break-words">{settings.footer.trim()}</p>}
         {/* What the amounts of the overview and the list are counted at. */}
         {open === null && priced && <p className="tnum mb-1">{rateLine(rates)}</p>}

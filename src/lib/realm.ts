@@ -6,6 +6,7 @@
  * page changes (lib/pond.ts, followLayout).
  */
 
+import { arrive } from "@/lib/arrive"
 import { cancelFrame, requestBeat } from "@/lib/beat"
 import { chunk, persist } from "@/lib/chunk"
 import { graveSize, steady } from "@/lib/graves"
@@ -64,15 +65,16 @@ function treeFits() {
   return figures.getBoundingClientRect().right < width * 0.9 - Math.min(width, height) * 0.49
 }
 
+const PHONE = matchMedia("(max-width: 39.9375rem)")
 const graves = steady()
 const tree = steady()
 /**
  * What the scene stands behind, for `steady`: a node's name, or the overview
- * with its globe or without; and how far down that starts, which a notice moves.
+ * with its globe or without, its figures in or not yet; and how far down that starts, which a notice moves.
  */
 function page() {
   const section = document.querySelector<HTMLElement>(".scene-band section")
-  return [section?.querySelector("h1")?.textContent, section?.hasAttribute("data-no-globe"), section?.offsetTop].join("|")
+  return [section?.querySelector("h1")?.textContent, section?.hasAttribute("data-no-globe"), section?.hasAttribute("data-frame"), section?.offsetTop].join("|")
 }
 
 /** What the realm is started with, on the page and to warm it. */
@@ -82,9 +84,12 @@ const options = () => ({
   rightTree: () => tree(root.clientWidth, page(), +treeFits()) > 0,
   // Beneath the text, wherever they fall: at the size upstream draws them a
   // cross ran into the amounts. And no more ground under a long notice, which
-  // makes the head taller but not the space below the text.
+  // makes the head taller but not the space below the text; on a phone, less of
+  // it for the graves to have the room.
   graves: (horizon, side) => graves(root.clientWidth, page(), graveSize(horizon - textEnd(), side)),
-  maxGround: 60,
+  get maxGround() {
+    return PHONE.matches ? 28 : 60
+  },
   fps: SCENE_FPS,
   requestFrame: requestBeat,
   cancelFrame,
@@ -180,8 +185,12 @@ export function startRealm(canvas: HTMLCanvasElement): () => void {
       width = canvas.clientWidth
       started?.measure()
     })
+    if (late) arrive(canvas)
   }
+  // Its engine still on the way, it comes to a page that is up already.
+  let late = false
   const giveUp = persist(engine, init)
+  late = true
   return () => {
     giveUp()
     unfollow()

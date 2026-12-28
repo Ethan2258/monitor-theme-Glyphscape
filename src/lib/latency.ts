@@ -33,6 +33,19 @@ export function blockTier(v: number | null | undefined, clear: number | null | u
 }
 
 /**
+ * `colours`, one to each block of a strip, as one background: a stretch of one colour is a piece
+ * of it, which is two stops of the gradient. A long one is cut at every fifth of the strip, for
+ * nine stops at least, however few the colours: up to four, up to eight and more are each drawn by
+ * a program of their own on the graphics card, made as the first such strip scrolls into view, and
+ * the page stood still for 80 ms. More stops at the very end do not count, the browser drops them.
+ */
+export function banded(colours: string[]): string {
+  const fifth = colours.length / 5
+  const pieces = colours.flatMap((colour, i) => (colour === colours[i + 1] && (i + 1) % fifth ? [] : `${colour} 0 ${((i + 1) * 100) / colours.length}%`))
+  return `linear-gradient(to right, ${pieces.join()})`
+}
+
+/**
  * What a line does when it is clear: the edge of the fastest tenth of a day's
  * answers. Not the middle one: a route that takes the long way round for most
  * of the day -- 205 ms, and 106 in the small hours -- has the long way for its

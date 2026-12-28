@@ -15,6 +15,8 @@ import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { gunzipSync, gzipSync } from "node:zlib"
 
+import { wrongRefs } from "./page-refs.mjs"
+
 const root = join(import.meta.dirname, "..")
 const MiB = 1024 * 1024
 // The hub's limits, from the theme development guide.
@@ -70,6 +72,8 @@ try {
   fail("没有 dist/index.html，先运行 npm run build")
 }
 walk("dist")
+const wrong = wrongRefs(readFileSync(join(root, "dist/index.html"), "utf8"), files)
+if (wrong.length) fail(`dist/index.html 里：${wrong.join("；")}`)
 files.push("theme.json", "preview.png")
 
 let unpacked = 0
