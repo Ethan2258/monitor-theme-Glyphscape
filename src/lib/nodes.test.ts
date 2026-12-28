@@ -1,6 +1,7 @@
 /// <reference types="node" />
 // The live list (useNodes, api.ts) as the page is hidden, returned to and left, and as the hub goes quiet. Run with `npm test`.
 import assert from "node:assert/strict"
+import { setMaxListeners } from "node:events"
 import { registerHooks } from "node:module"
 import { mock } from "node:test"
 
@@ -49,6 +50,8 @@ const kept = new Map<string, string>()
 const store = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) }
 const page = Object.assign(new EventTarget(), { hidden: false, querySelectorAll: () => [] })
 const tab = new EventTarget()
+// Every page opened below listens on the one window there is.
+setMaxListeners(0, tab)
 const streams: { onmessage: (event: { data: string }) => void; onclose: () => void; readyState: number }[] = []
 Object.assign(globalThis, {
   sessionStorage: store,
