@@ -678,7 +678,7 @@ console.log("throughput is kept per node")
       const at = silent.findIndex(([id]) => url.includes(`/nodes/${id}/`))
       await new Promise((r) => setTimeout(r, 20 * at))
       now += each * 1000
-      return { ok: true, status: 200, headers: new Headers(), text: async () => "", json: async () => ({ step: 60, metrics: Array.from({ length: 12 }, (_, i) => ({ ts: minute - 60 * (12 - i), net_rx: 1, net_tx: 1 })).slice(0, 13 - silent[at][1]) }) }
+      return { ok: true, status: 200, headers: new Headers(), text: async () => "", json: async () => ({ step: 60, metrics: silent[at][1] > 12 ? null : Array.from({ length: 12 }, (_, i) => ({ ts: minute - 60 * (12 - i), net_rx: 1, net_tx: 1 })).slice(0, 13 - silent[at][1]) }) }
     }) as unknown as typeof fetch
     push(silent.map(([id]) => live(id, 1)), true)
     while (isFilling()) await new Promise((r) => setTimeout(r, 1))
@@ -689,6 +689,7 @@ console.log("throughput is kept per node")
   assert.deepEqual(await parts([61, 2], [62, 1], [63, 1]), [undefined, 3, 3], "先答的还没有这一分钟")
   assert.deepEqual(await parts([61, 1], [62, 2], [63, 1]), [2, 3, 3], "中间一台自己停了")
   assert.deepEqual(await parts([61, 9], [62, 1], [63, 1]), [2, 2, 2], "最先答的早就停了")
+  assert.deepEqual(await parts([61, 13], [62, 1], [63, 1]), [2, 2, 2], "最先答的一分钟也没有")
   each = 60
   assert.deepEqual(await parts([61, 3], [62, 2], [63, 1]), [undefined, undefined, 3], "取了三分钟，先答的差两分钟")
   // Three seconds slow, as told by the last minute the line does have.
