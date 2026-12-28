@@ -324,7 +324,8 @@ const saved = () => (JSON.parse(kept.get("inkpond:nodes") ?? "[]") as { name: st
     const history = url.includes("/metrics")
     if (history) queries++
     // One of them not even refused, but never answered.
-    if (history ? lost || unlucky-- > 0 : lost === "all") throw url.includes("/2/") ? new DOMException("", "TimeoutError") : new TypeError("Failed to fetch")
+    if (history && lost && url.includes("/2/")) throw new DOMException("", "TimeoutError")
+    if (history ? lost || unlucky-- > 0 : lost === "all") throw new TypeError("Failed to fetch")
     if (history && refuses) return { ok: false, status: 401, headers: new Headers(), text: async () => "" }
     const minute = Math.floor(Date.now() / 60_000) * 60
     const past = Array.from({ length: 13 }, (_, i) => ({ ts: minute - (i + 1) * 60, net_rx: 1, net_tx: 1 }))
@@ -374,9 +375,11 @@ const saved = () => (JSON.parse(kept.get("inkpond:nodes") ?? "[]") as { name: st
   api = await first()
   await wait(4_000, live)
   assert.deepEqual([queries > 0, whole(api)], [true, false])
-  queries = 0
-  tab.dispatchEvent(new Event("online"))
-  await wait(4_000, live)
+  lost = "all"
+  streams.at(-1)!.onclose()
+  await wait(15_000)
+  ;[lost, queries] = ["", 0]
+  await wait(6_000)
   assert.equal(queries, 0, "hub 拒绝过的不再问")
   unmount()
   globalThis.fetch = usual
