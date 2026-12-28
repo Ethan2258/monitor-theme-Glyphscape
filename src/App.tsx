@@ -13,7 +13,7 @@ import { Regions, RegionsFrame } from "@/components/Regions"
 import { SceneStage } from "@/components/SceneStage"
 import { Card } from "@/components/ui/card"
 import { keepWithList, openAdmin, preloadAdmin, readKept, readMeSnapshot, recordMeSnapshot } from "@/lib/admin"
-import { api, useNodes } from "@/lib/api"
+import { api, askAgain, useNodes } from "@/lib/api"
 import { rateLine } from "@/lib/cost"
 import { chunk } from "@/lib/chunk"
 import { cachedConfig, configLost, DEFAULTS, loadConfig, type Config } from "@/lib/config"
@@ -624,12 +624,10 @@ export default function App() {
   const lost = !me && !!meError
   useEffect(() => {
     if (!lost && !unsure) return
-    const timer = setInterval(() => {
-      if (document.hidden) return
+    return askAgain(() => {
       if (lost) loadMe()
       if (unsure) askConfig()
-    }, 5000)
-    return () => clearInterval(timer)
+    })
   }, [lost, unsure, loadMe, askConfig])
 
   const headRef = useRef<HTMLDivElement>(null)

@@ -62,7 +62,7 @@ const LONGEST_WAIT = 60_000
  * and has no place for a button to try again: a scene whose engine was lost to a
  * dropped connection stayed blank until the page was reloaded.
  */
-export function persist<T>(file: Chunk<T>, got: (part: T) => void, wait = 5_000): () => void {
+export function persist<T>(file: Chunk<T>, got: (part: T) => void, wait = 1_000): () => void {
   const ready = file.ready()
   if (ready !== null) {
     got(ready)

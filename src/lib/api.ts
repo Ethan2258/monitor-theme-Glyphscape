@@ -172,6 +172,25 @@ export async function api<T>(path: string, given?: AbortSignal): Promise<T> {
 }
 
 /**
+ * Calls `ask` again for what the page did not get and cannot do without: in a second, as one
+ * lost on the way is had then, each five after that, and as the hub is back, until the function
+ * returned is called. Not in a hidden tab.
+ */
+export function askAgain(ask: () => void): () => void {
+  const again = () => {
+    if (!document.hidden) ask()
+  }
+  const soon = setTimeout(again, 1000)
+  const timer = setInterval(again, 5000)
+  addEventListener("online", again)
+  return () => {
+    clearTimeout(soon)
+    clearInterval(timer)
+    removeEventListener("online", again)
+  }
+}
+
+/**
  * Throughput, one entry per push, of every node that was reporting in it. Kept
  * by node rather than summed: the summary follows whatever the list is narrowed
  * to -- a group, a country, a search -- and draws the line of exactly those
@@ -432,7 +451,10 @@ export function hurry(rested = 0) {
   historyPump()
 }
 // The browser says the line is back before the rest is over.
-globalThis.addEventListener?.("online", () => hurry())
+globalThis.addEventListener?.("online", () => {
+  forgive()
+  hurry()
+})
 /** A queued history query given up because its `wanted` said no when its turn came. */
 export class Unwanted extends Error {}
 export function history<T>(path: string, opts: HistoryOpts = {}, attempt = 0): Promise<T> {
@@ -505,7 +527,8 @@ export async function backfill(ids: number[], from: number, to: number) {
   // Nor twice for the same stretch of the same nodes. What a hub did not have,
   // or keeps from visitors, stays a hole, and with the stream refused by a proxy
   // every poll came back to it: 390 requests in a minute on 30 nodes. A round
-  // lost to a failure that may pass is asked again, a minute later.
+  // lost to a failure that may pass is asked again, a minute later or as the hub is
+  // back (`forgive`).
   const key = ids.join()
   // Nothing asked for in a time still to come, as before a clock was set back, counts.
   const since = asked.key === key && asked.to <= to && (asked.settled || to - asked.to < 60_000) ? Math.max(from, asked.to) : from
@@ -555,6 +578,12 @@ const refusing = new Set<number>()
 /** The node the last fill failed on: the next asks for it first, and once, as the others are of no use to the line without it. */
 let stuck = 0
 let again: [number[], number, number] | null = null
+/** The line or the hub is back: a fill lost meanwhile need not wait its minute out, nor is any node to blame for it. */
+function forgive() {
+  if (asked.settled) return
+  asked.to = stuck = 0
+  refusing.clear()
+}
 
 /** The longest stretch of the line between `from` and `to` (ms) with no entry on it. */
 export function widestGap(from: number, to: number): number {
@@ -784,6 +813,8 @@ export function useNodes() {
       const now = performance.now()
       const back = now - lastReceived >= 10_000
       lastReceived = now
+      // Before the push, for the strips to come with the line's minutes.
+      if (back) forgive()
       push(safe, gap)
       gap = refused = false
       // The hub back is as good as the line back: what failed meanwhile, strips, charts and
