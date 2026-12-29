@@ -404,10 +404,10 @@ export function mount(canvas, opts = {}) {
       c.width = c.height = 0;
       dropBacks(P.key); // [patch] a still scene draws no next frame that would let them go
     }];
-    if (layer) jobs.unshift(setLayer);
+    if (layer) { setLayer(true); jobs.unshift(() => setLayer()); } // [patch] at once, if it is free
     else { // Making a WebGL context waits for all the GPU has queued, up to 0.4 s in a page's first moments: later
       const step = (job, ms) => setTimeout(() => { if (run === warming && !dead) fade ? step(job, 300) : idle(job); }, ms);
-      step(() => { makeLayer(); step(setLayer, 250); }, 1200); // its shaders compile in between
+      step(() => { makeLayer(); step(() => setLayer(), 250); }, 1200); // its shaders compile in between
     }
     const next = () => { if (dead || run !== warming || !jobs.length) return; jobs.shift()(); idle(next); };
     idle(next);
@@ -426,14 +426,15 @@ export function mount(canvas, opts = {}) {
 
   function makeLayer() { if (!rec && !dead && opts.gpu !== false) { layer ??= glyphLayer() || false; card ??= !!layer; } }
 
-  /** The WebGL glyph layer, laid out for this size and font. */
-  function setLayer() {
+  /** The WebGL glyph layer, laid out for this size and font. [patch] With `free`, only if that costs nothing. */
+  function setLayer(free = false) {
     if (dead || !dens) return;
     const key = `${canvas.width}x${canvas.height}@${dpr}`;
     if (layerFor === key) return;
     makeLayer();
     if (!layer) return;
-    layer.setup({ width: canvas.width, height: canvas.height, dpr, cols, rows, cw, ch, font: font(), chars: CHARS });
+    const done = layer.setup({ width: canvas.width, height: canvas.height, dpr, cols, rows, cw, ch, font: font(), chars: CHARS }, free);
+    if (free && !done) return;
     layerFor = key;
   }
 
@@ -500,7 +501,7 @@ export function mount(canvas, opts = {}) {
       const grad = v.createRadialGradient(0, 0, S * 0.3, 0, 0, Math.hypot(W, H) * 0.62), kx = edgeX(), ky = edgeY();
       grad.addColorStop(0, rgba(pal.edge, 0)); grad.addColorStop(1, rgba(pal.edge, pal.edge[3]));
       v.save(); v.translate(W / 2, H * 0.45); v.scale(1 / kx, 1 / ky);
-      v.fillStyle = grad; v.fillRect((-W / 2) * kx, -H * 0.45 * ky, (W + 1) * kx, (H + 1) * ky); // [patch] a pixel over
+      v.fillStyle = grad; v.fillRect((-W / 2 - 1) * kx, (-H * 0.45 - 1) * ky, (W + 2) * kx, (H + 2) * ky); // [patch] a pixel over, all round
       v.restore();
     }
     if (!embed) { dither(bg); dither(vg); } // grain on the README would show GitHub's flat colour as a frame
@@ -850,7 +851,7 @@ export function mount(canvas, opts = {}) {
       g.flare += (wantFlare - g.flare) * Math.min(1, dt * 3);
       const wantCurl = g.mood === "hover" || g.mood === "linger" ? 1 : g.mood === "circle" ? 0.6 : 0.2;
       g.curl += (wantCurl - g.curl) * Math.min(1, dt * 1.2);
-      g.startle *= Math.exp(-dt * (reducedMotion.matches ? 4.5 : 0.9)); // as soon over where less motion is asked for, though all else is slower there
+      g.startle *= Math.exp(-dt * (reducedMotion.matches ? 4.5 : 0.9)); // as soon over where less motion is asked for, though all else is slower there; [patch] not here, where that scene stands still
       g.scatter = (g.scatter || 0) * Math.exp(-dt * 0.7);
       g.wave += dt * (1.6 + g.startle * 5 + Math.hypot(g.vx, g.vy) * 0.012);
       let lx = g.vx, ly = g.vy * 0.3 + 4, ll = Math.hypot(lx, ly) || 1;
