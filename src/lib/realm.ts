@@ -50,31 +50,51 @@ function textEnd() {
 }
 
 /**
+ * How far to the right the words at the head of a node's page go, with the edge of
+ * a badge round them: the boxes they stand in go all the way. 0 on another page.
+ */
+function wordsEnd() {
+  const head = document.querySelector("[data-frame=node]")
+  if (!head) return 0
+  const words = document.createTreeWalker(head, NodeFilter.SHOW_TEXT)
+  const range = document.createRange()
+  let right = 0
+  while (words.nextNode()) {
+    range.selectNodeContents(words.currentNode)
+    right = Math.max(right, range.getBoundingClientRect().right)
+  }
+  return right + 12
+}
+
+/**
  * Whether the large tree stands clear of the overview's figures: beside the
  * globe it does. Where they go all the way across, as with the globe turned off
  * or, on a narrow window, under the list, its branches ran through their names.
- * On a node's page, whose name is short of it, from 1024 px.
+ * On a node's page, from 1024 px and with a name that ends short of it.
  */
 function treeFits() {
-  const figures = document.querySelector("[aria-label=概览] > [data-sky-dim]")
   const head = document.querySelector(".scene-band")
-  if (!figures || !head) return matchMedia("(min-width: 64rem)").matches
-  // Its trunk is at nine tenths of the width, and its branches reach left of that
-  // by up to 0.49 of the shorter side (6000 seeds).
+  const figures = document.querySelector("[aria-label=概览] > [data-sky-dim]")
+  const node = document.querySelector("[data-frame=node]")
+  if (!head || (!figures && (!node || !matchMedia("(min-width: 64rem)").matches))) return false
+  // Its trunk is at nine tenths of a head wider than it is tall, as every one is that
+  // has the room, and its branches reach left of that by up to 0.577 of the shorter
+  // side (12 000 000 runs: 1 000 000 seeds across 12 shapes).
   const { width, height } = head.getBoundingClientRect()
-  return figures.getBoundingClientRect().right < width * 0.9 - Math.min(width, height) * 0.49
+  const text = figures?.getBoundingClientRect().right ?? wordsEnd()
+  return text < width * 0.9 - Math.min(width, height) * 0.58
 }
 
 const PHONE = matchMedia("(max-width: 39.9375rem)")
 const graves = steady()
 const tree = steady()
 /**
- * What the scene stands behind, for `steady`: a node's name, or the overview
+ * What the scene stands behind, for `steady`: the route, a node's name, or the overview
  * with its globe or without, its figures in or not yet; and how far down that starts, which a notice moves.
  */
 function page() {
   const section = document.querySelector<HTMLElement>(".scene-band section")
-  return [section?.querySelector("h1")?.textContent, section?.hasAttribute("data-no-globe"), section?.hasAttribute("data-frame"), section?.offsetTop].join("|")
+  return [location.pathname, section?.querySelector("h1")?.textContent, section?.hasAttribute("data-no-globe"), section?.hasAttribute("data-frame"), section?.offsetTop].join("|")
 }
 
 /** What the realm is started with, on the page and to warm it. */
@@ -97,19 +117,22 @@ const options = () => ({
 } satisfies Parameters<RealmModule["mount"]>[1])
 
 /**
- * Draws the realm itself, twice, on a low canvas nobody sees, so the
+ * Draws the realm itself, twice, on a canvas nobody sees, so the
  * first switch to the ghosts meets nothing for the first time: not the font and
  * its glyphs, and not the ways of drawing the scene uses, for each of which the
  * graphics card first compiles a program -- 150 ms and more, all of it in the
  * first frames of the switch. As wide as the page, for the glyphs' size goes by
- * the width. Not needed where the realm is on the page already.
+ * the width, and as tall as its head: the tree and the ground of a lower one were
+ * small enough to be filled another way than in the scene. Not needed where the
+ * realm is on the page already.
  */
 function warmRealm({ mount }: RealmModule) {
   if (warmed || sky) return
   warmed = true
   const canvas = document.createElement("canvas")
   canvas.setAttribute("aria-hidden", "true")
-  canvas.style.cssText = "position:absolute;top:0;left:0;width:100%;height:160px;opacity:0;pointer-events:none;z-index:-1"
+  const height = document.querySelector<HTMLElement>(".scene-band")?.offsetHeight || 160
+  canvas.style.cssText = `position:absolute;top:0;left:0;width:100%;height:${height}px;opacity:0;pointer-events:none;z-index:-1`
   document.body.append(canvas)
   // Painted as it is mounted, with no wraith to be seen yet, and once more a step
   // on, with their eyes and mouths, which are pictures of their own: some 40 ms

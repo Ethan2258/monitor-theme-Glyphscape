@@ -62,12 +62,13 @@ export function glyphLayer() {
   if (!gl) return null;
 
   let program = null, linked = false, ready = false, lost = false, at = {}, grid = null, data = null, view = null, bytes = null;
+  let atlas = null; // [patch] what the texture holds: the characters at which size and offsets
   const colours = new Float32Array(64 * 4);
 
   /** Send the shaders off to be compiled; asking how it went, in link(), waits for it. */
   function start() {
     const shader = (type, source) => { const s = gl.createShader(type); gl.shaderSource(s, source); gl.compileShader(s); return s; };
-    program = gl.createProgram(); linked = false;
+    program = gl.createProgram(); linked = false; atlas = null;
     gl.attachShader(program, shader(gl.VERTEX_SHADER, VERTEX));
     gl.attachShader(program, shader(gl.FRAGMENT_SHADER, FRAGMENT));
     gl.linkProgram(program);
@@ -91,18 +92,48 @@ export function glyphLayer() {
   canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); lost = true; ready = false; });
   canvas.addEventListener("webglcontextrestored", () => { lost = false; start(); if (grid) setup(grid); });
 
-  /** Lay out for a grid: { width, height (device pixels), dpr, cols, rows, cw, ch, font, chars }. */
-  function setup(g) {
-    grid = g; ready = false;
-    if (lost || !(linked || link())) return;
+  /** Lay out for a grid: { width, height (device pixels), dpr, cols, rows, cw, ch, font, chars }.
+   *  [patch] With `free`, only if that costs nothing, which it says by true. */
+  function setup(g, free = false) {
     const x = offsets(g.cols, g.cw * g.dpr), y = offsets(g.rows, g.ch * g.dpr);
+    // [patch] The head of the list and that of a node's page are equally wide, and only one is taller. So the
+    // characters are the same, at offsets down that are among those of the taller, and its canvas has room for
+    // both. Upstream draws and sizes all of it again at each change of page: 3 to 12 ms, waiting for the GPU.
+    const same = JSON.stringify([g.font, g.chars, g.dpr, g.cw, g.ch, x.parts]);
+    const drawn = usable() && atlas?.same === same && y.parts.every((f, r) => f === atlas.down[r]);
+    const roomy = canvas.width === g.width && canvas.height >= g.height;
+    if (free && !(drawn && roomy)) return false;
+    grid = g; ready = false;
+    if (lost || !(linked || link())) return false;
+    if (!drawn) { atlas = null; if (!drawAtlas(g, x, y, same)) return false; }
+    const { tw, th, mx, my, width, height, down } = atlas;
+    if (!roomy) {
+      if (Math.max(g.width, g.height) > gl.getParameter(gl.MAX_TEXTURE_SIZE)) return false;
+      canvas.width = g.width; canvas.height = g.height;
+    }
+    gl.viewport(0, canvas.height - g.height, g.width, g.height); // the top of it
+    gl.uniform2f(at.screen, g.width, g.height);
+    gl.uniform2f(at.tile, tw, th);
+    gl.uniform2f(at.atlas, width, height);
+    gl.uniform1f(at.rows, down.length);
+    for (let i = 0; i < g.cols; i++) x.whole[i] -= mx;
+    for (let j = 0; j < g.rows; j++) y.whole[j] -= my;
+    grid.x = x; grid.y = y;
+    data = new ArrayBuffer(g.cols * g.rows * BYTES); view = new Int16Array(data); bytes = new Uint8Array(data);
+    ready = (drawn && roomy) || gl.getError() === gl.NO_ERROR;
+    if (!ready) atlas = null;
+    return ready;
+  }
+
+  /** Draw the characters at every offset and shade, and hand them to the GPU. False if they are too many. */
+  function drawAtlas(g, x, y, same) {
     const a = document.createElement("canvas"), c = a.getContext("2d");
     c.font = g.font;
     let wide = g.cw;
     for (const s of g.chars) wide = Math.max(wide, c.measureText(s).width);
     const tw = Math.ceil(wide * g.dpr) + 4, th = Math.ceil(g.ch * g.dpr) + 6;
     a.width = tw * g.chars.length * x.parts.length; a.height = th * y.parts.length * SHADES;
-    if (Math.max(a.width, a.height, g.width, g.height) > gl.getParameter(gl.MAX_TEXTURE_SIZE)) return;
+    if (Math.max(a.width, a.height) > gl.getParameter(gl.MAX_TEXTURE_SIZE)) return false;
     c.font = g.font; c.textAlign = "center"; c.textBaseline = "middle"; // sizing the canvas reset them
     const mx = tw >> 1, my = th >> 1;
     for (let s = 0; s < SHADES; s++) {
@@ -114,17 +145,8 @@ export function glyphLayer() {
       })));
     }
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, a);
-    canvas.width = g.width; canvas.height = g.height;
-    gl.viewport(0, 0, g.width, g.height);
-    gl.uniform2f(at.screen, g.width, g.height);
-    gl.uniform2f(at.tile, tw, th);
-    gl.uniform2f(at.atlas, a.width, a.height);
-    gl.uniform1f(at.rows, y.parts.length);
-    for (let i = 0; i < g.cols; i++) x.whole[i] -= mx;
-    for (let j = 0; j < g.rows; j++) y.whole[j] -= my;
-    grid.x = x; grid.y = y;
-    data = new ArrayBuffer(g.cols * g.rows * BYTES); view = new Int16Array(data); bytes = new Uint8Array(data);
-    ready = gl.getError() === gl.NO_ERROR;
+    atlas = { same, down: y.parts, tw, th, mx, my, width: a.width, height: a.height };
+    return true;
   }
 
   /** Draw n characters: cell[m] on the grid, char[m] an index into chars, colour[m] into palette

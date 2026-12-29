@@ -63,6 +63,12 @@
   --hot: #b84a32;
   --destructive: #b84a32;
   --warn: #8a5f14;
+  /* The same three over a scene (`.scene-band`, below), a step darker where what
+     is behind them needs it: grey, red and amber all sit at 5.5:1+ on bare paper
+     so even a carp passing directly behind small glyphs keeps at least 4.5:1. */
+  --over-muted: #66615a;
+  --over-hot: #a7422f;
+  --over-warn: #845a12;
   --online: #5f8a52;
   --offline: #7d7871;
   /* Charts: ink for one series; sky for what comes in and terracotta for what
@@ -102,6 +108,9 @@
   --hot: #e58a6c;
   --destructive: #e58a6c;
   --warn: #dcb062;
+  --over-muted: #a8a198;
+  --over-hot: #e58a6c;
+  --over-warn: #dcb062;
   --online: #8db57c;
   --offline: #7d776f;
   --ink: #ded7d0;
@@ -137,12 +146,17 @@
   --accent-foreground: #151918;
   --border: rgb(16 20 19 / 16%);
   --ring: #6c7570;
-  /* Darker than the #962f2f it was, which gave 4.1:1 on the grey sky (the
-     overview's offline count, the live-data notice); 4.9:1. */
+  /* 4.9:1 on the page's colour (the live-data notice), where the #962f2f it was
+     gave 4.1:1. */
   --hot: #852626;
   --destructive: #852626;
-  /* Darker than the #6e5210 it was, which gave 3.9:1 on the grey sky; 4.8:1. */
+  /* 4.8:1 there; the #6e5210 it was, 3.9:1. */
   --warn: #5e450c;
+  /* The sky is darker than the page, and a ghost before it darker still: what is
+     wrong with a machine stood at 3.6:1 there. A step down it is 4.7:1 at the least. */
+  --over-muted: #242a28;
+  --over-hot: #6d1c1c;
+  --over-warn: #4a3507;
   --online: #2f6a4c;
   --offline: #5f6763;
   --ink: #1d2321;
@@ -177,6 +191,9 @@
   --hot: #e07a7a;
   --destructive: #e07a7a;
   --warn: #d8b26a;
+  --over-muted: #96a09c;
+  --over-hot: #e07a7a;
+  --over-warn: #d8b26a;
   --online: #7fc6a0;
   --offline: #66706c;
   --ink: #d3dad7;
@@ -351,38 +368,44 @@
    unfaded, a hairline across the page on a screen scaled to 125 %. */
 @media (pointer: fine) {
   .isolate:has(> :is(.realm:not([hidden]), .scene-still-realm))::before {
-    --side: var(--background) 2px, color-mix(in srgb, var(--background) 90%, transparent) 14%, color-mix(in srgb, var(--background) 50%, transparent) 45%, color-mix(in srgb, var(--background) 10%, transparent) 77%, transparent;
     content: "";
     position: absolute;
     inset: 0;
     z-index: -1;
     pointer-events: none;
-    /* Two strips, with nothing between them for the graphics card to blend. Each
-       starts a pixel outside: where a fifth of the width is no whole number, the
-       right one ended short of the edge, and the scene showed as a hairline. */
+    background: var(--background);
+    /* Two strips of it. Each starts a pixel outside: where a fifth of the width is no
+       whole number, the right one ended short of the edge, and the scene showed as a
+       hairline. Four stops of plain black, the one kind of gradient the graphics card
+       has at hand: in more, and in shades of the page's colour, the first switch to
+       the ghosts stood still for 85 ms while it was compiled. */
+    --ease: #000, rgb(0 0 0 / 90%) 14%, rgb(0 0 0 / 10%) 77%, transparent;
     --wide: calc(min(11rem, 20%) + 1px) 100% no-repeat;
-    background: linear-gradient(to right, var(--side)) -1px 0 / var(--wide), linear-gradient(to left, var(--side)) calc(100% + 1px) 0 / var(--wide);
+    mask: linear-gradient(to right, var(--ease)) -1px 0 / var(--wide), linear-gradient(to left, var(--ease)) calc(100% + 1px) 0 / var(--wide);
   }
 }
 .realm[hidden] { display: none; }
-/* Over the light realm's grey sky, secondary text takes one step darker to stay legible. */
-:root:not(.dark) .isolate:has(> .realm) {
-  --muted-foreground: #242a28;
+/* Secondary text, the red and the amber over a scene, from the palette's own set
+   for it. The values are the root's, which blends them with the others: with a
+   transition of its own here, this text began again on every frame of the blend,
+   and stayed dark for half a second on a page gone dark. */
+.scene-band:has(> :is(.pond, .realm)) {
+  --muted-foreground: var(--over-muted);
+  --hot: var(--over-hot);
+  --destructive: var(--over-hot);
+  --warn: var(--over-warn);
 }
-/* ...blending with the rest of the palette. */
-.palette-fade .isolate:has(> .realm) {
-  transition: --muted-foreground 560ms cubic-bezier(0.37, 0, 0.63, 1);
-}
-/* The light realm darkens toward its sides under a heavy vignette, which is
-   where the overview's text runs: lift it there, a veil of the page colour
-   laid over the scene and fading out toward the middle. */
+/* The light realm darkens toward its sides, which is where the overview's text
+   runs: lift it there, a veil of the page colour laid over the scene and fading
+   out toward the middle. No more of it than the text needs, 4.7:1 at its worst
+   spot with a ghost behind it: under 62 % the sky and the tree went flat. */
 .isolate:has(> :is(.realm:not([hidden]), .scene-still-realm))::after {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background: linear-gradient(to right, rgb(184 191 189 / 62%), rgb(184 191 189 / 30%) 40%, transparent 60%, rgb(184 191 189 / 40%));
+  background: linear-gradient(to right, rgb(184 191 189 / 40%), rgb(184 191 189 / 20%) 40%, transparent 60%, rgb(184 191 189 / 26%));
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - var(--foot)), transparent);
   mask-image: linear-gradient(to bottom, #000 calc(100% - var(--foot)), transparent);
   transition: opacity 560ms cubic-bezier(0.37, 0, 0.63, 1);
@@ -437,6 +460,10 @@
 .scene-band [data-sky-dim] {
   text-shadow: 0 0 2px var(--background), 0 0 6px var(--background), 0 0 12px var(--background);
 }
+/* The browser takes it from the text of a button, as which the machines in trouble
+   and the way back to the list stand there. Not in the header's menus, on a ground
+   of their own. */
+.scene-band section button { text-shadow: inherit; }
 
 /* The hairlines between the blocks of a latency strip (CardPing.tsx), cut out of
    its background, thirty blocks to the width (SLOTS, lib/ping.ts) and none after
@@ -529,6 +556,9 @@
 @property --hot { syntax: "<color>"; inherits: true; initial-value: #b84a32; }
 @property --destructive { syntax: "<color>"; inherits: true; initial-value: #b84a32; }
 @property --warn { syntax: "<color>"; inherits: true; initial-value: #8a5f14; }
+@property --over-muted { syntax: "<color>"; inherits: true; initial-value: #68635c; }
+@property --over-hot { syntax: "<color>"; inherits: true; initial-value: #ac4430; }
+@property --over-warn { syntax: "<color>"; inherits: true; initial-value: #8a5f14; }
 @property --online { syntax: "<color>"; inherits: true; initial-value: #5f8a52; }
 @property --offline { syntax: "<color>"; inherits: true; initial-value: #7d7871; }
 @property --ink { syntax: "<color>"; inherits: true; initial-value: #3b3936; }
@@ -543,15 +573,11 @@
 @property --globe-land { syntax: "<color>"; inherits: true; initial-value: #3b3936; }
 @property --marker { syntax: "<color>"; inherits: true; initial-value: #c8623f; }
 :root.palette-fade {
-  transition-property: --background, --foreground, --card, --card-foreground, --popover, --primary, --primary-foreground, --secondary, --secondary-foreground, --muted, --muted-foreground, --accent, --accent-foreground, --border, --ring, --hot, --destructive, --warn, --online, --offline, --ink, --rx, --tx, --chart-1, --chart-2, --chart-3, --chart-4, --chart-5, --globe, --globe-land, --marker;
+  transition-property: --background, --foreground, --card, --card-foreground, --popover, --primary, --primary-foreground, --secondary, --secondary-foreground, --muted, --muted-foreground, --accent, --accent-foreground, --border, --ring, --hot, --destructive, --warn, --over-muted, --over-hot, --over-warn, --online, --offline, --ink, --rx, --tx, --chart-1, --chart-2, --chart-3, --chart-4, --chart-5, --globe, --globe-land, --marker;
   transition-duration: 560ms;
   transition-timing-function: cubic-bezier(0.37, 0, 0.63, 1);
 }
-/* The one element let off is the head of the page (`scene-band`, App.tsx),
-   whose own transition carries the realm's --muted-foreground step above. It
-   is named by a class: `:not(:has(> .realm))` asked every element on the page
-   about its children on each frame of the blend. */
-:root.palette-fade *:not(.scene-band) {
+:root.palette-fade * {
   transition: none !important;
 }
 /* Held while the palette is switched at once, and under a snapshot until it is
