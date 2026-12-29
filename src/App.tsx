@@ -793,7 +793,7 @@ export default function App() {
       )}
       {/* The head of the page, with its scene behind it: the header, then the
           overview or a node's name. `scene-band` marks it for index.css, which
-          lets this one element keep its transition during a palette blend.
+          gives what is written over a scene colours of its own.
           Above the list, which the header's menus can reach down over. */}
       <div ref={headRef} className={cn("scene-band relative isolate z-10", activeScene === "wraith" && "tall-scene")}>
         {known && <SceneStage hostRef={headRef} late={blind} scene={activeScene} feed={settings.pond_feed} fish={settings.pond_fish} />}

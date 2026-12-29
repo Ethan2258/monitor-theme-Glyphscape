@@ -60,9 +60,9 @@ function treeFits() {
   const head = document.querySelector(".scene-band")
   if (!figures || !head) return matchMedia("(min-width: 64rem)").matches
   // Its trunk is at nine tenths of the width, and its branches reach left of that
-  // by up to 0.49 of the shorter side (6000 seeds).
+  // by up to 0.533 of the shorter side (720 000 seeds).
   const { width, height } = head.getBoundingClientRect()
-  return figures.getBoundingClientRect().right < width * 0.9 - Math.min(width, height) * 0.49
+  return figures.getBoundingClientRect().right < width * 0.9 - Math.min(width, height) * 0.54
 }
 
 const PHONE = matchMedia("(max-width: 39.9375rem)")
