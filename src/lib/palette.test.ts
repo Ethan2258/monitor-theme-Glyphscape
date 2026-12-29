@@ -72,7 +72,7 @@ const contrast = (a: string, b: string) => (Math.max(light(a), light(b)) + 0.05)
 for (const { selector, colours } of PALETTES)
   for (const name of ["--over-muted", "--over-hot", "--over-warn"]) {
     const got = contrast(colours.get(name)!, colours.get("--background")!)
-    const need = selector === ":root.wraith:not(.dark)" ? 5.7 : 5
+    const need = selector === ":root.wraith:not(.dark)" ? 6 : 5
     assert.ok(got >= need, `${selector} 的 ${name} 在底色上只有 ${got.toFixed(2)}:1，要 ${need}:1`)
   }
 // And they are put to use, over either scene; with the halo that keeps them clear of

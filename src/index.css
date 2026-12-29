@@ -64,10 +64,11 @@
   --destructive: #b84a32;
   --warn: #8a5f14;
   /* The same three over a scene (`.scene-band`, below), a step darker where what
-     is behind them needs it: the red here, which a carp passing took to 4.4:1. */
+     is behind them needs it: the red and the amber here, which a carp passing
+     took to 4.4:1 and less. */
   --over-muted: #68635c;
   --over-hot: #ac4430;
-  --over-warn: #8a5f14;
+  --over-warn: #845a12;
   --online: #5f8a52;
   --offline: #7d7871;
   /* Charts: ink for one series; sky for what comes in and terracotta for what
@@ -145,17 +146,17 @@
   --accent-foreground: #151918;
   --border: rgb(16 20 19 / 16%);
   --ring: #6c7570;
-  /* Darker than the #962f2f it was, which gave 4.1:1 on the grey sky (the
-     overview's offline count, the live-data notice); 4.9:1. */
+  /* 4.9:1 on the page's colour (the live-data notice), where the #962f2f it was
+     gave 4.1:1. */
   --hot: #852626;
   --destructive: #852626;
-  /* Darker than the #6e5210 it was, which gave 3.9:1 on the grey sky; 4.8:1. */
+  /* 4.8:1 there; the #6e5210 it was, 3.9:1. */
   --warn: #5e450c;
   /* The sky is darker than the page, and a ghost before it darker still: what is
-     wrong with a machine stood at 3.6:1 there, and at 4.7:1 a step down. */
+     wrong with a machine stood at 3.6:1 there. A step down it is 4.7:1 at the least. */
   --over-muted: #242a28;
-  --over-hot: #741f1f;
-  --over-warn: #503a08;
+  --over-hot: #6d1c1c;
+  --over-warn: #4a3507;
   --online: #2f6a4c;
   --offline: #5f6763;
   --ink: #1d2321;
@@ -367,17 +368,20 @@
    unfaded, a hairline across the page on a screen scaled to 125 %. */
 @media (pointer: fine) {
   .isolate:has(> :is(.realm:not([hidden]), .scene-still-realm))::before {
-    --side: var(--background) 2px, color-mix(in srgb, var(--background) 90%, transparent) 14%, color-mix(in srgb, var(--background) 50%, transparent) 45%, color-mix(in srgb, var(--background) 10%, transparent) 77%, transparent;
     content: "";
     position: absolute;
     inset: 0;
     z-index: -1;
     pointer-events: none;
-    /* Two strips, with nothing between them for the graphics card to blend. Each
-       starts a pixel outside: where a fifth of the width is no whole number, the
-       right one ended short of the edge, and the scene showed as a hairline. */
+    background: var(--background);
+    /* Two strips of it. Each starts a pixel outside: where a fifth of the width is no
+       whole number, the right one ended short of the edge, and the scene showed as a
+       hairline. Four stops of plain black, the one kind of gradient the graphics card
+       has at hand: in more, and in shades of the page's colour, the first switch to
+       the ghosts stood still for 85 ms while it was compiled. */
+    --ease: #000, rgb(0 0 0 / 90%) 14%, rgb(0 0 0 / 10%) 77%, transparent;
     --wide: calc(min(11rem, 20%) + 1px) 100% no-repeat;
-    background: linear-gradient(to right, var(--side)) -1px 0 / var(--wide), linear-gradient(to left, var(--side)) calc(100% + 1px) 0 / var(--wide);
+    mask: linear-gradient(to right, var(--ease)) -1px 0 / var(--wide), linear-gradient(to left, var(--ease)) calc(100% + 1px) 0 / var(--wide);
   }
 }
 .realm[hidden] { display: none; }
@@ -393,7 +397,7 @@
 }
 /* The light realm darkens toward its sides, which is where the overview's text
    runs: lift it there, a veil of the page colour laid over the scene and fading
-   out toward the middle. No more of it than the text needs, 5:1 at its worst
+   out toward the middle. No more of it than the text needs, 4.7:1 at its worst
    spot with a ghost behind it: under 62 % the sky and the tree went flat. */
 .isolate:has(> :is(.realm:not([hidden]), .scene-still-realm))::after {
   content: "";
@@ -456,6 +460,10 @@
 .scene-band [data-sky-dim] {
   text-shadow: 0 0 2px var(--background), 0 0 6px var(--background), 0 0 12px var(--background);
 }
+/* The browser takes it from the text of a button, as which the machines in trouble
+   and the way back to the list stand there. Not in the header's menus, on a ground
+   of their own. */
+.scene-band section button { text-shadow: inherit; }
 
 /* The hairlines between the blocks of a latency strip (CardPing.tsx), cut out of
    its background, thirty blocks to the width (SLOTS, lib/ping.ts) and none after
