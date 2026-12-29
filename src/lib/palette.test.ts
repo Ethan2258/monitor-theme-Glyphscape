@@ -15,14 +15,20 @@ assert.ok(hold, "index.css 里没有 .palette-hold")
 const held = new Set(hold[1].split(/,\s*(?=\.)/).map((s) => s.trim().slice(1).replaceAll("\\", "")))
 
 const used = new Set<string>()
+const dashed: string[] = []
 for (const file of readdirSync(src, { recursive: true, encoding: "utf8" }).map((f) => f.replaceAll("\\", "/"))) {
   if (!file.endsWith(".tsx")) continue
   const code = readFileSync(new URL(file, src), "utf8").replace(/\/\*[^]*?\*\/|^\s*\/\/.*$/gm, "")
   // The utilities, with or without a variant before them: a word in a string.
   for (const [, name] of code.matchAll(/["'`\s:](transition(?:-(?:all|colors|opacity|shadow|transform|\[[^\]\s]+\]|\([^)\s]+\)))?)(?=["'`\s])/g)) used.add(name)
+  for (const [words] of code.matchAll(/(["'`])[^"'`]*\1?/g)) if (/\brounded/.test(words) && /\bborder-dashed\b/.test(words)) dashed.push(file)
 }
 assert.ok(used.size >= 3, "没有找到任何 transition 类，这个检查失效了")
 for (const name of used) assert.ok(held.has(name), `${name} 不在 index.css 的 .palette-hold 里`)
+// The first box with round corners and a dashed edge holds Chrome's graphics card
+// up for 125 ms, and the page with it: a search without a match, a chart that failed.
+assert.deepEqual(dashed, [], "圆角框用了虚线边")
+
 /**
  * A palette blends on the root, by name (`:root.palette-fade`): a colour left out
  * of its list, or not registered, jumps while the rest fades. And only there: an

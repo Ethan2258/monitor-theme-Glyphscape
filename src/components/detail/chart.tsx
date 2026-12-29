@@ -259,7 +259,7 @@ export function Panel({ title, note, keys, readout, said, className = "", childr
 
 /**
  * What stands where a chart would, when there is nothing to draw: the chart's
- * own height, edged in dashes, with the reason in the middle. A single line of
+ * own height, within a hairline, with the reason in the middle. A single line of
  * text in its place collapsed the card and moved everything below it.
  */
 export function Placeholder({ className, tone = "muted", children }: {
@@ -270,7 +270,7 @@ export function Placeholder({ className, tone = "muted", children }: {
   return (
     <div
       role={tone === "error" ? "alert" : undefined}
-      className={`flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-4 text-center text-sm ${
+      className={`flex flex-col items-center justify-center gap-2 rounded-lg border px-4 text-center text-sm ${
         tone === "error" ? "text-destructive" : "text-muted-foreground"
       } ${className}`}
     >
