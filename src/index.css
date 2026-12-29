@@ -64,10 +64,10 @@
   --destructive: #b84a32;
   --warn: #8a5f14;
   /* The same three over a scene (`.scene-band`, below), a step darker where what
-     is behind them needs it: the red and the amber here, which a carp passing
-     took to 4.4:1 and less. */
-  --over-muted: #68635c;
-  --over-hot: #ac4430;
+     is behind them needs it: grey, red and amber all sit at 5.5:1+ on bare paper
+     so even a carp passing directly behind small glyphs keeps at least 4.5:1. */
+  --over-muted: #66615a;
+  --over-hot: #a7422f;
   --over-warn: #845a12;
   --online: #5f8a52;
   --offline: #7d7871;

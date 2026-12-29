@@ -75,25 +75,26 @@ function wordsEnd() {
 function treeFits() {
   const head = document.querySelector(".scene-band")
   const figures = document.querySelector("[aria-label=概览] > [data-sky-dim]")
-  if (!head || (!figures && !matchMedia("(min-width: 64rem)").matches)) return false
+  const node = document.querySelector("[data-frame=node]")
+  if (!head || (!figures && (!node || !matchMedia("(min-width: 64rem)").matches))) return false
   // Its trunk is at nine tenths of a head wider than it is tall, as every one is that
-  // has the room, and its branches reach left of that by up to 0.543 of the shorter
-  // side (3 200 000 seeds).
+  // has the room, and its branches reach left of that by up to 0.577 of the shorter
+  // side (12 000 000 runs: 1 000 000 seeds across 12 shapes).
   const { width, height } = head.getBoundingClientRect()
   const text = figures?.getBoundingClientRect().right ?? wordsEnd()
-  return text < width * 0.9 - Math.min(width, height) * 0.55
+  return text < width * 0.9 - Math.min(width, height) * 0.58
 }
 
 const PHONE = matchMedia("(max-width: 39.9375rem)")
 const graves = steady()
 const tree = steady()
 /**
- * What the scene stands behind, for `steady`: a node's name, or the overview
+ * What the scene stands behind, for `steady`: the route, a node's name, or the overview
  * with its globe or without, its figures in or not yet; and how far down that starts, which a notice moves.
  */
 function page() {
   const section = document.querySelector<HTMLElement>(".scene-band section")
-  return [section?.querySelector("h1")?.textContent, section?.hasAttribute("data-no-globe"), section?.hasAttribute("data-frame"), section?.offsetTop].join("|")
+  return [location.pathname, section?.querySelector("h1")?.textContent, section?.hasAttribute("data-no-globe"), section?.hasAttribute("data-frame"), section?.offsetTop].join("|")
 }
 
 /** What the realm is started with, on the page and to warm it. */
