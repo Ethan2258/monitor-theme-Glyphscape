@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react"
+import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react"
 
 import type { OpenNode } from "@/components/CardPing"
 import { EmptyState } from "@/components/EmptyState"
@@ -53,20 +53,13 @@ function useRows(grid: RefObject<HTMLElement | null>, opening: boolean, total: n
 }
 
 /**
- * Scrolls a row that runs off its side to what is pressed in it: as it is first there and
- * whenever its width changes, as on a phone turned, at once; and to what one of `picks`
- * presses, which may come from elsewhere. To all of it where that fits.
+ * For a row that runs off its side, as its ref: scrolls it to what is pressed in it, as it
+ * is first there and whenever its width changes, as on a phone turned, at once; and to what
+ * one of `picks` presses, which may come from elsewhere. To all of it where that fits.
  */
-function usePressedInSight(row: RefObject<HTMLElement | null>, phone: boolean, ...picks: (string | null)[]) {
+function usePressedInSight(...picks: (string | null)[]) {
+  const row = useRef<HTMLElement>(null)
   const seen = useRef<Element[]>(null)
-  useLayoutEffect(() => {
-    const strip = row.current
-    if (!strip) return
-    // Tells of its size as it begins to, before the page is painted.
-    const sized = new ResizeObserver(() => intoSight(strip, pressedIn(strip), "instant"))
-    sized.observe(strip)
-    return () => sized.disconnect()
-  }, [row, phone])
   useEffect(() => {
     const strip = row.current
     const pressed = pressedIn(strip)
@@ -75,7 +68,18 @@ function usePressedInSight(row: RefObject<HTMLElement | null>, phone: boolean, .
     if (!strip || !picked) return
     intoSight(strip, [...pressed.filter((el) => el !== picked), picked], matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth")
     // oxlint-disable-next-line react/exhaustive-deps
-  }, [row, ...picks])
+  }, picks)
+  return useCallback((strip: HTMLElement | null) => {
+    row.current = strip
+    if (!strip) return
+    // Tells of its size as it begins to, before the page is painted.
+    const sized = new ResizeObserver(() => intoSight(strip, pressedIn(strip), "instant"))
+    sized.observe(strip)
+    return () => {
+      row.current = null
+      sized.disconnect()
+    }
+  }, [])
 }
 const pressedIn = (strip: HTMLElement | null) => [...(strip?.querySelectorAll<HTMLElement>('[aria-pressed="true"]') ?? [])]
 /** Scrolls `strip` no further than it takes to show `els`, or where they are too far apart, the last of them. */
@@ -149,10 +153,8 @@ export function NodeList({ phone, regions, waiting, opening, nodes, authed, grou
   const said = useSettled(waiting ? null : shown.length === nodes.length ? `共 ${nodes.length} 台` : `显示 ${shown.length} / ${nodes.length} 台`)
   const grid = useRef<HTMLDivElement>(null)
   const [drawn, room] = useRows(grid, opening, shown.length)
-  const groupStrip = useRef<HTMLDivElement>(null)
-  const chipStrip = useRef<HTMLDivElement>(null)
-  usePressedInSight(groupStrip, phone, group)
-  usePressedInSight(chipStrip, phone, filters.status, filters.region)
+  const groupStrip = usePressedInSight(group)
+  const chipStrip = usePressedInSight(filters.status, filters.region)
 
   // As tall as its line, and that as a chip is before there are any: with
   // the first machine in trouble the list moved down by the difference.
