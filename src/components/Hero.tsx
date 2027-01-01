@@ -471,7 +471,7 @@ export const Hero = memo(function Hero({ waiting, nodes, scope, region, onRegion
   rates: Rates
   primary: "CNY" | "USD"
 }) {
-  if (!summary && !globe) return <div className="h-24" />
+  if (!summary && !globe) return <section data-no-globe="" className="h-24" />
   return (
     <section
       // A landmark, so the overview is found and skipped like the list below it.

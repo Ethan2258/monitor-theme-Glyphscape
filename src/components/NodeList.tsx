@@ -52,23 +52,46 @@ function useRows(grid: RefObject<HTMLElement | null>, opening: boolean, total: n
   return [drawn, drawn < total ? Math.ceil((total - drawn) / across()) * rowRoom() : 0]
 }
 
-/** Scrolls a row that runs off its side to what is pressed in it, `within` a part of it, as `picked` changes: a pick may come from elsewhere. */
-function usePressedInSight(row: RefObject<HTMLElement | null>, within: string, picked: string | null) {
-  const shown = useRef(false)
+/**
+ * Scrolls a row that runs off its side to what is pressed in it: as it is first there and
+ * whenever its width changes, as on a phone turned, at once; and to what one of `picks`
+ * presses, which may come from elsewhere. To all of it where that fits.
+ */
+function usePressedInSight(row: RefObject<HTMLElement | null>, phone: boolean, ...picks: (string | null)[]) {
+  const seen = useRef<Element[]>(null)
+  useLayoutEffect(() => {
+    const strip = row.current
+    if (!strip) return
+    // Tells of its size as it begins to, before the page is painted.
+    const sized = new ResizeObserver(() => intoSight(strip, pressedIn(strip), "instant"))
+    sized.observe(strip)
+    return () => sized.disconnect()
+  }, [row, phone])
   useEffect(() => {
     const strip = row.current
-    const pressed = strip?.querySelector<HTMLElement>(`${within}[aria-pressed="true"]`)
-    // At once where the page opens with it.
-    const behavior = !shown.current || matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"
-    shown.current = true
-    if (!strip || !pressed) return
-    // Clear of the edge by the row's own margin there.
-    const pad = Math.max(8, parseFloat(getComputedStyle(strip).paddingLeft))
-    const left = pressed.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft
-    const right = left + pressed.offsetWidth
+    const pressed = pressedIn(strip)
+    const picked = seen.current && pressed.find((el) => !seen.current!.includes(el))
+    seen.current = pressed
+    if (!strip || !picked) return
+    intoSight(strip, [...pressed.filter((el) => el !== picked), picked], matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth")
+    // oxlint-disable-next-line react/exhaustive-deps
+  }, [row, ...picks])
+}
+const pressedIn = (strip: HTMLElement | null) => [...(strip?.querySelectorAll<HTMLElement>('[aria-pressed="true"]') ?? [])]
+/** Scrolls `strip` no further than it takes to show `els`, or where they are too far apart, the last of them. */
+function intoSight(strip: HTMLElement, els: HTMLElement[], behavior: ScrollBehavior) {
+  // Clear of the edge by the row's own margin there.
+  const pad = Math.max(8, parseFloat(getComputedStyle(strip).paddingLeft))
+  const from = strip.getBoundingClientRect().left - strip.scrollLeft
+  const room = strip.clientWidth - 2 * pad
+  for (const some of [els, els.slice(-1)]) {
+    const left = Math.min(...some.map((el) => el.getBoundingClientRect().left)) - from
+    const right = Math.max(...some.map((el) => el.getBoundingClientRect().right)) - from
+    if (!some.length || (some.length > 1 && right - left > room)) continue
     if (left < strip.scrollLeft + pad) strip.scrollTo({ left: Math.max(0, left - pad), behavior })
     else if (right > strip.scrollLeft + strip.clientWidth - pad) strip.scrollTo({ left: right - strip.clientWidth + pad, behavior })
-  }, [row, within, picked])
+    return
+  }
 }
 
 /**
@@ -128,9 +151,8 @@ export function NodeList({ phone, regions, waiting, opening, nodes, authed, grou
   const [drawn, room] = useRows(grid, opening, shown.length)
   const groupStrip = useRef<HTMLDivElement>(null)
   const chipStrip = useRef<HTMLDivElement>(null)
-  usePressedInSight(groupStrip, "", group)
-  usePressedInSight(chipStrip, "[aria-label=地区] ", filters.region)
-  usePressedInSight(chipStrip, "[aria-label=状态] ", filters.status)
+  usePressedInSight(groupStrip, phone, group)
+  usePressedInSight(chipStrip, phone, filters.status, filters.region)
 
   // As tall as its line, and that as a chip is before there are any: with
   // the first machine in trouble the list moved down by the difference.
@@ -140,7 +162,7 @@ export function NodeList({ phone, regions, waiting, opening, nodes, authed, grou
       tabIndex={-1}
       data-frame={waiting ? undefined : "title"}
       style={{ minHeight: waiting?.size?.title }}
-      className="flex min-h-7 scroll-mt-4 items-center self-stretch text-base font-medium outline-none touch:min-h-9"
+      className="flex min-h-7 scroll-mt-4 items-center self-stretch max-sm:scroll-mt-1.5 text-base font-medium outline-none touch:min-h-9"
     >
       <span className="max-sm:whitespace-nowrap">
         节点
@@ -232,8 +254,10 @@ export function NodeList({ phone, regions, waiting, opening, nodes, authed, grou
         // What stands before the search box is not known yet, nor so, where the
         // row wraps, on which line it will be. On a phone it is on the first, and
         // the chips on the last; that row is clear of the head of the page, which
-        // lies over what is below it.
-        className={cn("flex flex-wrap items-center gap-x-4 gap-y-3 max-sm:pt-1", waiting && "content-start max-sm:content-between sm:max-xl:[&>:not(h2)]:invisible")}
+        // lies over what is below it, by more than `scroll-mt` on the heading: with
+        // the list gone to, none of the head is then in sight, which the browser held
+        // on to where a pick from the globe below made it less tall.
+        className={cn("flex flex-wrap items-center gap-x-4 gap-y-3 max-sm:pt-2", waiting && "content-start max-sm:content-between sm:max-xl:[&>:not(h2)]:invisible")}
       >
         {phone ? <div className="flex w-full items-center gap-2">{title}{search}</div> : title}
         {/* What a filter or a search leaves, read out once typing has paused. */}

@@ -27,7 +27,7 @@ import { loadRealmEngine, preloadRealm, syncRealm } from "@/lib/realm"
 import { hush } from "@/lib/still"
 import { useRates } from "@/lib/rates"
 import { PingConfig, usePingRanks } from "@/components/CardPing"
-import { PHONE, useMedia } from "@/lib/media"
+import { PHONE, STACKED, useFocusKept, useMedia } from "@/lib/media"
 import { cn, listHead, showList } from "@/lib/utils"
 import KOI_ICON from "../public/favicon.svg?inline"
 
@@ -420,8 +420,6 @@ function useOverdue(waiting: boolean): boolean {
   return waiting && over
 }
 
-/** Below Tailwind's `lg`, where the head of the page is one column. */
-const STACKED = matchMedia("(max-width: 63.9375rem)")
 const DARK_MEDIA = matchMedia("(prefers-color-scheme: dark)")
 const FORCED = matchMedia("(forced-colors: active)")
 
@@ -697,6 +695,7 @@ export default function App() {
     onFilters({ region })
     showList()
   }, [onFilters])
+  useFocusKept()
   const stacked = useMedia(STACKED)
   const phone = useMedia(PHONE)
   // A tab or a country that has emptied is let go of, so a later one of the
@@ -780,9 +779,9 @@ export default function App() {
     <PingConfig value={ping}>
     <div className="flex min-h-svh flex-col">
       <TipLayer />
-      {/* For the keyboard: past the header, the overview and the globe's
-          chips, straight to the nodes. Out of sight until focused, then
-          shown at the top left over everything. */}
+      {/* For the keyboard: past the header and the overview, to the list's
+          heading. Out of sight until focused, then shown at the top left
+          over everything. */}
       {open === null && (
         <a
           href="#list"
