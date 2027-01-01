@@ -21,18 +21,18 @@
     "country-flag-icons": "^1.6.20",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
-    "simple-icons": "^16.38.1",
+    "simple-icons": "^16.42.0",
     "tailwindcss": "^4.3.3"
   },
   "devDependencies": {
     "@types/node": "^24.13.3",
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.2.4",
-    "@vitejs/plugin-react": "^6.1.0",
-    "oxlint": "^1.95.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "oxlint": "^1.100.0",
     "topojson-client": "^3.1.0",
-    "typescript": "~7.0.2",
-    "vite": "^8.4.0",
+    "typescript": "~7.1.2",
+    "vite": "^8.4.6",
     "world-atlas": "^2.0.2"
   }
 }
