@@ -27,7 +27,7 @@ import { loadRealmEngine, preloadRealm, syncRealm } from "@/lib/realm"
 import { hush } from "@/lib/still"
 import { useRates } from "@/lib/rates"
 import { PingConfig, usePingRanks } from "@/components/CardPing"
-import { useMedia } from "@/lib/media"
+import { PHONE, useMedia } from "@/lib/media"
 import { cn, listHead, showList } from "@/lib/utils"
 import KOI_ICON from "../public/favicon.svg?inline"
 
@@ -698,6 +698,7 @@ export default function App() {
     showList()
   }, [onFilters])
   const stacked = useMedia(STACKED)
+  const phone = useMedia(PHONE)
   // A tab or a country that has emptied is let go of, so a later one of the
   // same name does not take the page over.
   useEffect(() => {
@@ -765,6 +766,10 @@ export default function App() {
   // list, which it kept off a phone's first screen, and its chips over it, clear
   // of the graves, half of which they covered at the foot of the scene.
   const placed = settings.show_globe && (waiting ? frame.regions > 0 : view.inGroup.some((n) => n.country))
+  // On a phone they go into the list's own row of chips instead.
+  const regionChips = stacked && placed && (waiting
+    ? <RegionsFrame count={frame.regions} height={waiting.size?.chips} globe={false} strip={phone} />
+    : <Regions nodes={view.inGroup} selected={view.region} onPick={pickRegion} globe={false} strip={phone} />)
   const primary = settings.primary_currency
   const cost = priced && settings.show_cost
   const notice = settings.notice.trim()
@@ -905,10 +910,10 @@ export default function App() {
           )
         ) : waiting && bare ? null : (
           <>
-          {stacked && placed && (waiting
-            ? <RegionsFrame count={frame.regions} height={waiting.size?.chips} globe={false} />
-            : <Regions nodes={view.inGroup} selected={view.region} onPick={pickRegion} globe={false} />)}
+          {!phone && regionChips}
           <NodeList
+            phone={phone}
+            regions={phone && regionChips}
             waiting={waiting}
             opening={!navigated && !resumed}
             nodes={sorted}

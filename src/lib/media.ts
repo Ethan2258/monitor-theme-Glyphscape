@@ -1,5 +1,8 @@
 import { useSyncExternalStore } from "react"
 
+/** Below Tailwind's `sm`: a phone, where the list's controls take as few rows as they can. */
+export const PHONE = matchMedia("(max-width: 39.9375rem)")
+
 /**
  * Whether `media` matches, for what is mounted by it rather than styled: a view
  * hidden with CSS is still drawn anew on every push. Widths in rem, as Tailwind's

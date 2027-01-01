@@ -182,6 +182,15 @@ export const SortIcon = memo(function SortIcon(p: Props) {
   )
 })
 
+/** Lines, each shorter than the last: the order of the list, where there is no room to name it. */
+export const OrderIcon = memo(function OrderIcon(p: Props) {
+  return (
+    <Icon {...p}>
+      <path d="M5 7.5h14M5 12h9.5M5 16.5h5" />
+    </Icon>
+  )
+})
+
 /** Four tiles: the cards. */
 export const GridIcon = memo(function GridIcon(p: Props) {
   return (
