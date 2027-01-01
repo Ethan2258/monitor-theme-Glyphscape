@@ -2,13 +2,22 @@
 import assert from "node:assert/strict"
 import type { Node } from "./api.ts"
 import type { Rates } from "./cost.ts"
-import { chooseFilters, hasStatus, isSortKey, NO_FILTERS, sortNodes, type Filters } from "./filter.ts"
+import { chooseFilters, countRoom, countText, hasStatus, isSortKey, NO_FILTERS, sortNodes, type Filters } from "./filter.ts"
 import { monthUsage } from "./traffic.ts"
 
 const make = (id: number, sort = id): Node => ({ id, sort, name: `n${id}` } as Node)
 
 assert.equal(isSortKey("ping"), true)
 assert.equal(isSortKey("unknown"), false)
+
+// The count beside the list's heading, and the room kept for the widest it gets: on a
+// phone the search field stands next to it, and moved as a search narrowed the list.
+// Two spaces, each a quarter of an em narrower than a digit (`.tnum`).
+assert.equal(countText(9, 9), "9")
+assert.equal(countText(3, 9), "3 / 9")
+assert.equal(countText(0, 120), "0 / 120")
+assert.equal(countRoom(9), "calc(5ch - 0.5em)")
+assert.equal(countRoom(120), "calc(9ch - 0.5em)")
 
 // Choices made one after another before the first is drawn: each carries only
 // what it chose, so neither undoes the other, and going back to what is still

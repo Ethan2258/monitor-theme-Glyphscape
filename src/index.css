@@ -556,9 +556,9 @@
 @property --hot { syntax: "<color>"; inherits: true; initial-value: #b84a32; }
 @property --destructive { syntax: "<color>"; inherits: true; initial-value: #b84a32; }
 @property --warn { syntax: "<color>"; inherits: true; initial-value: #8a5f14; }
-@property --over-muted { syntax: "<color>"; inherits: true; initial-value: #68635c; }
-@property --over-hot { syntax: "<color>"; inherits: true; initial-value: #ac4430; }
-@property --over-warn { syntax: "<color>"; inherits: true; initial-value: #8a5f14; }
+@property --over-muted { syntax: "<color>"; inherits: true; initial-value: #66615a; }
+@property --over-hot { syntax: "<color>"; inherits: true; initial-value: #a7422f; }
+@property --over-warn { syntax: "<color>"; inherits: true; initial-value: #845a12; }
 @property --online { syntax: "<color>"; inherits: true; initial-value: #5f8a52; }
 @property --offline { syntax: "<color>"; inherits: true; initial-value: #7d7871; }
 @property --ink { syntax: "<color>"; inherits: true; initial-value: #3b3936; }

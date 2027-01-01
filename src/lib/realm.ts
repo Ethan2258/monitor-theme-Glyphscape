@@ -67,21 +67,22 @@ function wordsEnd() {
 }
 
 /**
- * Whether the large tree stands clear of the overview's figures: beside the
- * globe it does. Where they go all the way across, as with the globe turned off
- * or, on a narrow window, under the list, its branches ran through their names.
- * On a node's page, from 1024 px and with a name that ends short of it.
+ * Whether the large tree, from 1024 px, stands clear of what the head of the page
+ * holds: of the overview's figures it does beside the globe. Where they go all the
+ * way across, as with the globe turned off, its branches ran through their names.
+ * With the overview turned off, of the globe alone, or of nothing; on a node's page,
+ * of a name that ends short of it. Not before it is known which of these it is.
  */
 function treeFits() {
   const head = document.querySelector(".scene-band")
-  const figures = document.querySelector("[aria-label=概览] > [data-sky-dim]")
+  const home = document.querySelector("[aria-label=概览], [data-no-globe]")
   const node = document.querySelector("[data-frame=node]")
-  if (!head || (!figures && (!node || !matchMedia("(min-width: 64rem)").matches))) return false
+  if (!head || (!home && !node) || !matchMedia("(min-width: 64rem)").matches) return false
   // Its trunk is at nine tenths of a head wider than it is tall, as every one is that
   // has the room, and its branches reach left of that by up to 0.577 of the shorter
   // side (12 000 000 runs: 1 000 000 seeds across 12 shapes).
   const { width, height } = head.getBoundingClientRect()
-  const text = figures?.getBoundingClientRect().right ?? wordsEnd()
+  const text = home ? (home.firstElementChild?.getBoundingClientRect().right ?? 0) : wordsEnd()
   return text < width * 0.9 - Math.min(width, height) * 0.58
 }
 

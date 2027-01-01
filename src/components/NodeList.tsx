@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react"
+import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react"
 
 import type { OpenNode } from "@/components/CardPing"
 import { EmptyState } from "@/components/EmptyState"
@@ -11,7 +11,7 @@ import { Card } from "@/components/ui/card"
 import type { Node } from "@/lib/api"
 import { countryName } from "@/lib/countries"
 import type { Rates } from "@/lib/cost"
-import { NO_FILTERS, STATUSES, type FilterChoice, type Filters, type Status } from "@/lib/filter"
+import { countRoom, countText, NO_FILTERS, STATUSES, type FilterChoice, type Filters, type Status } from "@/lib/filter"
 import { cardRoom, type Waiting } from "@/lib/frame"
 import { useMedia } from "@/lib/media"
 import { cn, focusList } from "@/lib/utils"
@@ -53,11 +53,61 @@ function useRows(grid: RefObject<HTMLElement | null>, opening: boolean, total: n
 }
 
 /**
+ * For a row that runs off its side, as its ref: scrolls it to what is pressed in it, as it
+ * is first there and whenever its width changes, as on a phone turned, at once; and to what
+ * one of `picks` presses, which may come from elsewhere. To all of it where that fits.
+ */
+function usePressedInSight(...picks: (string | null)[]) {
+  const row = useRef<HTMLElement>(null)
+  const seen = useRef<Element[]>(null)
+  useEffect(() => {
+    const strip = row.current
+    const pressed = pressedIn(strip)
+    const picked = seen.current && pressed.find((el) => !seen.current!.includes(el))
+    seen.current = pressed
+    if (!strip || !picked) return
+    intoSight(strip, [...pressed.filter((el) => el !== picked), picked], matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth")
+    // oxlint-disable-next-line react/exhaustive-deps
+  }, picks)
+  return useCallback((strip: HTMLElement | null) => {
+    row.current = strip
+    if (!strip) return
+    // Tells of its size as it begins to, before the page is painted.
+    const sized = new ResizeObserver(() => intoSight(strip, pressedIn(strip), "instant"))
+    sized.observe(strip)
+    return () => {
+      row.current = null
+      sized.disconnect()
+    }
+  }, [])
+}
+const pressedIn = (strip: HTMLElement | null) => [...(strip?.querySelectorAll<HTMLElement>('[aria-pressed="true"]') ?? [])]
+/** Scrolls `strip` no further than it takes to show `els`, or where they are too far apart, the last of them. */
+function intoSight(strip: HTMLElement, els: HTMLElement[], behavior: ScrollBehavior) {
+  // Clear of the edge by the row's own margin there.
+  const pad = Math.max(8, parseFloat(getComputedStyle(strip).paddingLeft))
+  const from = strip.getBoundingClientRect().left - strip.scrollLeft
+  const room = strip.clientWidth - 2 * pad
+  for (const some of [els, els.slice(-1)]) {
+    const left = Math.min(...some.map((el) => el.getBoundingClientRect().left)) - from
+    const right = Math.max(...some.map((el) => el.getBoundingClientRect().right)) - from
+    if (!some.length || (some.length > 1 && right - left > room)) continue
+    if (left < strip.scrollLeft + pad) strip.scrollTo({ left: Math.max(0, left - pad), behavior })
+    else if (right > strip.scrollLeft + strip.clientWidth - pad) strip.scrollTo({ left: right - strip.clientWidth + pad, behavior })
+    return
+  }
+}
+
+/**
  * The nodes, on the paper below the pond: a heading row -- the count, the group
  * tabs once the operator has grouped anything, search and order at its end --
- * and the cards under it.
+ * and the cards under it. On a `phone` the search is beside the heading, and the
+ * states share a row with `regions`, the countries' chips: each had its own, and
+ * with groups the first card was off the screen.
  */
-export function NodeList({ waiting, opening, nodes, authed, groups, ungrouped, group, shown, counts, filters, onFilters, onOpen, onPrefetch, toolbar, price, ping, rates, primary, view, onView }: {
+export function NodeList({ phone, regions, waiting, opening, nodes, authed, groups, ungrouped, group, shown, counts, filters, onFilters, onOpen, onPrefetch, toolbar, price, ping, rates, primary, view, onView }: {
+  phone: boolean
+  regions: ReactNode
   waiting: Waiting | null
   /** Whether the page is only now being opened, and at the list. */
   opening: boolean
@@ -103,21 +153,100 @@ export function NodeList({ waiting, opening, nodes, authed, groups, ungrouped, g
   const said = useSettled(waiting ? null : shown.length === nodes.length ? `共 ${nodes.length} 台` : `显示 ${shown.length} / ${nodes.length} 台`)
   const grid = useRef<HTMLDivElement>(null)
   const [drawn, room] = useRows(grid, opening, shown.length)
-  const groupStripRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const strip = groupStripRef.current
-    if (!strip) return
-    const active = strip.querySelector<HTMLElement>('[aria-pressed="true"]')
-    if (!active) return
-    const pad = 8
-    const sRect = strip.getBoundingClientRect()
-    const aRect = active.getBoundingClientRect()
-    const left = aRect.left - sRect.left + strip.scrollLeft
-    const right = left + aRect.width
-    const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"
-    if (left < strip.scrollLeft + pad) strip.scrollTo({ left: Math.max(0, left - pad), behavior })
-    else if (right > strip.scrollLeft + strip.clientWidth - pad) strip.scrollTo({ left: right - strip.clientWidth + pad, behavior })
-  }, [group])
+  const groupStrip = usePressedInSight(group)
+  const chipStrip = usePressedInSight(filters.status, filters.region)
+
+  // As tall as its line, and that as a chip is before there are any: with
+  // the first machine in trouble the list moved down by the difference.
+  const title = (
+    <h2
+      id="list"
+      tabIndex={-1}
+      data-frame={waiting ? undefined : "title"}
+      style={{ minHeight: waiting?.size?.title }}
+      className="flex min-h-7 scroll-mt-4 items-center self-stretch max-sm:scroll-mt-1.5 text-base font-medium outline-none touch:min-h-9"
+    >
+      <span className="max-sm:whitespace-nowrap">
+        节点
+        <span
+          className="tnum ml-2 inline-block text-sm font-normal text-muted-foreground"
+          style={{ minWidth: phone && tools ? countRoom(waiting ? waiting.frame.cards : nodes.length) : undefined }}
+        >
+          {waiting ? "" : countText(shown.length, nodes.length)}
+        </span>
+      </span>
+    </h2>
+  )
+  const search = tools && (
+    <Toolbar
+      query={filters.query}
+      sort={filters.sort}
+      ping={ping}
+      onQuery={(query) => onFilters({ query })}
+      onSort={(sort) => onFilters({ sort })}
+      view={view}
+      onView={onView}
+    />
+  )
+  // Group tabs appear only once the operator has grouped something, so
+  // a hub without groups keeps the page it always had. There may be
+  // dozens: the strip scrolls within itself.
+  const groupTabs = groups.length > 0 && (
+    <div
+      ref={groupStrip}
+      role="group"
+      aria-label="分组"
+      className="flex max-w-full min-w-0 gap-0.5 overflow-x-auto rounded-lg bg-secondary/70 p-0.5 touch:p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
+      {tabs.map(([value, label, count]) => (
+        <button
+          // Group names are free text, so they carry a prefix no key of
+          // the 全部 tab can share.
+          key={value === null ? "*" : `=${value}`}
+          aria-pressed={group === value}
+          onClick={() => onFilters({ group: value, region: null })}
+          className={cn(
+            "tap inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset touch:h-9",
+            group === value ? `${RAISED} font-medium` : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {label}
+          <span className="tnum text-xs text-muted-foreground">{count}</span>
+        </button>
+      ))}
+    </div>
+  )
+  // The chips grow to a fingertip's height on a phone; 28px is enough
+  // for a pointer, not for a thumb. There they are filled, as the countries'
+  // beside them are.
+  const stateChips = states.length > 0 && (
+    <div role="group" aria-label="状态" className={cn("flex items-center gap-1.5", phone ? "shrink-0" : "flex-wrap touch:gap-y-2")}>
+      {states.map(([key, label]) => {
+        const on = filters.status === key
+        return (
+          <button
+            key={key}
+            aria-pressed={on}
+            onClick={() => {
+              // At none left, letting go of it removes it.
+              if (on && !counts[key]) focusList()
+              onFilters({ status: on ? null : key })
+            }}
+            className={cn(
+              "tap inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus touch:h-9 max-sm:h-9 max-sm:shadow-xs",
+              on
+                ? "border-foreground/50 bg-secondary text-foreground"
+                : "text-muted-foreground hover:border-ring hover:text-foreground max-sm:bg-card",
+            )}
+          >
+            <span className={cn("keep-colors size-1.5 rounded-full", key === "offline" || key === "traffic" ? "bg-hot" : key === "expiring" ? "bg-warn" : "bg-muted-foreground")} />
+            {label}
+            <span className="tnum">{counts[key]}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
 
   return (
     <>
@@ -125,58 +254,21 @@ export function NodeList({ waiting, opening, nodes, authed, groups, ungrouped, g
         data-frame={waiting ? undefined : "bar"}
         style={{ minHeight: waiting?.size?.bar }}
         // What stands before the search box is not known yet, nor so, where the
-        // row wraps, on which line it will be: but on a phone, always the last.
-        className={cn("flex flex-wrap items-center gap-x-4 gap-y-3", waiting && "content-start max-sm:content-between sm:max-xl:[&>:not(h2)]:invisible")}
+        // row wraps, on which line it will be. On a phone it is on the first, and
+        // the chips on the last; that row is clear of the head of the page, which
+        // lies over what is below it, by more than `scroll-mt` on the heading: with
+        // the list gone to, none of the head is then in sight, which the browser held
+        // on to where a pick from the globe below made it less tall.
+        className={cn("flex flex-wrap items-center gap-x-4 gap-y-3 max-sm:pt-2", waiting && "content-start max-sm:content-between sm:max-xl:[&>:not(h2)]:invisible")}
       >
-        {/* As tall as its line, and that as a chip is before there are any: with
-            the first machine in trouble the list moved down by the difference. */}
-        <h2
-          id="list"
-          tabIndex={-1}
-          data-frame={waiting ? undefined : "title"}
-          style={{ minHeight: waiting?.size?.title }}
-          className="flex min-h-7 scroll-mt-4 items-center self-stretch text-base font-medium outline-none touch:min-h-9"
-        >
-          <span>
-            节点
-            <span className="tnum ml-2 text-sm font-normal text-muted-foreground">
-              {waiting ? "" : shown.length === nodes.length ? nodes.length : `${shown.length} / ${nodes.length}`}
-            </span>
-          </span>
-        </h2>
+        {phone ? <div className="flex w-full items-center gap-2">{title}{search}</div> : title}
         {/* What a filter or a search leaves, read out once typing has paused. */}
         <p role="status" className="sr-only">{said}</p>
-        {/* Group tabs appear only once the operator has grouped something, so
-            a hub without groups keeps the page it always had. There may be
-            dozens: the strip scrolls within itself. */}
-        {groups.length > 0 && (
-          <div
-            ref={groupStripRef}
-            role="group"
-            aria-label="分组"
-            className="flex max-w-full min-w-0 gap-0.5 overflow-x-auto rounded-lg bg-secondary/70 p-0.5 touch:p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          >
-            {tabs.map(([value, label, count]) => (
-              <button
-                // Group names are free text, so they carry a prefix no key of
-                // the 全部 tab can share.
-                key={value === null ? "*" : `=${value}`}
-                aria-pressed={group === value}
-                onClick={() => onFilters({ group: value, region: null })}
-                className={cn(
-                  "tap inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset touch:h-9",
-                  group === value ? `${RAISED} font-medium` : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {label}
-                <span className="tnum text-xs text-muted-foreground">{count}</span>
-              </button>
-            ))}
-          </div>
-        )}
+        {groupTabs}
         {/* Active country filter chip, so a reader scrolled past the globe can
-            see and clear the region filter in place. */}
-        {filters.region !== null && (
+            see and clear the region filter in place. Where the countries' own
+            chips are in this row, the one pressed there says so already. */}
+        {filters.region !== null && !regions && (
           <button
             type="button"
             onClick={() => {
@@ -192,47 +284,18 @@ export function NodeList({ waiting, opening, nodes, authed, groups, ungrouped, g
             <span className="ml-0.5 text-muted-foreground" aria-hidden>×</span>
           </button>
         )}
-        {/* The chips grow to a fingertip's height on a phone; 28px is enough
-            for a pointer, not for a thumb. */}
-        {states.length > 0 && (
-          <div role="group" aria-label="状态" className="flex flex-wrap items-center gap-1.5 touch:gap-y-2">
-            {states.map(([key, label]) => {
-              const on = filters.status === key
-              return (
-                <button
-                  key={key}
-                  aria-pressed={on}
-                  onClick={() => {
-                    // At none left, letting go of it removes it.
-                    if (on && !counts[key]) focusList()
-                    onFilters({ status: on ? null : key })
-                  }}
-                  className={cn(
-                    "tap inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus touch:h-9 max-sm:px-3",
-                    on
-                      ? "border-foreground/50 bg-secondary text-foreground"
-                      : "text-muted-foreground hover:border-ring hover:text-foreground",
-                  )}
-                >
-                  <span className={cn("keep-colors size-1.5 rounded-full", key === "offline" || key === "traffic" ? "bg-hot" : key === "expiring" ? "bg-warn" : "bg-muted-foreground")} />
-                  {label}
-                  <span className="tnum">{counts[key]}</span>
-                </button>
-              )
-            })}
-          </div>
-        )}
-        {tools && (
-          <Toolbar
-            query={filters.query}
-            sort={filters.sort}
-            ping={ping}
-            onQuery={(query) => onFilters({ query })}
-            onSort={(sort) => onFilters({ sort })}
-            view={view}
-            onView={onView}
-          />
-        )}
+        {/* On a phone one row that scrolls sideways, what needs looking at first: it
+            bleeds to the screen's edges, so a chip cut off there says there are more. */}
+        {phone ? (
+          (stateChips || regions) && (
+            <div ref={chipStrip} className="-mx-4 -my-1 flex w-[calc(100%+2rem)] items-center gap-1.5 overflow-x-auto px-4 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {stateChips}
+              {stateChips && regions && <span className="mx-1 h-4 w-px shrink-0 bg-border" aria-hidden />}
+              {regions}
+            </div>
+          )
+        ) : stateChips}
+        {!phone && search}
       </div>
 
       {waiting ? (

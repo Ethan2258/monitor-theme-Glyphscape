@@ -48,13 +48,14 @@ const PALETTES = [":root", ".dark", ":root.wraith:not(.dark)", ":root.wraith.dar
   colours: new Map([...block(selector).matchAll(/(--[\w-]+):\s*((?:#|rgb)[^;]+);/g)].map(([, name, value]) => [name, value])),
 }))
 const faded = new Set(/transition-property:([^;]+);/.exec(block(":root.palette-fade"))?.[1].split(",").map((s) => s.trim()))
-const registered = new Set([...rules.matchAll(/@property (--[\w-]+)/g)].map(([, name]) => name))
+const registered = new Map([...rules.matchAll(/@property (--[\w-]+) \{[^}]*initial-value: ([^;]+);/g)].map(([, name, initial]) => [name, initial]))
 const names = [...PALETTES[0].colours.keys()]
 assert.ok(names.length > 25, "没有读到配色的变量，这个检查失效了")
 for (const { selector, colours } of PALETTES) assert.deepEqual([...colours.keys()].sort(), [...names].sort(), `${selector} 的变量和 :root 的不一致`)
 for (const name of names) {
   assert.ok(faded.has(name), `${name} 不在 :root.palette-fade 的过渡清单里`)
   assert.ok(registered.has(name), `${name} 没有用 @property 登记，过渡不了`)
+  assert.equal(registered.get(name), PALETTES[0].colours.get(name), `${name} 的 initial-value 和 :root 里的不一样`)
 }
 for (const [, selector, body] of rules.matchAll(/([^{}]+)\{([^{}]*)\}/g))
   if (selector.trim() !== ":root.palette-fade") assert.ok(!/transition(?:-property)?:[^;]*--/.test(body), `${selector.trim()} 自己又过渡了一次变量`)

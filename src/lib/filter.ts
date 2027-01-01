@@ -118,6 +118,11 @@ export const chooseFilters = (choice: FilterChoice) => (filters: Filters): Filte
 
 export const NO_FILTERS: Filters = { group: null, region: null, query: "", sort: "default", status: null }
 
+/** How many of the nodes are shown, as the list's heading has it. */
+export const countText = (shown: number, total: number) => (shown === total ? String(total) : `${shown} / ${total}`)
+/** The room the widest of those takes, in the page's figures (`.tnum`, which draws a space in by a quarter of an em). */
+export const countRoom = (total: number) => `calc(${2 * String(total).length + 3}ch - 0.5em)`
+
 /**
  * The states a node can be picked out by, as in the hub's own node list:
  * gone quiet, near its traffic quota, near or past its expiry, and -- seen only

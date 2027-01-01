@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react"
 
 import { ChoiceMenu } from "@/components/ChoiceMenu"
-import { GridIcon, RowsIcon, SearchIcon, SortIcon } from "@/components/icons"
+import { GridIcon, OrderIcon, RowsIcon, SearchIcon, SortIcon } from "@/components/icons"
 
 import { SORTS, type SortKey } from "@/lib/filter"
 
@@ -38,7 +38,9 @@ export function Toolbar({ query, sort, view, ping = true, onQuery, onSort, onVie
 }) {
   // At the row's end from xl, where there is room to spare. Narrower, it takes
   // what the tabs and chips leave of a row, or a row of its own, the search
-  // field growing to fill it, so its end lines up with the cards' below.
+  // field growing to fill it, so its end lines up with the cards' below. On a
+  // phone, what the heading leaves of its row: there the order is an icon until
+  // one is picked, and on the narrowest always.
   const inputRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -54,7 +56,7 @@ export function Toolbar({ query, sort, view, ping = true, onQuery, onSort, onVie
   const sorts = SORTS.filter(([key]) => ping || key !== "ping").map(([value, label]) => ({ value, label }))
   const current = sorts.find((s) => s.value === sort)?.label ?? sorts[0].label
   return (
-    <div className="flex w-full items-center gap-2 sm:w-auto sm:flex-[1_1_18rem] lg:flex-[1_1_14.5rem] xl:ml-auto xl:flex-none">
+    <div className="flex flex-1 items-center gap-2 max-sm:min-w-0 sm:flex-[1_1_18rem] lg:flex-[1_1_14.5rem] xl:ml-auto xl:flex-none">
       <div className="group/search relative min-w-0 flex-1 xl:w-44 xl:flex-none">
         <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
         <input
@@ -104,10 +106,11 @@ export function Toolbar({ query, sort, view, ping = true, onQuery, onSort, onVie
         value={sort}
         items={sorts}
         onPick={(next) => onSort(next)}
-        buttonClassName={`${FIELD} inline-flex cursor-pointer items-center gap-1.5 pr-2 pl-2.5 whitespace-nowrap aria-expanded:border-ring`}
+        buttonClassName={`${FIELD} inline-flex cursor-pointer items-center gap-1.5 pr-2 pl-2.5 whitespace-nowrap aria-expanded:border-ring max-sm:min-w-11 max-sm:justify-center max-sm:px-3`}
       >
-        <span>{current}</span>
-        <SortIcon className="size-3.5 text-muted-foreground" />
+        <OrderIcon className="size-4.5 text-muted-foreground sm:hidden" />
+        <span className={sort === "default" ? "max-sm:hidden" : "max-[22.4375rem]:hidden"}>{current}</span>
+        <SortIcon className="size-3.5 text-muted-foreground max-sm:hidden" />
       </ChoiceMenu>
       {/* Cards or a table. The table needs a laptop's width to be worth it, so a
           phone is not offered it. */}

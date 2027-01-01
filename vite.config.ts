@@ -146,7 +146,8 @@ function slim(): Plugin {
         const { short, config } = JSON.parse(code) as { short: string; config: Field[] }
         return JSON.stringify({ short, config: config.map(({ label: _label, help: _help, options, ...field }) => ({ ...field, options: options?.map(({ value }) => ({ value })) })) })
       }
-      if (id === "\0vite/preload-helper.js") return "export const __vitePreload = (load) => load()"
+      // The second since Vite 8.4.6, for an import that takes one thing out of its file: that comes wrapped, so as not to be awaited itself.
+      if (id === "\0vite/preload-helper.js") return "export const __vitePreload = (load) => load()\nexport const __vitePreloadThunk = (load) => load().then((thunk) => thunk?.())"
     },
     generateBundle(_options, bundle) {
       for (const file of Object.values(bundle)) {
