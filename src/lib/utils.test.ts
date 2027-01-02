@@ -21,9 +21,9 @@ for (const [ids, to] of [[["nodes", "list"], "list"], [["nodes"], "nodes"], [[],
 // offers and a phone has: between two, the strips of the cards needed a program of their own on
 // the graphics card, and the first way back to the list stood still for 150 ms (index.css).
 const css = readFileSync(new URL("../index.css", import.meta.url), "utf8")
-for (const [name, ratios] of [["main-rise", [1, 1.125, 1.25, 1.375, 1.5, 1.75, 2, 2.625, 3]], ["tab-rise", [1, 1.25, 1.5, 1.75, 2, 3]]] as const) {
+for (const name of ["main-rise", "tab-rise"]) {
   const px = Number(new RegExp(`@keyframes ${name} \\{[^}]*translateY\\((\\d+)px\\)`).exec(css)?.[1])
-  for (const ratio of ratios) assert.ok(Number.isInteger(px * ratio), `${name}：${px}px 在 ${ratio} 倍屏上不是整像素`)
+  for (const ratio of [1, 1.125, 1.25, 1.375, 1.5, 1.75, 2, 2.625, 2.75, 3]) assert.ok(Number.isInteger(px * ratio), `${name}：${px}px 在 ${ratio} 倍屏上不是整像素`)
 }
 // And so are the edges a chart's lines are cut off at (Plot.tsx), never by more than half of one.
 for (const ratio of [1, 1.1, 1.25, 1.5, 1.75, 2, 2.625]) {
