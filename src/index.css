@@ -616,15 +616,20 @@
     opacity: 0;
   }
 }
+/* By what is a whole number of the screen's pixels at 125, 150 and 175 % too. From
+   6px, seven and a half of them, the strips of the cards were drawn across two
+   rows, by a program of their own on the graphics card: the first way back to the
+   list stood still for 150 ms while it was made, anew after each update of the
+   browser. utils.test.ts holds to it. */
 @keyframes main-rise {
   from {
-    transform: translateY(6px);
+    transform: translateY(8px);
   }
 }
 @keyframes tab-rise {
   from {
     opacity: 0;
-    transform: translateY(3px);
+    transform: translateY(4px);
   }
 }
 .route-main-enter {

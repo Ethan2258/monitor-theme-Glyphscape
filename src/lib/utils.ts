@@ -12,6 +12,9 @@ export function cn(...inputs: ClassValue[]) {
   return clsx(inputs)
 }
 
+/** `v`, in CSS px, moved to the nearest edge between two pixels of the screen. */
+export const toPixel = (v: number, ratio: number) => Math.round(v * ratio) / ratio
+
 /** The list's heading (NodeList), past the countries where those stand over it; where the list goes, until there is one. */
 export const listHead = () => document.getElementById("list") ?? document.getElementById("nodes")
 /** Focus there: for a control about to remove itself, with which it fell to the top of the document. */
