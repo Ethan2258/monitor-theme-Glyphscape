@@ -4,6 +4,7 @@ import {
 } from "react"
 
 import { inView, nearest } from "@/lib/cursor"
+import { toPixel } from "@/lib/utils"
 
 /**
  * The page's charts, drawn as one SVG each: the resource panels and the
@@ -201,6 +202,10 @@ export const Plot = memo(function Plot({ rows, time, value, series, sync, focusa
     return { w, h, left, right, top, bottom, x: (ts) => left + ((ts - t0) / span) * (right - left), y: yScale(value, top, bottom) }
   }, [w, h, value, time.domain])
 
+  // Where the lines are cut off, at whole pixels of the screen: an edge within one
+  // is a soft one, which took the graphics card a program of its own for lines, and
+  // the first node page stood still for 50 ms while that was made.
+  const cut = g && [g.left, g.top - 4, g.right, g.bottom + 4].map((v) => toPixel(v, devicePixelRatio))
   const drawn = useMemo(() => (g ? paths(rows, series, g) : []), [rows, series, g])
   const ticks = useMemo(() => (g ? fitTicks(time, g) : []), [time, g])
 
@@ -347,7 +352,7 @@ export const Plot = memo(function Plot({ rows, time, value, series, sync, focusa
           <Frame g={g} value={value} time={time} ticks={ticks} />
           <defs>
             <clipPath id={clip}>
-              <rect x={g.left} y={g.top - 4} width={g.right - g.left} height={g.bottom - g.top + 8} />
+              {cut && <rect x={cut[0]} y={cut[1]} width={cut[2] - cut[0]} height={cut[3] - cut[1]} />}
             </clipPath>
           </defs>
           <g clipPath={`url(#${clip})`}>
